@@ -1,0 +1,39 @@
+---
+title: Pi
+description: Use Pi's native RPC, streaming output and local session files.
+---
+
+## Install Pi
+
+Install a current [Node.js](https://nodejs.org/) LTS release that meets [Pi’s requirements](https://pi.dev) on the computer that will run the agent. Install Pi in a terminal and check for version 0.84.3 or newer.
+
+```sh
+npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+pi --version
+```
+
+## Sign in to your model provider
+
+Run `pi`, enter `/login` inside Pi and select your provider. Complete sign-in and use `/model` to check which models are available.
+
+## Enable in Goswarm
+
+1. Quit and reopen Goswarm. Check that **Pi** is enabled in **Settings → Agent Management**.
+2. Start a new chat, choose this computer and a working directory, then select **Pi** in the model picker. Send “Reply with OK” to check the connection.
+3. If you still see **Install**, set the full path to `pi` under **Edit Pi configuration**, save and restart. If Windows only finds `pi.cmd`, use [Windows npm setup](/docs/agents/acp#windows-npm) with `@earendil-works/pi-coding-agent/dist/bundle/cli.js`. Keep the `pi` protocol and original arguments.
+
+## Native sessions and models
+
+Existing Pi conversations also appear under their recorded project. Goswarm shows the Pi session name or the beginning of your first message. You can open the history and continue the same session.
+
+Goswarm launches `pi --mode rpc` and gives each conversation a persistent Pi session file. The working directory remains your selected project. Session files and Goswarm's SQLite history remain on the host, with messages streamed to paired controllers.
+
+Pi reports available models through its own RPC. Goswarm retains both the provider and model ID, including names containing slashes. Your Pi authentication, project configuration and extensions still apply.
+
+## Messages and tools
+
+Pi supports live text, image input, interruption and steering while a response runs. Goswarm adds a blocking tool hook: file writes, commands and other non-read-only tools ask for approval through Pi's extension UI. Read, grep, find and ls continue without an approval dialog. This hook is not an operating-system sandbox.
+
+Confirmation, selection and text-input dialogs from extensions appear in the conversation. You can answer these without leaving the controller.
+
+You can leave a remote controller or temporarily lose its connection without cancelling a running Pi task. Reopening a session restores its local history and resumes the native session when needed.

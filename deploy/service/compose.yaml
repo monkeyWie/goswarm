@@ -1,0 +1,19 @@
+services:
+  goswarm-server:
+    build:
+      context: ../..
+      dockerfile: deploy/service/Dockerfile
+      args:
+        VERSION: ${GOSWARM_VERSION:-dev}
+    restart: unless-stopped
+    volumes:
+      - device-data:/data
+      - ./config.json:/config.json:ro
+    ports:
+      - "${GOSWARM_HTTP_PORT:-26330}:26330/tcp"
+      - "${GOSWARM_UDP_PORT:-26331}:26331/udp"
+      - "${GOSWARM_TCP_PORT:-26331}:26331/tcp"
+      - "${GOSWARM_NATIVE_UDP_PORT:-${GOSWARM_NATIVE_PORT:-26332}}:26332/udp"
+      - "${GOSWARM_NATIVE_TCP_PORT:-${GOSWARM_NATIVE_PORT:-26332}}:26332/tcp"
+volumes:
+  device-data:

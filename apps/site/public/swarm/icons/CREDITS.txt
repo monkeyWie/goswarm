@@ -1,0 +1,6 @@
+Lucide 0.577.0 (ISC, see LICENSE-lucide.txt)
+Simple Icons 11.15.0 (CC0) for platform and GitHub marks
+Simple Icons 16.38.0 (CC0) for Cursor and Pi
+LobeHub icons-static-svg 1.107.0 (MIT, see LICENSE-LobeHub.txt)
+for Claude Code, Gemini, Codex (OpenAI), Grok, Antigravity, Kiro, Muse and DeepSeek.
+OpenCode and ZCode from their product sites. Names and marks belong to their respective owners.

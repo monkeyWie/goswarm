@@ -1,0 +1,13 @@
+{
+  "services": {
+    "control": {
+      "enable": true
+    },
+    "stun": {
+      "enable": true
+    },
+    "relay": {
+      "enable": true
+    }
+  }
+}

@@ -1,0 +1,538 @@
+name: CI and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  GOWORK: "off"
+  GOFLAGS: -mod=readonly
+
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build_number: ${{ steps.version.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Resolve and validate version
+        id: version
+        run: python3 scripts/ci/release.py metadata
+      - name: Validate build helpers
+        run: |
+          python3 -m unittest discover -s scripts/ci -p 'test_*.py' -v
+          python3 -m py_compile scripts/platform/package-server.py scripts/build-android-host.py scripts/build-windows-installer.py
+          sh -n scripts/build.sh scripts/go-toolexec.sh scripts/platform/install-server.sh
+
+  test:
+    name: Test ${{ matrix.module }} (${{ matrix.os }})
+    needs: metadata
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel]
+        module: [core, nsgo, qent]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            clients/nsgo/go.sum
+            sdk/qent/go.sum
+      - name: Install Linux UI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev xvfb
+      - name: Check Go formatting
+        if: matrix.module == 'core' && runner.os == 'Linux'
+        run: |
+          files=$(git ls-files '*.go' | xargs gofmt -l)
+          if [ -n "$files" ]; then
+            echo "$files"
+            exit 1
+          fi
+      - name: Vet and test with race detection
+        env:
+          MODULE: ${{ matrix.module }}
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+        run: |
+          test_flags=()
+          if [ "$MODULE" = nsgo ]; then
+            cd clients/nsgo
+            test_flags+=(-short)
+          elif [ "$MODULE" = qent ]; then
+            cd sdk/qent
+          fi
+          go vet ./...
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a go test "${test_flags[@]}" -race -timeout 5m -coverprofile=coverage.out ./...
+          else
+            go test "${test_flags[@]}" -race -timeout 5m -coverprofile=coverage.out ./...
+          fi
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-${{ matrix.module }}-${{ runner.os }}
+          path: |
+            coverage.out
+            clients/nsgo/coverage.out
+            sdk/qent/coverage.out
+          if-no-files-found: ignore
+          retention-days: 7
+
+  windows-provider:
+    name: Test Windows agent providers
+    needs: metadata
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Vet and test Windows provider
+        run: |
+          go vet ./internal/system ./internal/codex ./internal/codexipc ./internal/agents
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -timeout 3m ./internal/system ./internal/codex ./internal/codexipc ./internal/agents
+
+  clients:
+    name: Build ${{ matrix.name }} clients
+    needs: [metadata, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-24.04
+            targets: linux_x64,linux_arm64
+          - name: windows
+            os: windows-latest
+            targets: windows_x64,windows_arm64
+          - name: apple
+            os: macos-15-intel
+            targets: macos_arm64,macos_x64,ios,ios_simulator
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      VERSION: ${{ needs.metadata.outputs.version }}
+      BUILD_NUMBER: ${{ needs.metadata.outputs.build_number }}
+      TARGETS: ${{ matrix.targets }}
+      GOSWARM_SERVER_URL: ${{ vars.GOSWARM_SERVER_URL || 'https://goswarm.ai' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          # Preserve cross-target compilation separately from native test caches.
+          cache-dependency-path: |
+            go.sum
+            clients/nsgo/go.sum
+            sdk/qent/go.sum
+            scripts/build.sh
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: "3.12"
+      - name: Ensure Inno Setup 6 is available
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe') -and -not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Build native clients
+        shell: bash
+        run: ./scripts/build.sh "$TARGETS" -version "$VERSION" -build-number "$BUILD_NUMBER"
+      - name: Package public assets and checksums
+        shell: bash
+        run: |
+          python3 scripts/ci/release.py collect --source dist \
+            --targets "$TARGETS" --version "$VERSION" --output dist/release
+      - name: Validate native installer payloads
+        shell: bash
+        run: python3 scripts/ci/smoke-installers.py --directory dist/release --source dist --version "$VERSION" --targets "$TARGETS"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: clients-${{ matrix.name }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: Build Android APK
+    needs: [metadata, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      VERSION: ${{ needs.metadata.outputs.version }}
+      BUILD_NUMBER: ${{ needs.metadata.outputs.build_number }}
+      GOSWARM_SERVER_URL: ${{ vars.GOSWARM_SERVER_URL || 'https://goswarm.ai' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            clients/nsgo/go.sum
+            sdk/qent/go.sum
+      - uses: actions/setup-java@v6.2.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Set up Android command-line tools
+        uses: android-actions/setup-android@v4.0.4
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Restore optional persistent Android signing identity
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_SIGNING_PEM_BASE64: ${{ secrets.ANDROID_SIGNING_PEM_BASE64 }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          encoded = os.environ.get('ANDROID_SIGNING_PEM_BASE64', '')
+          if encoded:
+              key = Path('clients/nsgo/.nsgo/android/debug.pem')
+              key.parent.mkdir(parents=True, exist_ok=True)
+              key.write_bytes(base64.b64decode(encoded, validate=True))
+              key.chmod(0o600)
+              with open(os.environ['GITHUB_ENV'], 'a') as f:
+                  f.write('GOSWARM_ANDROID_STABLE_SIGNING=1\n')
+          PY
+      - name: Require persistent signing for published releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if [ "$GOSWARM_ANDROID_STABLE_SIGNING" != "1" ]; then
+            echo 'Configure ANDROID_SIGNING_PEM_BASE64 before publishing an installable release.'
+            exit 1
+          fi
+      - name: Keep desktop host packages out of mobile builds
+        working-directory: clients/nsgo
+        run: |
+          GOOS=android GOARCH=arm64 go list -deps . > "$RUNNER_TEMP/android-deps"
+          if grep -E '^(github[.]com/monkeyWie/goswarm/internal/(app|agents|codex|codexipc|agentcli|host|config|syncstate|events|system)|github[.]com/coder/acp-go-sdk)(/|$)' "$RUNNER_TEMP/android-deps"; then
+            exit 1
+          fi
+      - name: Build APK including native QR host
+        run: ./scripts/build.sh android_arm64 -version "$VERSION" -build-number "$BUILD_NUMBER"
+      - name: Verify packaged APK version and signature
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, re, ssl, subprocess
+          from pathlib import Path
+          tools = Path(os.environ['ANDROID_HOME']) / 'build-tools/35.0.0'
+          apk = Path('dist/releases') / ('goswarm-' + os.environ['VERSION'] + '-android-arm64.apk')
+          badging = subprocess.check_output([str(tools / 'aapt'), 'dump', 'badging', str(apk)], text=True)
+          assert "versionName='" + os.environ['VERSION'] + "'" in badging
+          assert "versionCode='" + os.environ['BUILD_NUMBER'] + "'" in badging
+          assert "name='ai.goswarm.app.GoswarmActivity'" in badging
+          manifest = subprocess.check_output([str(tools / 'aapt'), 'dump', 'xmltree', str(apk), 'AndroidManifest.xml'], text=True)
+          assert 'ai.goswarm.app.ConnectionService' in manifest
+          assert 'foregroundServiceType' in manifest and '(type 0x11)0x10' in manifest
+          assert 'android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE' in manifest
+          assert 'android.permission.POST_NOTIFICATIONS' in manifest
+          signature = subprocess.check_output([str(tools / 'apksigner'), 'verify', '--print-certs', str(apk)], text=True)
+          print(signature)
+          if os.environ.get('GOSWARM_ANDROID_STABLE_SIGNING'):
+              identity = Path('clients/nsgo/.nsgo/android/debug.pem').read_text()
+              certificate = re.search(r'-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----', identity, re.S).group(0)
+              expected = hashlib.sha256(ssl.PEM_cert_to_DER_cert(certificate)).hexdigest()
+              actual = re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]+)', signature).group(1).lower()
+              assert actual == expected, 'APK certificate does not match the configured signing identity'
+              print('APK certificate matches the configured persistent signing identity')
+          PY
+      - name: Collect APK
+        run: |
+          python3 scripts/ci/release.py collect --source dist \
+            --targets android_arm64 --version "$VERSION" --output dist/release
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: clients-android
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove signing identity
+        if: always()
+        run: rm -f clients/nsgo/.nsgo/android/debug.pem
+
+  web:
+    name: Test and build NSGo Web + Worker
+    needs: [metadata]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.metadata.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - name: Keep native transports out of WebAssembly
+        working-directory: clients/nsgo
+        run: |
+          GOOS=js GOARCH=wasm go list -deps . > "$RUNNER_TEMP/web-deps"
+          if grep -E '^(github[.]com/(pion|quic-go|tailscale|monkeyWie/qent/(transport|punch|packet/tunnel|server))|tailscale[.]com|gvisor[.]dev|golang[.]zx2c4[.]com/wireguard)(/|$)' "$RUNNER_TEMP/web-deps"; then
+            exit 1
+          fi
+      - run: pnpm build:web
+      - name: Verify actual Worker to native host interoperability
+        run: |
+          pnpm exec wrangler d1 execute DB --local --file=packages/worker-core/schema.sql --yes
+          pnpm exec wrangler dev --port 8787 > /tmp/goswarm-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/ > /dev/null; then break; fi
+            sleep 1
+          done
+          pnpm exec tsx scripts/platform/smoke-worker.mts http://127.0.0.1:8787
+      - name: Configure isolated headless Chrome
+        run: |
+          browser_bin=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
+          test -n "$browser_bin"
+          echo "GOSWARM_TEST_CHROME=$browser_bin" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/nsgo-chrome" <<'EOF'
+          #!/usr/bin/env bash
+          # CI has no user profile or credentials. Its restricted Linux sandbox
+          # cannot always create Chromium's nested user namespace.
+          exec "$GOSWARM_TEST_CHROME" --no-sandbox --disable-dev-shm-usage "$@" 2>> "$RUNNER_TEMP/nsgo-chrome.log"
+          EOF
+          chmod +x "$RUNNER_TEMP/nsgo-chrome"
+          echo "NSGO_BROWSER=$RUNNER_TEMP/nsgo-chrome" >> "$GITHUB_ENV"
+      - name: Verify real browser WebRTC and relay transport
+        working-directory: clients/nsgo
+        run: |
+          go run ./testsupport/fixture > /tmp/goswarm-browser-fixture.log 2>&1 &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if IFS= read -r fixture_url < /tmp/goswarm-browser-fixture.log && [[ "$fixture_url" == http://127.0.0.1:* ]]; then break; fi
+            sleep 1
+          done
+          if [[ "$fixture_url" != http://127.0.0.1:* ]]; then
+            cat /tmp/goswarm-browser-fixture.log
+            exit 1
+          fi
+          run_browser_test() {
+            for attempt in 1 2 3; do
+              if go tool nsgo test -target web "$@" > "$RUNNER_TEMP/nsgo-browser-check.log" 2>&1; then
+                cat "$RUNNER_TEMP/nsgo-browser-check.log"
+                return 0
+              fi
+              cat "$RUNNER_TEMP/nsgo-browser-check.log"
+              # Retry only Chromium failing before the test suite starts.
+              # Assertion failures and browser/runtime regressions still fail.
+              if ! python3 - "$RUNNER_TEMP/nsgo-browser-check.log" <<'PY'
+          import pathlib, sys
+          output = pathlib.Path(sys.argv[1]).read_text()
+          sys.exit(0 if "the browser did not open its DevTools port" in output and "built the tests" not in output else 1)
+          PY
+              then return 1; fi
+              sleep 2
+            done
+            return 1
+          }
+          run_browser_test -env "GOSWARM_NSGO_TEST_FIXTURE=$fixture_url" \
+            -run 'TestBrowserP2PAndRelayWithExistingHost|TestBrowserDirectWithoutRelay|TestBrowserConnectDoesNotWaitForRelayOrAgentDiscovery' ./browserclient
+      - name: Browser diagnostics
+        if: failure()
+        run: |
+          tail -80 "$RUNNER_TEMP/nsgo-chrome.log" /tmp/goswarm-browser-fixture.log 2>/dev/null || true
+      - run: pnpm exec wrangler deploy --dry-run --outdir build/worker
+      - name: Package the self-hosted Worker and Web console
+        run: python3 scripts/platform/package-worker.py --version "$VERSION" --output dist/worker
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: web-worker
+          path: dist/worker/*
+          if-no-files-found: error
+      - name: Share the verified Web console with the Go build
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: web-console
+          path: build/self-hosted-assets/assets/chat/
+          if-no-files-found: error
+          retention-days: 1
+
+  server:
+    name: Build standalone Go servers
+    needs: [metadata, test, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VERSION: ${{ needs.metadata.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: web-console
+          path: build/worker-console
+      - name: Package the six Go servers with the verified console
+        run: python3 scripts/platform/package-server.py --version "$VERSION" --output dist/release --web-dir build/worker-console
+      - name: Smoke test embedded Web, SQLite and integrated TCP/UDP
+        run: python3 scripts/ci/smoke-server.py --archive "dist/release/goswarm-server-$VERSION-linux-amd64.tar.gz"
+      - name: Verify real encrypted Go host and TypeScript controller over relay
+        run: |
+          mkdir -p build/server-smoke
+          tar -xzf "dist/release/goswarm-server-$VERSION-linux-amd64.tar.gz" -C build/server-smoke
+          cat > build/server-smoke/config.json <<'JSON'
+          {"services":{"control":{"listen":"127.0.0.1:18788","database":"state.db"},"stun":{"listen":"127.0.0.1:0"},"relay":{"websocket":true,"native":{"listen":"127.0.0.1:0"}}}}
+          JSON
+          "build/server-smoke/goswarm-server-$VERSION-linux-amd64/goswarm-server" \
+            --config build/server-smoke/config.json > /tmp/goswarm-go-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18788/healthz > /dev/null; then break; fi
+            sleep 1
+          done
+          pnpm exec tsx scripts/platform/smoke-worker.mts http://127.0.0.1:18788 --go-server
+      - name: Verify Docker deployment with a non-root read-only runtime
+        run: |
+          docker build --build-arg VERSION="$VERSION" -f deploy/service/Dockerfile -t goswarm-server:ci .
+          cat > build/server-smoke/container.json <<'JSON'
+          {"services":{"control":{},"stun":{"publicAddress":"127.0.0.1:19031"},"relay":{}}}
+          JSON
+          docker run -d --rm --name goswarm-server-ci --read-only \
+            --tmpfs /data:rw,noexec,nosuid,size=64m,uid=65532,gid=65532 \
+            -p 127.0.0.1:18789:26330/tcp -p 127.0.0.1:19031:26331/tcp -p 127.0.0.1:19031:26331/udp \
+            -v "$PWD/build/server-smoke/container.json:/config.json:ro" goswarm-server:ci
+          trap 'docker rm -f goswarm-server-ci > /dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18789/healthz > /dev/null; then break; fi
+            sleep 1
+          done
+          pnpm exec tsx scripts/platform/smoke-worker.mts http://127.0.0.1:18789 --go-server
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: servers
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  assemble:
+    name: Verify complete release bundle
+    needs: [metadata, test, windows-provider, clients, android, web, server]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.metadata.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: clients-*
+          merge-multiple: true
+          path: dist/release
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: servers
+          path: dist/release
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: web-worker
+          path: dist/release
+      - name: Verify complete assets and checksums
+        run: python3 scripts/ci/release.py verify --version "$VERSION" --output dist/release
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-bundle
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish versioned GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [metadata, assemble]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.metadata.outputs.version }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-bundle
+          path: dist/release
+      - name: Prepare release notes
+        run: |
+          cat > build-notes.md <<'NOTES'
+          One workspace for your agents. Bring Codex, Claude Code and Pi sessions together by project on desktop, mobile and Web. Agents and their working files stay on your computer.
+
+          - Upgrade controllers, hosts, control services and relay nodes together. RC.10 uses the v1 service and encrypted RPC contracts with Qent relay ALPN `qent-packet/1`. Earlier RCs cannot connect to this service.
+          - Qent handles native Tailcat UDP, TCP and WebRTC connections. Browsers use WebRTC for direct connections and WebSocket relays when needed.
+          - The Web console now uses NSGo's native WebAssembly modules and external data chunks. Use a current browser with gzip decompression support.
+          - The Go and Cloudflare Worker self-hosting packages include the same Web console. A Go relay can serve WSS at `/p2p/v1/node` behind a TLS reverse proxy.
+          - Review the updated [license](https://github.com/monkeyWie/goswarm/blob/main/LICENSE) before distributing this version.
+
+          - macOS DMG: open and drag Goswarm into Applications. Builds are ad hoc signed and not notarized.
+          - Windows setup EXE: includes installation, shortcuts and an uninstaller.
+          - Linux: DEB, Arch Linux packages and AppImage for x64 and arm64; GTK 4 is required.
+          - Android packages ending in `-debug.apk` use a temporary development signing key and cannot update previous builds with another key. A configured persistent signing identity removes this suffix.
+          - iOS `-unsigned.ipa` requires your own signing/provisioning before installation.
+          - Standalone goswarm-server binaries embed Web, use SQLite, and enable TCP/UDP discovery by default. Edit the bundled config.json before starting.
+          - To run a STUN and native relay node, use `{"services":{"control":{"enable":false}}}`. Read the persistent node credential with `--print-relay-credential` and register it with the control service. Open 26331 and 26332 on UDP and TCP. Follow the [open-source self-hosting guide](https://goswarm.ai/docs/self-hosting).
+          - GitHub displays the SHA-256 digest for each download.
+          - Native clients default to https://goswarm.ai; self-hosted services can be configured in settings. Web uses its current origin.
+          NOTES
+      - name: Publish only after every build succeeds
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --draft --title "Goswarm $VERSION" \
+              --generate-notes --notes-file build-notes.md
+          fi
+          cd dist/release
+          sha256sum --check --strict SHA256SUMS
+          mapfile -t packages < <(cut -d ' ' -f 3 SHA256SUMS)
+          gh release upload "$TAG" "${packages[@]}" --clobber
+          if [[ "$VERSION" == *-* ]]; then
+            gh release edit "$TAG" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --draft=false --prerelease=false --latest
+          fi

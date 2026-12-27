@@ -1,0 +1,41 @@
+---
+title: 接入 Agent
+description: 选你要用的 Agent，查看安装、登录和启用步骤。
+---
+
+在**运行 Agent 的电脑**上完成安装。如果用手机或网页控制 Mac，就在 Mac 上设置。连接后，新建会话，选择这台电脑，再从输入框的模型选择器里切换 Agent。
+
+## 选择安装教程
+
+| 安装与启用                                        | 需要安装什么                             |
+| ------------------------------------------------- | ---------------------------------------- |
+| [Codex](/docs/agents/codex)                       | Codex 桌面版或 CLI                       |
+| [Claude Code](/docs/agents/claude-code)           | Claude Code 与 `claude-agent-acp` 适配器 |
+| [Pi](/docs/agents/pi)                             | Pi 命令行工具 `pi`                       |
+| [ZCode](/docs/agents/zcode)                       | Mac/Windows 桌面版，其他系统用 ZCode CLI |
+| [Antigravity](/docs/agents/antigravity)           | Google 的命令行工具 `agy`                |
+| [Cursor](/docs/agents/cursor)                     | Cursor CLI 的 `cursor-agent`             |
+| [DeepSeek Harness](/docs/agents/deepseek-harness) | `dsh` 和模型服务密钥                     |
+| [Gemini CLI](/docs/agents/gemini)                 | Google 的命令行工具 `gemini`             |
+| [Grok Build](/docs/agents/grok-build)             | xAI 的命令行工具 `grok`                  |
+| [Kiro](/docs/agents/kiro)                         | Kiro CLI 的 `kiro-cli`                   |
+| [Muse Code](/docs/agents/muse-code)               | Meta 的命令行工具 `muse`                 |
+| [OpenCode](/docs/agents/opencode)                 | OpenCode 命令行工具 `opencode`           |
+
+找不到你的 Agent？如果它支持 ACP，可以[添加自定义 Agent](/docs/agents/acp)。
+
+## 设置里没有开关怎么办？
+
+- **安装** 表示 Goswarm 还没找到对应的程序。打开上面的教程，检查终端命令是否可用。只安装桌面版可能还缺少命令行工具。
+- **配置指南** 表示启动遇到了问题。点开查看具体原因，按教程检查登录状态、程序路径和启动参数。
+- **开关** 默认打开。若已关闭，点击开启。安装或修改启动配置后，在托盘或菜单栏退出 Goswarm 再重新打开。
+
+## 统一体验
+
+所有接入方式共用 Goswarm 的设备配对、加密传输、项目分组、历史缓存与实时消息。模型选择、图片／文件输入和原生历史恢复取决于 Agent 声明的能力，Goswarm 仅启用实际支持的操作。
+
+ACP 与 Pi 会为 Goswarm 会话启动本机 Agent 进程，沿用 Agent 的账号与项目环境，不直接接管任意正在运行的终端会话。ACP Agent 同时支持会话列表和加载时，会自动发现原生会话；消息历史在打开会话时按需加载。
+
+## 扩展接入
+
+兼容 ACP 的 Agent 可直接配置本机启动命令。接入新协议时，实现统一的 [Provider 接口](/docs/contributing/providers)，即可复用连接能力与控制端界面。

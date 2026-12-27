@@ -1,0 +1,59 @@
+---
+title: Custom ACP agents
+description: Configure a local launch command for an agent outside the built-in list.
+---
+
+For Antigravity, Claude Code or another built-in agent, choose its [installation guide](/docs/agents). Goswarm already includes a preset for each one.
+
+## Prepare the program
+
+Install the agent on the computer that will run it and sign in. Confirm that the agent supports [ACP](https://agentclientprotocol.com/) over standard input and output. Find the executable and arguments in its documentation.
+
+## Custom agents
+
+In **Settings → Agent Management**, choose **Add Agent**. Enter a unique ID such as `my-agent`. Replace the executable path and arguments below with the ones you found.
+
+```json
+{
+  "name": "My Agent",
+  "protocol": "acp",
+  "command": "/absolute/path/to/my-agent",
+  "args": ["acp"],
+  "env": {}
+}
+```
+
+Save and restart Goswarm to connect. Existing presets have a **Configure** action for changing executable paths, arguments and environment variables. Multiple IDs can launch the same agent with different settings. Account isolation follows the agent's own configuration.
+
+Use a separate array element for each argument. Goswarm passes arguments literally and reads environment variables from `env`. On Windows, use an `.exe`, or `node.exe` with the JavaScript entry point in `args`, for npm-based agents. Keep credentials in the agent's own login store or host environment. Agent launch settings stay on the host and cannot be edited by remote controllers.
+
+## Windows npm
+
+If PowerShell can run a command but Goswarm rejects a `.cmd` launcher, use Node.js to run the package’s JavaScript file directly. In PowerShell, find Node.js and the global package directory.
+
+```powershell
+(Get-Command node.exe).Source
+npm root -g
+```
+
+In **Settings → Agent Management**, right-click the agent and edit its configuration. Keep other fields. Set `command` to the first result. Join the second result to the script path in your agent’s guide. Put that full path first in `args`, followed by the original arguments. Use forward slashes in JSON. Replace the sample paths in this Gemini CLI example, save and restart Goswarm.
+
+```json
+{
+  "command": "C:/Program Files/nodejs/node.exe",
+  "args": [
+    "C:/Users/Alex/AppData/Roaming/npm/node_modules/@google/gemini-cli/bundle/gemini.js",
+    "--acp"
+  ]
+}
+```
+
+## Sessions, models and approvals
+
+Native sessions appear when the agent advertises both session listing and loading. Goswarm keeps stable session IDs and loads messages on demand. Its own conversations and history snapshots persist locally in SQLite. Agents without load support can still start new conversations; cached messages remain readable after restarting Goswarm.
+
+Models are read from each session's ACP model configuration, including grouped model lists. Agents without a model configuration use their own default. Image and embedded file input follow the agent's prompt capabilities.
+
+Permission prompts show the exact choices offered by the agent, including one-time and persistent choices. Goswarm does not turn pairing permission into automatic tool approval. Agent tools run under the agent's own permissions and sandbox; client-side filesystem and terminal services are not advertised.
+
+ACP does not provide a portable steering command. Stop the current response or wait for completion before sending another message. An agent task continues on the host if the remote controller disconnects.

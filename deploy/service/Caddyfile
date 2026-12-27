@@ -1,0 +1,4 @@
+{$GOSWARM_DOMAIN} {
+  encode gzip
+  reverse_proxy goswarm-server:26330
+}

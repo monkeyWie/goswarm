@@ -1,0 +1,39 @@
+---
+title: Pi
+description: 使用 Pi 原生 RPC、流式输出和本机会话文件。
+---
+
+## 安装 Pi
+
+在运行 Agent 的电脑上安装 [Node.js](https://nodejs.org/)，推荐使用满足 [Pi](https://pi.dev) 要求的最新长期支持版。在终端安装 Pi，确认版本为 0.84.3 或更新。
+
+```sh
+npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+pi --version
+```
+
+## 登录模型服务
+
+运行 `pi`，在 Pi 里输入 `/login`，选择你的模型服务商并完成登录。输入 `/model` 检查可用模型。
+
+## 在 Goswarm 中启用
+
+1. 退出并重新打开 Goswarm，在 **设置 → Agent 管理** 中确认 **Pi** 已开启。
+2. 新建会话，选择这台电脑和工作目录，在模型选择器里选 **Pi**，发送“只回复 OK”检查连接。
+3. 如果提示安装，在 **配置 Pi** 中填写 `pi` 的完整路径，保存并重启。Windows 只有 `pi.cmd` 时，按 [Windows npm 配置](/docs/agents/acp#windows-npm) 使用 `@earendil-works/pi-coding-agent/dist/bundle/cli.js`，保留 `pi` 协议和原有参数。
+
+## 原生会话与模型
+
+在 Pi 终端创建的会话也会出现在对应项目下。列表优先显示 Pi 会话名称，没有命名时显示第一条消息的开头。打开后可以查看历史，也可以继续原会话。
+
+Goswarm 启动 `pi --mode rpc`，为每个会话指定持久化的 Pi 会话文件。工作目录是你选择的项目，Pi 会话文件与 Goswarm SQLite 历史均保留在被控电脑上，消息实时同步给已配对的控制端。
+
+模型列表通过 Pi RPC 获取，同时保留 provider 与 model ID，包括名称中含有斜线的情况。继续沿用 Pi 的账号、项目配置与扩展。
+
+## 消息与工具
+
+Pi 支持实时文本、图片输入、停止生成和生成中追加消息。Goswarm 会加载阻塞式工具钩子：文件修改、命令和其他非只读工具，通过 Pi 扩展界面请求批准；read、grep、find 和 ls 无需逐次确认。该钩子不等同于操作系统沙箱。
+
+扩展的确认、选择与文本输入请求会显示在会话中，可以直接在控制端回答。
+
+退出远程控制端或暂时断网不会取消 Pi 任务。再次打开会话时优先显示本地历史，需要继续操作时恢复原生会话。

@@ -1,0 +1,22 @@
+{
+  "name": "@goswarm/worker-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./console": "./src/console.ts"
+  },
+  "dependencies": {
+    "@goswarm/protocol": "workspace:*",
+    "drizzle-orm": "^0.45.2"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.13.2",
+    "vitest": "^4.1.0"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  }
+}

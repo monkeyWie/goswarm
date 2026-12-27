@@ -1,0 +1,11 @@
+{
+  "title": "Usage guides",
+  "pages": [
+    "devices",
+    "sessions",
+    "terminal",
+    "files",
+    "connections",
+    "troubleshooting"
+  ]
+}

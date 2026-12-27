@@ -1,0 +1,30 @@
+name: Commit subjects
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  subjects:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check each new commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          range="$HEAD_SHA"
+          if [[ "$BASE" != 0000000000000000000000000000000000000000 ]]; then
+            range="$BASE..$HEAD_SHA"
+          fi
+          git log --format=%s "$range" | while IFS= read -r subject; do
+            if ! [[ "$subject" =~ ^(feat|fix|docs|refactor|perf|test|style|build|ci|chore|revert|release):\ [^[:space:]] ]]; then
+              echo "::error::Expected type: description for every commit"
+              exit 1
+            fi
+          done

@@ -1,0 +1,4 @@
+# Optional: permit a separately hosted Goswarm Web origin.
+ALLOWED_ORIGINS=http://localhost:3000
+# Optional additional UDP/TCP discovery servers.
+# EXTERNAL_STUN='["probe.example.com:26331"]'

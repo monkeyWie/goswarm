@@ -1,0 +1,73 @@
+.console-loading {
+  display: grid;
+  place-items: center;
+  min-height: 100svh;
+  padding: 32px 24px max(32px, 9svh);
+  background: var(--bg);
+  color: var(--fg);
+}
+.console-loading-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.console-loading-emblem {
+  position: relative;
+  width: 116px;
+  height: 116px;
+  margin-bottom: 26px;
+}
+.console-loading-wordmark {
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -1.3px;
+  line-height: 1.2;
+}
+.console-loading-caption {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+.console-download {
+  width: min(260px, calc(100vw - 48px));
+  height: 4px;
+  margin-top: 20px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.console-download::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: #478eff;
+  animation: console-loading-slide 1.2s ease-in-out infinite alternate;
+}
+@keyframes console-loading-slide {
+  to {
+    transform: translateX(150%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .console-download::after {
+    width: 100%;
+    animation: none;
+  }
+}
+@media (max-height: 640px) {
+  .console-loading {
+    padding: 24px 16px;
+  }
+  .console-loading-emblem {
+    width: 72px;
+    height: 72px;
+    margin-bottom: 16px;
+  }
+}

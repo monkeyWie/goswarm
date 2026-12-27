@@ -1,0 +1,37 @@
+---
+title: Contributing
+description: Start with reproducible issues, clear scope and verifiable changes.
+---
+
+## What to contribute
+
+Improve docs, accessibility and UI; fix connection or synchronization issues; add tests or providers. Discuss larger product changes in an issue first. Small fixes can go directly to a PR.
+
+Goswarm is source-available under the [MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/monkeyWie/goswarm/blob/main/LICENSE). Section 2 excludes Anthropic, PBC and related parties. Contribute only code you have the right to share. Never include private third-party source, credentials or real user sessions.
+
+<Cards>
+  <Card title="Local development" href="/docs/contributing/development">
+    Run and check Go, native UI, Web and Workers.
+  </Card>
+  <Card title="Add a provider" href="/docs/contributing/providers">
+    Extend agents without duplicating device or connection logic.
+  </Card>
+  <Card title="Maintain documentation" href="/docs/contributing/documentation">
+    Work with MDX, sidebar metadata and verifiable examples.
+  </Card>
+</Cards>
+
+## Commits and pull requests
+
+- Keep each PR focused on one explainable outcome; avoid unrelated refactors.
+- Describe the result in commit messages, such as `Fix reconnect snapshot gaps`, rather than `update`.
+- Describe triggers, resulting behavior, validation and limitations in the PR.
+- Include desktop/narrow-screen evidence for UI; cover direct, fallback and reconnect paths for networking; update both ends for protocol changes.
+- Use isolated fixtures and temporary databases. Do not modify a contributor's real agent sessions.
+- Keep build outputs, databases, signing keys, OAuth tokens and local configuration out of Git.
+
+## Checks and releases
+
+Use gofmt for Go and repository Prettier for TypeScript/MDX. Run relevant tests and required CI checks. A successful build alone is not device validation.
+
+Main CI artifacts are developer previews. Maintainers publish Releases through version tags; never move a published tag. See [Local development](/docs/contributing/development).

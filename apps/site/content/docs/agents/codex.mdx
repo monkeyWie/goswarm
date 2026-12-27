@@ -1,0 +1,46 @@
+---
+title: Connect Codex
+description: Manage Codex App, CLI and VS Code sessions from one integration.
+---
+
+## Install and sign in
+
+Choose one option on the computer that will run Codex.
+
+- **Desktop app**. [Download Codex from OpenAI](https://openai.com/codex/), open it and sign in. Goswarm can use the bundled Codex executable when it detects the app.
+- **Command line**. Install [Node.js](https://nodejs.org/), then run the following commands in a terminal. Follow the sign-in prompts on first launch.
+
+```sh
+npm install -g @openai/codex
+codex
+```
+
+## Enable in Goswarm
+
+1. Quit and reopen Goswarm. In **Settings → Agent Management**, make sure **Codex** is on.
+2. Start a new chat, select this computer and a project directory, choose **Codex** in the model picker and send “Reply with OK” to check the connection.
+3. If you still see **Install**, run `codex --version` to check your account’s search path. For app-only setups, check the standard applications directory.
+
+## Open existing sessions
+
+Goswarm groups App, CLI and VS Code sessions by project under one **Codex** entry. Keep the application, terminal or editor managing an existing session available when opening it from the sidebar.
+
+Goswarm uses local IPC when it can reach the window that owns a session. If IPC is unavailable, Goswarm uses its own Codex backend to create sessions or continue an unlocked session. Saved messages continue to sync while another window holds the session. Close the chat in that window and select **Retry** in the composer to send messages here. On supported hosts, select **Branch chat** to continue from the saved conversation in a new session. Goswarm reconnects automatically when IPC returns.
+
+<ArchitectureDiagram kind="codex" />
+
+## Ownership and quitting
+
+Existing sessions execute through their current owner. Sessions created by Goswarm use its private Codex backend. With a Codex version that supports local sockets, running tasks continue after you quit Goswarm. Reopening Goswarm reconnects to the same backend. If that process has stopped, Goswarm starts a replacement and shows the saved history. Older, stdio-only Codex versions end their backend on quit. Closing the window keeps Goswarm in the tray.
+
+## Connection and retry
+
+After a connection interruption, Goswarm follows the current state again. If a send result is unknown, it is not automatically replayed: check the conversation first. Goswarm never takes over an active writer merely because its connection is unavailable.
+
+On Windows, an access-denied error may identify an SSH or VS Code environment holding the connection service. Follow the displayed guidance to close the corresponding instance in that environment, then reopen desktop Codex App and retry. Goswarm does not change permissions or terminate user processes.
+
+## Support boundaries
+
+Codex's local IPC interface can change with updates. Following sessions currently supports state versions 11 and 13; publishing Goswarm-owned state uses version 11. Unknown versions fail explicitly, while available saved history can still load through read-only APIs. The Codex executable remains required for history, model lists and new sessions, including when it is bundled with the desktop App.
+
+Isolated tests verify source preservation, routing, live state and failure recovery. Compatibility with each installed App, CLI and VS Code version still requires device verification.
