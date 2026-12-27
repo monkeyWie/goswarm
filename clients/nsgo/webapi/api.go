@@ -1,4 +1,4 @@
-// Package webapi adapts the unchanged Agent Hub protocol to browser storage.
+// Package webapi adapts the Goswarm protocol to browser storage.
 package webapi
 
 import (

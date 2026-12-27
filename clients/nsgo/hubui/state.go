@@ -380,7 +380,7 @@ func (s *State) initialize() {
 				params["serviceUrl"] = serviceOrigin()
 				configure = true
 			}
-			if name := str(info, "name"); name == "" || name == "Goswarm" || name == "Agent Hub" {
+			if name := str(info, "name"); name == "" || name == "Goswarm" {
 				params["name"] = platformDeviceName()
 				configure = true
 			}

@@ -157,8 +157,9 @@ export function PricingCards() {
                   ) : (
                     <X size={16} />
                   )}
-                  {t("官方加密中继")}
-                  {!plan.limits.allowRelay ? t("不包含") : ""}
+                  {plan.limits.allowRelay
+                    ? t("官方加密中继")
+                    : t("不含官方加密中继")}
                 </li>
               </ul>
               {data.account?.plan === plan.id ? (

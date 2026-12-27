@@ -505,7 +505,7 @@ jobs:
           cat > build-notes.md <<'NOTES'
           One workspace for your agents. Bring Codex, Claude Code and Pi sessions together by project on desktop, mobile and Web. Agents and their working files stay on your computer.
 
-          - Upgrade controllers, hosts, control services and relay nodes together. RC.10 uses the v1 service and encrypted RPC contracts with Qent relay ALPN `qent-packet/1`. Earlier RCs cannot connect to this service.
+          - Upgrade controllers, hosts, control services and relay nodes together. Goswarm uses the v1 service and encrypted RPC contracts with Qent relay ALPN `qent-packet/1`.
           - Qent handles native Tailcat UDP, TCP and WebRTC connections. Browsers use WebRTC for direct connections and WebSocket relays when needed.
           - The Web console now uses NSGo's native WebAssembly modules and external data chunks. Use a current browser with gzip decompression support.
           - The Go and Cloudflare Worker self-hosting packages include the same Web console. A Go relay can serve WSS at `/p2p/v1/node` behind a TLS reverse proxy.

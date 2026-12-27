@@ -2190,4 +2190,9 @@
 .selfhost-row a {
   white-space: nowrap;
 }
-@media (min-width: 760px) { .pricing-card .plan-description, .pricing-card small { min-height: 3.4em; } }
+@media (min-width: 760px) {
+  .pricing-card .plan-description,
+  .pricing-card small {
+    min-height: 3.4em;
+  }
+}

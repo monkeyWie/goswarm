@@ -42,3 +42,4 @@ node_modules/
 .source/
 /apps/site/public/assets/chat/
 /apps/site/public/_headers
+/apps/site/next-env.d.ts

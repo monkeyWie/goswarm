@@ -57,7 +57,7 @@ func (a *window) view(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).Padding(18, 24).Gap(14).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			ui.Text(c, "AGENT HUB").Bold().FontSize(18)
+			ui.Text(c, "GOSWARM").Bold().FontSize(18)
 			ui.Text(c, "主机连接服务").TextColor(t.TextMuted).Grow(1)
 			ui.Text(c, networkLabel(a.network.State)).TextColor(t.Accent).FontSize(12)
 			if ui.Button(c, "刷新").Disabled(a.refreshing).Clicked() {

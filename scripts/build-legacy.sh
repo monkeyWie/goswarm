@@ -15,8 +15,8 @@ if [[ "$(go env GOOS)" == darwin ]]; then
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>ai.goswarm.desktop</string>
-<key>CFBundleName</key><string>Agent Hub</string>
-<key>CFBundleDisplayName</key><string>Agent Hub</string>
+<key>CFBundleName</key><string>Goswarm</string>
+<key>CFBundleDisplayName</key><string>Goswarm</string>
 <key>CFBundleExecutable</key><string>goswarm</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
