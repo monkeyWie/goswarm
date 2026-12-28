@@ -2318,6 +2318,22 @@ html.light .site-shell .page-intro:before {
 .site-width.pricing-section {
   max-width: 900px;
 }
+.site-width.pricing-section:has(.pricing-card:nth-child(3)) {
+  max-width: 1190px;
+}
+.plan-heading {
+  flex-wrap: wrap;
+}
+.plan-heading h2 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.pricing-card .plan-price {
+  overflow-wrap: anywhere;
+}
+.pricing-card .plan-description {
+  min-height: 3em;
+}
 .pricing-card,
 .pricing-card.featured,
 .download-grid article,
