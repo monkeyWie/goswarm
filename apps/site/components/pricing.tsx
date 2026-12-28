@@ -19,6 +19,7 @@ interface Plan {
     maxHostDevices: number | null;
     maxAgentsPerDevice: number | null;
     allowRelay: boolean;
+    deviceSync: boolean;
   };
 }
 interface PricingData {
@@ -102,11 +103,11 @@ export function PricingCards() {
             <article
               key={plan.id}
               className={
-                "pricing-card " + (plan.id === "pro" ? "featured" : "")
+                "pricing-card " + (plan.id !== "free" ? "featured" : "")
               }
             >
               <div className="plan-heading">
-                {plan.id === "pro" ? <Layers3 size={26} /> : <Box size={26} />}
+                {plan.id !== "free" ? <Layers3 size={26} /> : <Box size={26} />}
                 <h2>{plan.name}</h2>
                 {data.account?.plan === plan.id && (
                   <span className="site-tag">
@@ -115,9 +116,9 @@ export function PricingCards() {
                 )}
               </div>
               <p className="plan-description">
-                {plan.id === "free"
-                  ? t("偶尔远程，先从直连开始。")
-                  : t("更多设备，以及需要时的官方中继。")}
+                {plan.limits.allowRelay
+                  ? t("直连优先，必要时使用官方中继。")
+                  : t("偶尔远程，先从直连开始。")}
               </p>
               <div className="plan-price">
                 {plan.priceLabel.split(" / ")[0] || t("价格待公布")}
@@ -142,9 +143,19 @@ export function PricingCards() {
                   <Check size={16} />
                   {t("跨设备项目与会话管理")}
                 </li>
+                <li
+                  className={!plan.limits.deviceSync ? "plan-unavailable" : ""}
+                >
+                  {plan.limits.deviceSync ? (
+                    <Check size={16} />
+                  ) : (
+                    <X size={16} />
+                  )}
+                  {t("设备目录同步")}
+                </li>
                 <li>
                   <Check size={16} />
-                  {t("设备目录同步 · P2P 直连")}
+                  {t("P2P 直连")}
                 </li>
                 <li>
                   <Check size={16} />

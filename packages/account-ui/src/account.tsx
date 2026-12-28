@@ -17,6 +17,7 @@ interface Limits {
 interface Account {
   user: { id: string; name: string; email: string };
   plan: string;
+  planName: string;
   limits: Limits;
   admin: boolean;
   canSetPassword?: boolean;
@@ -281,7 +282,7 @@ export function AccountPage({
             </details>
           )}
           <section className="account-section">
-            <h2>当前权益 · {account.plan}</h2>
+            <h2>当前权益 · {account.planName}</h2>
             <p className="muted">
               可远程控制的电脑{" "}
               {
@@ -469,7 +470,7 @@ export function AccountPage({
                   被控电脑：{p.limits.maxHostDevices ?? "不限"} 台<br />
                   {p.limits.allowRelay ? "官方加密中继" : "直连，不含官方中继"}
                 </p>
-                {p.purchasable && account?.plan !== "pro" && (
+                {p.purchasable && (!account || account.plan === "free") && (
                   <Button
                     disabled={busy || !account}
                     onClick={async () => {
