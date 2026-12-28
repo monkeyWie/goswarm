@@ -61,7 +61,9 @@ Allow inbound UDP and TCP on port 26332. Keep the node database on a persistent 
 [{ "addresses": ["203.0.113.10:26332","wss://relay.example.com"], "credential": "REPLACE_WITH_NODE_CREDENTIAL" }]
 ```
 
-Browsers use the `wss://` origin in the array. Terminate HTTPS with Caddy or Nginx and forward WebSocket upgrades to the Go listener on port 26330/TCP. Control appends `/p2p/v1/node`. The node uses one credential for WSS, UDP and TCP. For a WSS-only relay, list only the WSS origin and set `services.relay.native.enable` to `false`. Paired controllers can reconnect while control is offline when both endpoints can reach the node.
+Native and WebSocket relay can share a node credential. For WebSocket alone, list only the WSS URL and set `services.relay.native.enable` to `false`. A bare origin such as `wss://relay.example.com` uses `/p2p/v1/node`. When a path is present, clients use it exactly as configured.
+
+For example, to share a domain between two nodes, advertise `wss://relay.example.com/kr` and `wss://relay.example.com/jp` on the respective nodes. Terminate TLS at the proxy and forward each WebSocket upgrade to `/p2p/v1/node` on the matching Go listener (default port 26330). Use simple path segments with letters, numbers, hyphens, periods, underscores or tildes. Omit query strings and fragments. Paired controllers can reconnect while control is offline when both endpoints can reach the node.
 
 For multiple nodes, add one entry per relay. A shared address advertises both protocols. Use `["udp:probe.example.com:3478","tcp:probe.example.com:3479"]` for separate endpoints. This syntax applies to both STUN and each relay’s `addresses` array on Go and Worker. Redeploy the Worker or restart the Go control after editing its configuration.
 

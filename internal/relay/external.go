@@ -15,7 +15,7 @@ import (
 	"github.com/monkeyWie/qent/packet"
 )
 
-var wssOrigin = regexp.MustCompile(`^wss://([a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])(:[0-9]+)?/?$`)
+var wssEndpoint = regexp.MustCompile(`^wss://([a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])(:[0-9]+)?(/[a-zA-Z0-9._~/-]*)?$`)
 var idPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var namespacePattern = regexp.MustCompile(`^(?:[a-f0-9]{32}){1,2}$`)
 var b64 = base64.RawURLEncoding.Strict()
@@ -70,8 +70,8 @@ func ResolveNodes(nodes []NodeConfig) ([]RelayNode, error) {
 				continue
 			}
 			u, err := url.Parse(address)
-			if err != nil || !wssOrigin.MatchString(address) || wss != "" {
-				return nil, errors.New("expected one wss:// relay origin")
+			if err != nil || !wssEndpoint.MatchString(address) || wss != "" || strings.Contains(u.Path, "//") {
+				return nil, errors.New("expected one wss:// relay endpoint")
 			}
 			port := u.Port()
 			if port == "" {
@@ -85,7 +85,16 @@ func ResolveNodes(nodes []NodeConfig) ([]RelayNode, error) {
 			if u.Port() == "443" {
 				authority = strings.TrimSuffix(authority, ":443")
 			}
-			wss = "wss://" + authority + "/p2p/v1/node"
+			path := u.Path
+			if path == "" || path == "/" {
+				path = "/p2p/v1/node"
+			}
+			for _, segment := range strings.Split(path, "/") {
+				if segment == "." || segment == ".." {
+					return nil, errors.New("invalid relay path")
+				}
+			}
+			wss = "wss://" + authority + path
 		}
 		addrs, err := native.Resolve()
 		if err != nil {

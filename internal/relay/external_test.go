@@ -42,7 +42,13 @@ func TestRelayTransportAddresses(t *testing.T) {
 			t.Fatal("incorrect browser relay", err)
 		}
 	}
-	for _, entries := range [][]string{nil, {"wss://user@relay.example"}, {"wss://relay.example/?x=1"}, {"wss://relay.example:65536"}, {"wss://relay.example/a"}, {"wss://a", "wss://b"}, {"tcp:" + tcp, shared}, {"udp://relay.example:443"}, {"udp:[invalid]:443"}, {"tcp:relay.example:0"}} {
+	for _, endpoint := range []string{"wss://relay.example/kr", "wss://relay.example:8443/edge/KR-1/", "wss://[2001:db8::1]/foo_bar.v1"} {
+		nodes, err := ResolveNodes([]NodeConfig{{Addresses: []string{endpoint}, Credential: credential}})
+		if err != nil || nodes[0].AddressFor("WSS") != endpoint {
+			t.Errorf("WSS endpoint %q was not preserved: %v", endpoint, err)
+		}
+	}
+	for _, entries := range [][]string{nil, {"wss://user@relay.example"}, {"wss://relay.example/?x=1"}, {"wss://relay.example:65536"}, {"wss://relay.example/a/../b"}, {"wss://relay.example/./b"}, {"wss://relay.example/a//b"}, {"wss://relay.example/a#b"}, {"wss://relay.example/%2f"}, {"wss://a", "wss://b"}, {"tcp:" + tcp, shared}, {"udp://relay.example:443"}, {"udp:[invalid]:443"}, {"tcp:relay.example:0"}} {
 		if _, err := ResolveNodes([]NodeConfig{{Addresses: entries, Credential: credential}}); err == nil {
 			t.Errorf("accepted invalid relay addresses %v", entries)
 		}

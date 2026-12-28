@@ -238,8 +238,19 @@ describe("device authorization and separated ingress", () => {
         wss: "wss://relay.example/p2p/v1/node",
       },
     ]);
+    for (const endpoint of [
+      "wss://relay.example/kr",
+      "wss://relay.example:8443/edge/KR-1/",
+      "wss://[2001:db8::1]/foo_bar.v1",
+    ]) {
+      expect(resolve([endpoint])[0].wss).toBe(endpoint);
+    }
     for (const addresses of [
-      ["wss://a/a"],
+      ["wss://a/../b"],
+      ["wss://a/a//b"],
+      ["wss://a/a/./b"],
+      ["wss://a/a#b"],
+      ["wss://a/%2f"],
       ["wss://a", "wss://b"],
       ["wss://user@relay.example"],
       ["wss://relay.example/?x=1"],

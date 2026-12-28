@@ -3,11 +3,17 @@ package servercmd
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/monkeyWie/goswarm/internal/device"
 	"github.com/monkeyWie/goswarm/internal/deviceservice"
 	"github.com/monkeyWie/goswarm/internal/relay"
@@ -167,5 +173,50 @@ func TestExternalNativeRelay(t *testing.T) {
 	post("/p2p/v1/pairings/revoke", host.Token, map[string]string{"client": client.ID})
 	if err := device.Post(ctx, origin, client.Token, "/p2p/v1/routes", map[string]string{"host": host.ID}, nil); err == nil {
 		t.Fatal("enrolled a revoked device")
+	}
+}
+
+// Test the public URL exactly as a controller receives it, including the
+// reverse proxy's path rewrite to the fixed Go node listener.
+func TestCustomWebSocketRelayPath(t *testing.T) {
+	node := readTestConfig(t, `{"control":{"enable":false,"listen":"127.0.0.1:0"},"stun":{"enable":false},"relay":{"enable":true,"native":{"enable":false}}}`)
+	rt, err := Start(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	credential, err := deviceservice.ReadRelayCredential(node.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	proxy := httptest.NewTLSServer(mux)
+	defer proxy.Close()
+
+	target := &url.URL{Scheme: "http", Host: rt.HTTPAddr.String()}
+	forward := httputil.NewSingleHostReverseProxy(target)
+	mux.HandleFunc("/edge/KR", func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = "/p2p/v1/node"
+		forward.ServeHTTP(w, r)
+	})
+	public := "wss" + strings.TrimPrefix(proxy.URL, "https") + "/edge/KR"
+	nodes, err := relay.ResolveNodes([]relay.NodeConfig{{Credential: credential, Addresses: []string{public}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	control := relay.New("standalone-test-control")
+	control.ExternalRelays = nodes
+	host := relay.ID()
+	enrollment := control.Enroll(relay.ID(), host, host, "host", "", nil)[0]
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, enrollment.WSS, &websocket.DialOptions{HTTPClient: proxy.Client(), Subprotocols: []string{packet.NodeProtocol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := packet.WebSocketLink(ws)
+	defer link.Close()
+	if err := enrollment.Open(ctx, link, "register", relay.Invitation{Host: host, Device: host, Peer: relay.ID()}); err != nil {
+		t.Fatal(err)
 	}
 }

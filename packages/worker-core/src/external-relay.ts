@@ -11,6 +11,28 @@ export interface RelayNode {
   pin: string;
 }
 
+// Inspect the raw path before URL parsing can silently resolve dot segments.
+export function relayWebSocketEndpoint(address: string): string | undefined {
+  const match =
+    /^wss:\/\/(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])(?::[0-9]+)?(\/[a-zA-Z0-9._~/-]*)?$/.exec(
+      address,
+    );
+  if (!match) return;
+  const path = match[1] ?? "";
+  if (
+    path.includes("//") ||
+    path.split("/").some((part) => part === "." || part === "..")
+  )
+    return;
+  try {
+    const url = new URL(address);
+    if (url.port !== "0")
+      return url.origin + (path && path !== "/" ? path : "/p2p/v1/node");
+  } catch {
+    return;
+  }
+}
+
 export function externalRelays(env: CoreEnv) {
   const error = () =>
     new APIError("INVALID_RELAY_CONFIG", "外部中继配置无效", 503);
@@ -52,21 +74,9 @@ export function externalRelays(env: CoreEnv) {
     const native = addresses.filter((address: unknown) => {
       if (typeof address !== "string" || !address.startsWith("wss://"))
         return true;
-      let url: URL;
-      try {
-        url = new URL(address);
-      } catch {
-        throw error();
-      }
-      if (
-        wss ||
-        !/^wss:\/\/([a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])(:[0-9]+)?\/?$/.test(
-          address,
-        ) ||
-        url.port === "0"
-      )
-        throw error();
-      wss = url.origin + "/p2p/v1/node";
+      if (wss) throw error();
+      wss = relayWebSocketEndpoint(address);
+      if (!wss) throw error();
       return false;
     });
     const { udp, tcp } = transportEndpoints(native, error);

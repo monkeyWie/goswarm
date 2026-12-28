@@ -32,7 +32,7 @@ docker compose -f deploy/service/compose.yaml up -d --build
 }
 ```
 
-禁用本地中控后，26330 仍提供独立的 WebSocket 中继。Worker 可以用 `EXTERNAL_RELAYS` 登记此节点的 WSS 域名。
+禁用本地中控后，26330 仍提供独立的 WebSocket 中继。Worker 可以用 `EXTERNAL_RELAYS` 登记此节点的 WSS 地址。
 
 从 RC.2 升级时，把原来靠省略来关闭的服务显式设为 `enable: false`。STUN 默认使用 26331，原生中继使用 26332，两个端口均同时监听 UDP 和 TCP。
 

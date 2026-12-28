@@ -32,7 +32,7 @@ All three service groups default to enabled. To use a Worker for control and run
 }
 ```
 
-With local control disabled, port 26330 serves the independent WebSocket relay. A Worker can advertise its public WSS origin in `EXTERNAL_RELAYS`.
+With local control disabled, port 26330 serves the independent WebSocket relay. A Worker can advertise its public WSS URL in `EXTERNAL_RELAYS`.
 
 When upgrading from RC.2, set `enable` to `false` for any service that was disabled by omission. STUN uses port 26331 and the native relay uses port 26332 over both UDP and TCP.
 
