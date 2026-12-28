@@ -2196,3 +2196,328 @@
     min-height: 3.4em;
   }
 }
+
+/* Shared monochrome marketing surfaces */
+html.dark:has(.site-shell),
+html.dark:has(.account-page) {
+  --bg: #080809;
+  --fg: #fafafa;
+  --muted: #aaaab0;
+  --surface: #121214;
+  --border: #ffffff20;
+  --hover: #ffffff0b;
+}
+.site-shell {
+  font-family:
+    -apple-system, BlinkMacSystemFont, Inter, "Helvetica Neue", Arial,
+    "PingFang SC", sans-serif;
+  --glass: color-mix(in srgb, var(--bg) 86%, transparent);
+  --edge: color-mix(in srgb, var(--fg) 23%, transparent);
+}
+.site-header {
+  background: var(--glass);
+  backdrop-filter: blur(23px);
+}
+.site-header-inner {
+  width: min(1250px, 92%);
+  height: 73px;
+  gap: 18px;
+  justify-content: space-between;
+}
+.site-header .brand,
+.site-footer .brand {
+  font-size: 26px;
+  letter-spacing: -1.4px;
+  font-weight: 670;
+  gap: 8px;
+}
+.site-nav {
+  gap: clamp(15px, 2vw, 36px);
+  margin: 0;
+}
+.site-nav a {
+  font-weight: 500;
+  font-size: 14px;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--fg) 78%, transparent);
+}
+.site-header-actions {
+  margin: 0;
+  gap: 12px;
+}
+.site-header-actions .site-language-link,
+.site-header-actions .site-theme-button {
+  display: grid;
+  place-items: center;
+  color: var(--fg);
+  width: 32px;
+  height: 36px;
+  border: 0;
+  border-radius: 9px;
+}
+.studio-web {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.studio-web:hover,
+.site-language-link:hover {
+  background: var(--hover);
+}
+.plan-intro,
+.site-shell .page-intro {
+  position: relative;
+  isolation: isolate;
+  text-align: center;
+  padding: clamp(56px, 6vw, 94px) 0 36px;
+  margin: auto;
+}
+.plan-intro:before,
+.site-shell .page-intro:before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  width: 100vw;
+  height: 535px;
+  pointer-events: none;
+  z-index: -1;
+  background:
+    linear-gradient(115deg, #8fc9ac, #8fc8af 55%, #94abac),
+    url(/studio/aurora.webp) center 42% / cover;
+  background-blend-mode: color;
+  mask-image: linear-gradient(transparent, #000 45%, transparent);
+  filter: saturate(0.43);
+  opacity: 0.45;
+}
+html.light .plan-intro:before,
+html.light .site-shell .page-intro:before {
+  filter: invert(1) hue-rotate(180deg) saturate(0.45);
+  opacity: 0.38;
+}
+.plan-intro h1 {
+  font-weight: 600;
+  font-size: clamp(38px, 5.3vw, 76px);
+  letter-spacing: -0.055em;
+}
+.plan-intro p {
+  font-size: clamp(15px, 1.4vw, 18px);
+  text-wrap: balance;
+  max-width: 660px;
+  margin: 20px auto 8px;
+}
+.site-shell .page-intro p {
+  margin-inline: auto;
+}
+.site-width.pricing-section {
+  max-width: 900px;
+}
+.pricing-card,
+.pricing-card.featured,
+.download-grid article,
+.download-grid .download-source,
+.selfhost-row,
+.release-notice {
+  position: relative;
+  background: linear-gradient(155deg, var(--surface), var(--bg));
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 1px #ffffff0a,
+    0 14px 48px #0000000c;
+}
+.pricing-card.featured {
+  border-color: color-mix(in srgb, var(--fg) 42%, transparent);
+  background: linear-gradient(
+    154deg,
+    color-mix(in srgb, var(--fg) 10%, var(--bg)),
+    var(--bg) 60%
+  );
+}
+.pricing-card li:not(.plan-unavailable) svg {
+  color: var(--fg);
+}
+.pricing-card .button,
+.site-shell .download-assets .button {
+  border-radius: 11px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.pricing-card .button.primary:disabled {
+  opacity: 0.78;
+}
+.pricing-status {
+  text-align: center;
+}
+.release-notice {
+  padding: 18px 24px;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.release-notice > div {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.release-notice .site-actions {
+  margin: 0 0 0 auto;
+}
+.release-notice p,
+.release-notice > .site-tag {
+  margin: 0;
+}
+.release-notice + .site-section {
+  padding: 18px 0 56px;
+  margin-top: 0;
+}
+.download-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+}
+.download-grid article {
+  padding: 26px;
+  min-width: 0;
+}
+.download-grid h2 {
+  font-size: 25px;
+}
+.download-grid p,
+.download-grid .download-arch,
+.release-notice p,
+.release-notice .site-text-link {
+  font-size: 14px;
+  line-height: 1.55;
+}
+.download-grid .download-arch {
+  display: inline;
+  margin-right: 12px;
+}
+.download-grid .download-assets {
+  display: grid;
+  gap: 8px;
+}
+.download-grid .download-assets .button {
+  justify-content: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.download-grid .download-size {
+  margin-left: auto;
+  color: var(--muted);
+}
+.site-shell .hosting-downloads {
+  padding: 42px 0;
+  border-block: 1px solid var(--border);
+}
+.site-shell .download-web {
+  margin: 42px auto;
+}
+.site-shell .site-footer {
+  padding-top: 50px;
+}
+@media (max-width: 1100px) {
+  .site-nav {
+    display: none;
+  }
+  .site-mobile-menu {
+    display: block;
+  }
+  .site-header-actions {
+    margin-left: auto;
+  }
+  .site-mobile-menu summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+  }
+  .site-mobile-menu nav {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    display: grid;
+    gap: 5px;
+    padding: 16px 5%;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    max-height: 75dvh;
+    overflow: auto;
+  }
+  .site-mobile-menu nav a {
+    padding: 10px;
+  }
+  .download-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 740px) {
+  .site-header-inner {
+    height: 64px;
+    gap: 10px;
+    width: 90%;
+  }
+  .site-header .brand {
+    font-size: 22px;
+  }
+  .site-header .brand svg {
+    width: 30px;
+  }
+  .site-header-actions {
+    gap: 4px;
+  }
+  .studio-web {
+    display: none;
+  }
+  .release-notice > div {
+    display: grid;
+    gap: 6px;
+    flex-basis: 100%;
+  }
+  .release-notice .site-actions {
+    margin: 0;
+  }
+  .release-notice {
+    gap: 10px;
+  }
+  .download-grid,
+  .pricing-cards {
+    grid-template-columns: 1fr;
+  }
+  .plan-intro {
+    padding: 44px 0 24px;
+  }
+  .plan-intro:before {
+    height: 360px;
+  }
+  .plan-intro p {
+    margin-top: 14px;
+  }
+  .download-grid article {
+    padding: 22px;
+  }
+}
+
+.linux-options summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 14px;
+  padding: 8px 0;
+}
+.linux-options .button {
+  width: 100%;
+  margin-top: 8px;
+}
+@media (min-width: 741px) {
+  .download-grid article[id] p:not(.download-arch) {
+    min-height: 4.65em;
+  }
+}

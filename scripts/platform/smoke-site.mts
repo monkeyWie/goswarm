@@ -114,8 +114,8 @@ export async function smokeSite(origin: string) {
       assert.ok(
         html.includes(
           lang === "en"
-            ? "One prompt puts AI agents to work across your devices."
-            : "一句话，让多台设备上的",
+            ? "Let Codex code on your Mac"
+            : "跨设备协同",
         ),
         `Missing localized homepage introduction: ${path}`,
       );

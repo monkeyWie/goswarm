@@ -59,11 +59,11 @@ export function pageMetadata(
 export const marketingMeta = {
   "/": {
     en: [
-      "Goswarm — Go swarm.",
+      "Goswarm · Cross-device agent collaboration",
       "One prompt. Multiple agents. Across devices. Coordinate Codex, Claude Code and Pi with Agent Swarm, transfer files with Device Link and follow the results from your phone.",
     ],
     "zh-CN": [
-      "Goswarm — Go swarm.",
+      "Goswarm · 跨设备 Agent 协同",
       "一句指令，调度多台设备上的 AI。通过 Agent 协同让 Codex、Claude Code 和 Pi 分工，用设备互联传输文件、执行命令，在手机上查看结果。",
     ],
   },

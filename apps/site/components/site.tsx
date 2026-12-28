@@ -31,7 +31,7 @@ export function SiteFooter() {
       <div className="footer-top">
         <div>
           <Link className="brand" href="/">
-            <BrandMark /> Goswarm
+            <BrandMark /> goswarm
           </Link>
           <p>{t("你的 Agent 聚合工作台。")}</p>
         </div>
@@ -39,7 +39,7 @@ export function SiteFooter() {
           [
             t("产品"),
             [
-              [t("特性"), localizeHref("/", locale) + "#features"],
+              [t("特性"), localizeHref("/", locale) + "#tools"],
               [t("技术栈"), "/technology"],
               [t("价格"), "/pricing"],
               [t("下载"), "/download"],
@@ -48,6 +48,7 @@ export function SiteFooter() {
           [
             t("文档"),
             [
+              [t("远程终端"), "/docs/guides/terminal"],
               [t("快速开始"), "/docs/quick-start"],
               [t("Agent 接入"), "/docs/agents"],
               [t("自建服务"), "/docs/self-hosting"],
@@ -58,6 +59,8 @@ export function SiteFooter() {
             t("开发者"),
             [
               ["GitHub", "https://github.com/monkeyWie/goswarm"],
+              ["Go", "/docs/self-hosting/go"],
+              ["Cloudflare", "/docs/self-hosting/cloudflare"],
               [t("贡献指南"), "/docs/contributing"],
               [t("连接协议"), "/docs/architecture/protocol"],
               [t("安全与隐私"), "/docs/privacy"],

@@ -1824,3 +1824,18 @@ html.dark .remote-app {
     color: var(--fg);
   }
 }
+
+html.dark .account-page {
+  --bg: #080809;
+  --surface: #121214;
+  --muted: #aaaab0;
+  --border: #ffffff20;
+}
+.account-page nav .brand {
+  letter-spacing: -1px;
+  font-weight: 650;
+  font-size: 22px;
+}
+.account-page .account-section {
+  border-radius: 18px;
+}

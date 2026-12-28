@@ -55,9 +55,7 @@ export default async function Pricing({
     <SiteShell>
       <main id="main">
         <header className="plan-intro site-width">
-          <h1>
-            {lang === "en" ? "Plans for your devices" : "选择适合你的连接方案"}
-          </h1>
+          <h1>{lang === "en" ? "Plans and pricing" : "方案与价格"}</h1>
           <p>
             {lang === "en"
               ? "Start with a direct connection. Add encrypted relay for networks that block it."

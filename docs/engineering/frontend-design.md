@@ -132,7 +132,7 @@ Use shadcn zinc neutrals as the default interaction language, with a restrained 
 | Secondary text                   | `#71717a`             | `#a1a1aa`             |
 | Brand accent / accent foreground | `#79c476` / `#102610` | `#79c476` / `#09090b` |
 
-The website keeps its own semantic CSS roles within the same neutral/green identity. Reuse spacing, typography and radius tokens; the current base radius is 10. Use Lucide for actions and [shared brand assets](../../internal/brandicons/README.md) for recognizable platform, Agent and browser brands. Preserve attribution and licenses. Ordinary offline status is not an error alarm.
+The website uses a monochrome wordmark, neutral surfaces, subtle aurora lighting and a shared light/dark palette. Reuse spacing, typography and radius tokens; the current base radius is 10. Use Lucide for actions and [shared brand assets](../../internal/brandicons/README.md) for recognizable platform, Agent and browser brands. Preserve attribution and licenses. Ordinary offline status is not an error alarm.
 
 Use one Provider-to-brand mapping across Agent lists, session metadata and tree
 nodes. Preserve each Agent's original brand colors and gradients in both

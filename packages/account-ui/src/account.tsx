@@ -203,7 +203,7 @@ export function AccountPage({
     <main className="account-page">
       <nav>
         <a className="brand" href="/">
-          <BrandMark /> Goswarm
+          <BrandMark size={32} /> goswarm
         </a>
         <a href="/web">返回控制台 ↗</a>
       </nav>
@@ -544,7 +544,7 @@ export function AdminPage() {
     <main className="account-page">
       <nav>
         <a className="brand" href="/">
-          <BrandMark /> Goswarm
+          <BrandMark size={32} /> goswarm
         </a>
         <a href="/account">返回账号</a>
       </nav>

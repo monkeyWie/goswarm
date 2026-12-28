@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { LocalizedLink as Link } from "../../../components/locale";
 import { ArrowUpRight, Globe } from "lucide-react";
 import { ReleaseDownloads } from "../../../components/release-downloads";
-import { PageIntro, SiteShell } from "../../../components/site";
+import { SiteShell } from "../../../components/site";
 import { getServerReleaseCatalog } from "../../../lib/release-server";
 
 export default async function DownloadPage({
@@ -19,20 +19,15 @@ export default async function DownloadPage({
   return (
     <SiteShell>
       <main id="main">
-        <PageIntro
-          eyebrow="NATIVE WHEN YOU WANT IT"
-          title={
-            <>
-              {t("选一个屏幕，")}
-              <br />
-              <span>{t("带走你的工作。")}</span>
-            </>
-          }
-        >
-          {t(
-            "在桌面上聚合本地和已配对电脑的 Agent 会话，用手机或浏览器继续同一个项目。",
-          )}
-        </PageIntro>
+        <header className="plan-intro site-width">
+          <h1>{lang === "en" ? "Download goswarm" : "下载 goswarm"}</h1>
+          <p>
+            {lang === "en"
+              ? "Run agents on your computer. Continue from your phone or browser."
+              : "在电脑上运行 Agent，用手机或浏览器继续工作。"}
+          </p>
+        </header>
+        <ReleaseDownloads lang={lang} catalog={catalog} />
         <section className="site-width download-web">
           <div>
             <Globe size={28} />
@@ -48,7 +43,7 @@ export default async function DownloadPage({
             <ArrowUpRight size={16} />
           </Link>
         </section>
-        <ReleaseDownloads lang={lang} catalog={catalog} />
+
         <section className="site-width download-help">
           <h2>{t("第一次使用？")}</h2>
           <p>

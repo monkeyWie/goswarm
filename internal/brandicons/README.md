@@ -5,8 +5,7 @@ by the NSGo client and available to the website. Preserve the upstream paths and
 render with semantic foreground colors; never fetch artwork during navigation.
 Brand names and logos remain the property of their respective owners.
 
-The Goswarm mark uses the project's monochrome cat and R silhouette, with
-the inner contour reversed for nonzero fills.
+The Goswarm mark uses three diagonal strokes. The website source is `apps/site/public/studio/mark.svg`.
 
 ## Platform and sign-in marks
 

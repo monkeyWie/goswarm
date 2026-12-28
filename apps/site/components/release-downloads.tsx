@@ -74,9 +74,7 @@ export function ReleaseDownloads({
             : "GOSWARM"}
         </span>
         <div>
-          <h2>
-            {release ? `Goswarm ${release.version}` : t("获取 Goswarm")}
-          </h2>
+          <h2>{release ? `Goswarm ${release.version}` : t("获取 Goswarm")}</h2>
           <p>
             {release
               ? `${t("发布于")} ${new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(release.publishedAt))}`
@@ -107,6 +105,54 @@ export function ReleaseDownloads({
                     a.architecture.localeCompare(b.architecture) ||
                     a.name.localeCompare(b.name),
                 ) || [];
+            const links = assets.map((asset) => (
+              <a
+                key={asset.name}
+                href={asset.url}
+                className="button"
+                title={asset.name}
+              >
+                <Download size={14} />
+                {id === "macos"
+                  ? asset.architecture === "arm64"
+                    ? "Apple Silicon"
+                    : "Intel"
+                  : id === "ios"
+                    ? "IPA"
+                    : asset.architecture}
+                {id === "linux" && (
+                  <span>
+                    {asset.format === "arch"
+                      ? "Arch"
+                      : asset.format === "appimage"
+                        ? "AppImage"
+                        : "DEB"}
+                  </span>
+                )}
+                <span
+                  className="download-size"
+                  title={`${asset.size.toLocaleString(lang)} bytes`}
+                >
+                  {formatAssetSize(asset.size)}
+                </span>
+              </a>
+            ));
+            const buttons =
+              id === "linux" && assets.some((a) => a.format === "appimage") ? (
+                <>
+                  {links.filter((_, i) => assets[i].format === "appimage")}
+                  <details className="linux-options">
+                    <summary>
+                      {lang === "en"
+                        ? "DEB and Arch packages"
+                        : "DEB 和 Arch 安装包"}
+                    </summary>
+                    {links.filter((_, i) => assets[i].format !== "appimage")}
+                  </details>
+                </>
+              ) : (
+                links
+              );
             return (
               <article key={id} id={id}>
                 <PlatformIcon platform={id} size={25} />
@@ -115,38 +161,7 @@ export function ReleaseDownloads({
                 <span className="site-tag">{format}</span>
                 <p>{note}</p>
                 <div className="download-assets">
-                  {assets.map((asset) => (
-                    <a
-                      key={asset.name}
-                      href={asset.url}
-                      className="button"
-                      title={asset.name}
-                    >
-                      <Download size={14} />
-                      {id === "macos"
-                        ? asset.architecture === "arm64"
-                          ? "Apple Silicon"
-                          : "Intel"
-                        : id === "ios"
-                          ? "IPA"
-                          : asset.architecture}
-                      {id === "linux" && (
-                        <span>
-                          {asset.format === "arch"
-                            ? "Arch"
-                            : asset.format === "appimage"
-                              ? "AppImage"
-                              : "DEB"}
-                        </span>
-                      )}
-                      <span
-                        className="download-size"
-                        title={`${asset.size.toLocaleString(lang)} bytes`}
-                      >
-                        {formatAssetSize(asset.size)}
-                      </span>
-                    </a>
-                  ))}
+                  {buttons}
                   {!assets.length && (
                     <span className="download-unavailable">
                       {t("安装包即将发布")}

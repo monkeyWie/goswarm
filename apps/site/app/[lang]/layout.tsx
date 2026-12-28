@@ -24,7 +24,7 @@ export default async function RootLayout({
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{const t=localStorage.getItem('theme');if(t==='dark'||t==='light'){document.documentElement.classList.add(t);document.documentElement.style.colorScheme=t}}catch{}",
+              "try{const t=localStorage.getItem('theme')||'dark';if(t==='dark'||t==='light'){document.documentElement.classList.add(t);document.documentElement.style.colorScheme=t}}catch{}",
           }}
         />
       </head>

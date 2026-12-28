@@ -6,23 +6,33 @@ import { localizeHref, switchLocale } from "../lib/i18n";
 
 import { usePathname } from "next/navigation";
 import { ThemeButton } from "./site-theme";
-import { Menu } from "lucide-react";
+import { ArrowUpRight, Languages, Menu } from "lucide-react";
 
 export function SiteHeader() {
   const t = useT();
   const locale = useLocale();
   const pathname = usePathname();
   const links = [
-    ["/docs", t("文档")],
+    [
+      localizeHref("/", locale) + "#swarm",
+      locale === "en" ? "Agent Swarm" : "Agent 协同",
+    ],
+    [
+      localizeHref("/", locale) + "#link",
+      locale === "en" ? "Device Link" : "设备互联",
+    ],
+    [localizeHref("/", locale) + "#tools", t("特性")],
+    [localizeHref("/", locale) + "#hosting", t("自建服务")],
+    ["/download", t("下载")],
     ["/pricing", t("价格")],
     ["https://github.com/monkeyWie/goswarm", "GitHub"],
-    ["/web", t("网页版")],
+    ["/docs", t("文档")],
   ];
   return (
     <header className="site-header">
       <div className="site-header-inner">
         <Link href="/" className="brand" aria-label={t("Goswarm 首页")}>
-          <BrandMark size={28} /> Goswarm
+          <BrandMark size={36} /> goswarm
         </Link>
         <nav className="site-nav" aria-label={t("主导航")}>
           {links.map(([href, title]) => (
@@ -60,15 +70,26 @@ export function SiteHeader() {
                 : "Switch to English"
             }
           >
-            {locale === "en" ? "简体中文" : "English"}
+            <Languages size={19} />
           </a>
           <ThemeButton />
+          <a className="studio-web" href="/web">
+            {t("网页版")} <ArrowUpRight size={16} />
+          </a>
         </div>
-        <details className="site-mobile-menu" key={pathname}>
+        <details
+          className="site-mobile-menu"
+          key={pathname}
+          onClick={(event) => {
+            if ((event.target as Element).closest("a"))
+              event.currentTarget.open = false;
+          }}
+        >
           <summary aria-label={t("展开导航")}>
             <Menu size={22} />
           </summary>
           <nav aria-label={t("移动导航")}>
+            <a href="/web">{t("网页版")}</a>
             {links.map(([href, title]) => (
               <Link
                 key={href}

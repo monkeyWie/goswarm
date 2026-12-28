@@ -23,7 +23,7 @@ const config = {
     return ["", "/zh-CN"].flatMap((prefix) => [
       {
         source: prefix + "/features",
-        destination: (prefix || "/") + "#features",
+        destination: (prefix || "/") + "#tools",
         permanent: true,
       },
       ...["codex-app", "codex-cli"].map((slug) => ({

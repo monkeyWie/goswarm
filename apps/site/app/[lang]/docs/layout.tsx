@@ -24,14 +24,14 @@ export default async function Layout({
         nav={{
           title: (
             <span className="brand">
-              <BrandMark /> Goswarm <span className="docs-wordmark">/ {t("文档")}</span>
+              <BrandMark /> goswarm <span className="docs-wordmark">/ {t("文档")}</span>
             </span>
           ),
           url: localizeHref("/", lang),
         }}
         githubUrl="https://github.com/monkeyWie/goswarm"
         links={[
-          { text: t("特性"), url: localizeHref("/", lang) + "#features" },
+          { text: t("特性"), url: localizeHref("/", lang) + "#tools" },
           { text: t("技术栈"), url: localizeHref("/technology", lang) },
           { text: t("价格"), url: localizeHref("/pricing", lang) },
           { text: t("打开控制台 ↗"), url: "/web" },

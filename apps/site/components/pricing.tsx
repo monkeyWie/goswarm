@@ -2,7 +2,14 @@
 import { useT, useLocale } from "./locale";
 import { LocalizedLink as Link } from "./locale";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Check, LoaderCircle, X } from "lucide-react";
+import {
+  Box,
+  Layers3,
+  ArrowUpRight,
+  Check,
+  LoaderCircle,
+  X,
+} from "lucide-react";
 interface Plan {
   id: string;
   name: string;
@@ -99,13 +106,7 @@ export function PricingCards() {
               }
             >
               <div className="plan-heading">
-                <img
-                  width={45}
-                  height={33}
-                  style={{ imageRendering: "pixelated" }}
-                  alt=""
-                  src={`/swarm/art/${plan.id === "pro" ? "pilot" : "scout"}.png`}
-                />
+                {plan.id === "pro" ? <Layers3 size={26} /> : <Box size={26} />}
                 <h2>{plan.name}</h2>
                 {data.account?.plan === plan.id && (
                   <span className="site-tag">
