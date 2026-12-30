@@ -78,6 +78,7 @@ func (s *State) signInForm(cx *core.Scope, close func(), challenge *core.Signal[
 	generation := s.accountGeneration
 	msg := locales.For(cx)
 	email, code := core.NewSignal(cx, ""), core.NewSignal(cx, "")
+	bindLoginInput(cx, email.GetUntracked)
 	failure := core.NewSignal(cx, "")
 	errorMessage := loginFailure(cx, failure)
 	ref := new(base.OtpInputRef)
@@ -203,7 +204,7 @@ func (s *State) signInForm(cx *core.Scope, close func(), challenge *core.Signal[
 		if providers := s.socialButtons(cx, failure, close); len(providers) > 0 {
 			// Keep the address suggestions and send button above the phone keyboard.
 			children = append(children, core.View{Children: providers, StyleFunc: func() core.Style {
-				if ui.Touch(cx) && cx.Env().KeyboardHeight() > 0 && !s.socialLoginPending() {
+				if ui.Touch(cx) && loginKeyboardHeight(cx) > 0 && !s.socialLoginPending() {
 					return core.Style{Display: core.DisplayNone}
 				}
 				return core.Style{Gap: 12}

@@ -43,7 +43,7 @@ func emailMenuMaxHeight(cx *core.Scope, touch bool, anchor core.Bounds) core.Poi
 		return target
 	}
 	safe := cx.Env().SafeArea()
-	kb := max(cx.Env().KeyboardHeight(), 0)
+	kb := max(loginKeyboardHeight(cx), 0)
 	topLimit := max(safe.Top, 0) + emailMenuMargin
 	bottomLimit := cx.Env().Window().Height - max(kb, safe.Bottom) - emailMenuMargin
 	roomAbove := max(0, anchor.Origin.Y-emailMenuOffset-topLimit)
@@ -108,7 +108,7 @@ func loginEmailField(cx *core.Scope, value func() string, change func(string), t
 	cx.Effect(func() {
 		_ = cx.Env().Window()
 		_ = cx.Env().SafeArea()
-		_ = cx.Env().KeyboardHeight()
+		_ = loginKeyboardHeight(cx)
 		if focused.Get() || suggest.Open() {
 			ref.Measure(func(_, page core.Bounds, ok bool) {
 				if mounted && ok {

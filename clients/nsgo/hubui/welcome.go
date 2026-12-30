@@ -105,7 +105,7 @@ func (s *State) welcomePage(cx *core.Scope, mode entryMode) core.Node {
 					if !phone {
 						return 0
 					}
-					return max(0, cx.Env().KeyboardHeight()-cx.Env().SafeArea().Bottom)
+					return max(0, loginKeyboardHeight(cx)-cx.Env().SafeArea().Bottom)
 				}
 				art := core.Image{TestID: "welcome-art", ResizeMode: core.Contain, SourceFunc: func() core.ImageSource {
 					return core.ImageSource{Data: choose(cx.Dark(), welcomeDark, welcomeLight)}

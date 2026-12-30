@@ -56,3 +56,73 @@ func TestWebLoginPopup(t *testing.T) {
 	channel.Call("postMessage", callback)
 	app.WaitUntil(3*time.Second, func() bool { return result == callback && closed })
 }
+
+func TestWebLoginAutofill(t *testing.T) {
+	if nsgotest.Target() != "web" {
+		t.Skip("requires a browser input")
+	}
+	f := newWelcomeFixture()
+	app, _ := welcomeApp(t, f, false)
+	doc := js.Global().Get("document")
+	field := doc.Call("querySelector", `input[data-testid="account-email"]`)
+	enabled := func(want bool) {
+		t.Helper()
+		app.WaitUntil(time.Second, func() bool {
+			return app.Find("id:account-start").Props.Disabled != want && app.Find("id:account-have-code").Props.Disabled != want
+		})
+	}
+	enabled(false)
+	field.Call("focus")
+	field.Set("value", "alex@example.com")
+	field.Call("dispatchEvent", js.Global().Get("Event").New("change"))
+	enabled(true)
+	field.Set("value", "unfinished@")
+	field.Call("blur")
+	enabled(false)
+	field.Call("focus")
+	field.Set("value", "new@example.org")
+	field.Call("dispatchEvent", js.Global().Get("KeyboardEvent").New("keydown", map[string]any{"key": "Enter"}))
+	app.WaitUntil(time.Second, func() bool { return len(f.login) > 0 })
+	if req := <-f.login; req["email"] != "new@example.org" || len(f.login) != 0 {
+		t.Fatal("submit must use the visible address exactly once")
+	}
+	f.result <- nil
+	app.WaitFor("id:account-otp", time.Second)
+}
+
+func TestWebLoginKeyboardDismissal(t *testing.T) {
+	if nsgotest.Target() != "web" {
+		t.Skip("requires a visual viewport")
+	}
+	setLoginBuild(t, "google,github")
+	app, _ := welcomeApp(t, newWelcomeFixture(), true)
+	window := js.Global()
+	viewport := window.Get("visualViewport")
+	resize := func() { viewport.Call("dispatchEvent", window.Get("Event").New("resize")) }
+	defer func() { viewport.Delete("height"); resize() }()
+	inset := func(h int) {
+		window.Get("Object").Call("defineProperty", viewport, "height", map[string]any{
+			"configurable": true, "value": window.Get("innerHeight").Int() - h,
+		})
+	}
+	field := window.Get("document").Call("querySelector", `input[data-testid="account-email"]`)
+	field.Call("focus")
+	start := globalBounds(app.Find("id:account-email"))
+	inset(310)
+	resize()
+	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:welcome-art") })
+	// Back dismisses the keyboard. The field remains focused, and a small
+	// browser inset remains without a final visualViewport resize event.
+	field.Set("value", "alex@example.com")
+	inset(24)
+	app.Advance(350 * time.Millisecond)
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("id:welcome-art") &&
+			globalBounds(app.Find("id:account-email")) == start && !app.Find("id:account-start").Props.Disabled
+	})
+	for _, id := range []string{"account-social-google", "account-social-github"} {
+		if globalBounds(app.Find("id:"+id)).Size.Height == 0 {
+			t.Fatalf("%s still hidden after keyboard dismissal", id)
+		}
+	}
+}
