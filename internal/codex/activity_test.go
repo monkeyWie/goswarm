@@ -38,7 +38,7 @@ func TestReasoningKeepsDisplaySummaryWithoutExposingContent(t *testing.T) {
 		t.Fatalf("reasoning with string content was dropped: %d items", len(turn.Items))
 	}
 	item := turn.Items[1]
-	if item.Role != "reasoning" || item.Text != "" || item.ReasoningSummary != "**梳理授权与 TLS 边界**\n\nDisplay summary body" {
+	if item.Role != "reasoning" || item.Text != "" || item.ReasoningSummary != "**检查端口**\n\n**梳理授权与 TLS 边界**\n\nDisplay summary body" {
 		t.Fatalf("display summary not kept in explicit metadata: %+v", item)
 	}
 	if turn.Items[2].ReasoningSummary != "" || turn.Items[2].Text != "" {

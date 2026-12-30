@@ -31,6 +31,7 @@ import (
 	"github.com/monkeyWie/goswarm/pkg/appdb"
 	"github.com/monkeyWie/goswarm/pkg/attachmentmime"
 	"github.com/monkeyWie/goswarm/pkg/codediff"
+	"github.com/monkeyWie/goswarm/pkg/filelink"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
@@ -44,17 +45,19 @@ const MaxStoreSize int64 = 1 << 30
 var errStoreFull = errors.New("被控端附件存储已满（1 GB）")
 
 type Store struct {
-	Root     string
-	Database string
-	mu       sync.Mutex
-	thumbMu  sync.Mutex
+	Root      string
+	Database  string
+	mu        sync.Mutex
+	thumbSlot chan struct{}
 	// At most one derived thumbnail, shared across its range requests.
 	thumbnailSource, thumbnailHash string
 	thumbnail                      []byte
 }
 
-func New(root string) *Store               { return &Store{Root: root} }
-func NewInDatabase(root, db string) *Store { return &Store{Root: root, Database: db} }
+func New(root string) *Store { return NewInDatabase(root, "") }
+func NewInDatabase(root, db string) *Store {
+	return &Store{Root: root, Database: db, thumbSlot: make(chan struct{}, 1)}
+}
 func (s *Store) open() (*appdb.Handle, error) {
 	path := s.Database
 	if path == "" {
@@ -231,7 +234,7 @@ func (s *Store) preserve(ctx context.Context, scope, id, name string, in io.Read
 	if e == nil && rasterOnly {
 		// Validate the copied bytes. The producer can replace a temp file
 		// while the screenshot is being archived.
-		if _, ok := thumbnailConfig(io.NewSectionReader(f, 0, n)); !ok {
+		if cfg, _, err := image.DecodeConfig(io.NewSectionReader(f, 0, n)); err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 			e = errors.New("无效的图片")
 		}
 	}
@@ -263,7 +266,7 @@ func (s *Store) preserve(ctx context.Context, scope, id, name string, in io.Read
 			return r, err
 		}
 	}
-	return s.describeObject(r)
+	return s.describeObject(ctx, r)
 }
 
 func (s *Store) matchingInput(scope, hash string) (record, bool) {
@@ -289,7 +292,7 @@ func (s *Store) matchingInput(scope, hash string) (record, bool) {
 	return r, err == nil
 }
 
-func (s *Store) describeObject(r record) (record, error) {
+func (s *Store) describeObject(ctx context.Context, r record) (record, error) {
 	file, e := os.Open(s.object(r.Meta.SHA256))
 	if e != nil {
 		return r, e
@@ -301,9 +304,13 @@ func (s *Store) describeObject(r record) (record, error) {
 	if strings.HasPrefix(r.Meta.MIME, "image/") && r.Meta.MIME != "image/svg+xml" {
 		r.Meta.Kind = "image"
 		_, _ = file.Seek(0, io.SeekStart)
-		if cfg, ok := thumbnailConfig(file); ok {
-			r.Meta.Width, r.Meta.Height = cfg.Width, cfg.Height
-			if data := encodeThumbnail(file, cfg); data != nil {
+		cfg, ok := thumbnailConfig(file)
+		r.Meta.Width, r.Meta.Height = cfg.Width, cfg.Height
+		if filelink.LargeImage(int64(cfg.Width), int64(cfg.Height)) {
+			// Decode large screenshots only when a visible tile asks for one.
+			r.Meta.Thumbnail = ok
+		} else if ok {
+			if data := encodeThumbnail(ctx, file, cfg); data != nil {
 				r.ThumbnailHash, r.ThumbnailSize = Hash(data), int64(len(data))
 				path := s.object(r.ThumbnailHash)
 				if _, err := os.Stat(path); err == nil {
@@ -314,20 +321,52 @@ func (s *Store) describeObject(r record) (record, error) {
 			}
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return r, err
+	}
 	return r, s.archive(r)
 }
 
+// A valid header still supplies dimensions when the image is download-only.
 func thumbnailConfig(file io.Reader) (image.Config, bool) {
-	cfg, _, err := image.DecodeConfig(file)
-	return cfg, err == nil && cfg.Width > 0 && cfg.Height > 0 && int64(cfg.Width) <= 24_000_000/int64(cfg.Height)
+	cfg, format, err := image.DecodeConfig(file)
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return image.Config{}, false
+	}
+	w, h := int64(cfg.Width), int64(cfg.Height)
+	if !filelink.LargeImage(w, h) {
+		return cfg, true
+	}
+	// An 8-bit PNG uses at most four bytes per pixel, so a 48 MP screenshot
+	// fits the same pixel buffer as a 24 MP 16-bit RGBA image.
+	if format != "png" || w > 48_000_000/h || max(w, h) > 32768 {
+		return cfg, false
+	}
+	switch cfg.ColorModel {
+	case color.Gray16Model, color.RGBA64Model, color.NRGBA64Model:
+		return cfg, false
+	}
+	return cfg, true
 }
 
-func encodeThumbnail(file io.ReadSeeker, cfg image.Config) []byte {
+type thumbnailReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r thumbnailReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
+}
+
+func encodeThumbnail(ctx context.Context, file io.ReadSeeker, cfg image.Config) []byte {
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil
 	}
-	img, _, err := image.Decode(bufio.NewReaderSize(file, ChunkSize))
-	if err != nil {
+	img, _, err := image.Decode(thumbnailReader{ctx, bufio.NewReaderSize(file, ChunkSize)})
+	if err != nil || ctx.Err() != nil {
 		return nil
 	}
 	w, h := cfg.Width, cfg.Height
@@ -379,7 +418,7 @@ func (s *Store) importSource(ctx context.Context, scope, ref, source, root strin
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := referenceID(scope, ref)
-	if r, e := s.load(scope, id); e == nil && (mode == importAny || mode == indexExact || r.Meta.Size > MaxFileSize || r.Meta.Thumbnail && r.Meta.Kind == "image") {
+	if r, e := s.load(scope, id); e == nil && (mode != snapshotRaster || r.Meta.Size > MaxFileSize || r.Meta.Kind == "image" && r.Meta.Width > 0 && r.Meta.Height > 0) {
 		if !strings.HasPrefix(source, "data:") {
 			r.Meta.Source = source
 		}
@@ -590,25 +629,30 @@ func (s *Store) readAttachment(ctx context.Context, scope string, p Params) (any
 	if e != nil {
 		return nil, e
 	}
-	if p.Thumbnail && r.Meta.Thumbnail && r.File != nil && r.ThumbnailHash == "" {
-		s.thumbMu.Lock()
+	if p.Thumbnail && r.Meta.Thumbnail && r.ThumbnailHash == "" {
+		select {
+		case s.thumbSlot <- struct{}{}:
+			defer func() { <-s.thumbSlot }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 		if s.thumbnailSource != r.Meta.SHA256 {
 			f, err := s.openContent(r, r.Meta.SHA256)
 			if err != nil {
-				s.thumbMu.Unlock()
 				return nil, err
 			}
 			cfg := image.Config{Width: r.Meta.Width, Height: r.Meta.Height}
-			data := encodeThumbnail(io.NewSectionReader(f, 0, r.Meta.Size), cfg)
+			data := encodeThumbnail(ctx, io.NewSectionReader(f, 0, r.Meta.Size), cfg)
 			_ = f.Close()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if data == nil {
-				s.thumbMu.Unlock()
 				return nil, errors.New("无法读取图片预览")
 			}
 			s.thumbnail, s.thumbnailHash, s.thumbnailSource = data, Hash(data), r.Meta.SHA256
 		}
 		thumb, thumbHash := s.thumbnail, s.thumbnailHash
-		s.thumbMu.Unlock()
 		size := int64(len(thumb))
 		if p.Offset < 0 || p.Offset > size {
 			return nil, errors.New("无效附件偏移")
@@ -645,6 +689,9 @@ func (s *Store) Handle(ctx context.Context, scope, method string, p Params) (any
 	}
 	if method == "attachment.read" {
 		return s.readAttachment(ctx, scope, p)
+	}
+	if method == "attachment.resolve" {
+		return s.resolveDocumentImage(ctx, scope, p.ID, p.Source)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

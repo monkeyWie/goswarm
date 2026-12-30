@@ -188,6 +188,18 @@ func (r *Routes) Nodes() []*Enrollment {
 	return out
 }
 
+// ClientNodes limits both cached and fresh route races to this pairing.
+// Browsers can only reach nodes with a WSS endpoint.
+func (r *Routes) ClientNodes(host, device string, web bool) []*Enrollment {
+	var nodes []*Enrollment
+	for _, n := range r.Nodes() {
+		if n.Host == host && n.Device == device && n.Role == "client" && (!web || n.WSS != "") {
+			nodes = append(nodes, n)
+		}
+	}
+	return nodes
+}
+
 // DiagnosticNodes exposes only public transport addresses and enrollment state.
 // Keep credentials and the unredacted WSS URL inside the transport.
 func (r *Routes) DiagnosticNodes(registered func(*Enrollment) bool) []map[string]any {

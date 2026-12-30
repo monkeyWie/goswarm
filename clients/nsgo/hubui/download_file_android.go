@@ -8,8 +8,8 @@ func openSavedDownload(cx *core.Scope, file savedDownload, folder bool, done fun
 	cx.CallHost("goswarm.open-download", Object{"uri": file.path, "folder": folder}, func(_ any, err error) { done(err) })
 }
 
-func pickDownloadDirectory(cx *core.Scope, done func(string, error)) {
-	cx.CallHostTimeout("goswarm.download-directory", nil, 0, func(v any, err error) { dir, _ := v.(string); done(dir, err) })
+func pickDownloadDirectory(cx *core.Scope, _ bool, done func(downloadFolder, error)) {
+	cx.CallHostTimeout("goswarm.download-directory", nil, 0, func(v any, err error) { dir, _ := v.(string); done(downloadFolder{Path: dir}, err) })
 }
 
 func downloadStageDirectory(cx *core.Scope, _ string) string { return cx.CacheDir() }

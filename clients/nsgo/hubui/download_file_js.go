@@ -11,8 +11,10 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-func pickDownloadDirectory(_ *core.Scope, done func(string, error)) { done("browser", nil) }
-func downloadStageDirectory(_ *core.Scope, _ string) string         { return "" }
+func pickDownloadDirectory(_ *core.Scope, _ bool, done func(downloadFolder, error)) {
+	done(downloadFolder{Path: "browser"}, nil)
+}
+func downloadStageDirectory(_ *core.Scope, _ string) string { return "" }
 
 type downloadTemp struct {
 	dir, file, writer, blob js.Value

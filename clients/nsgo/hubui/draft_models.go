@@ -17,9 +17,8 @@ import (
 )
 
 const (
-	// A discovered list stays current this long. Afterwards it is still shown
-	// at once while the next reader refreshes it.
-	draftModelTTL = 2 * time.Minute
+	// Age only limits how often a reader starts background discovery.
+	draftModelRefreshInterval = 30 * time.Minute
 	// A refresh that fails keeps the previous list and waits before trying again.
 	draftModelRetry = 30 * time.Second
 	// Destinations kept in memory and lists kept in the app storage.
@@ -36,7 +35,7 @@ type draftModelCache struct {
 	updated func()
 	// persist hands a discovered list to the controller's goroutine, because
 	// storage notifies reactive readers when it is written.
-	persist func(composerDestination, []Object)
+	persist func(composerDestination)
 	entries map[composerDestination]*draftCatalogue
 }
 
@@ -45,11 +44,27 @@ type draftModelCache struct {
 type draftCatalogue struct {
 	done   chan struct{} // open while discovery runs
 	next   time.Time     // earliest time a cached list refreshes again
+	used   time.Time     // reads keep a frequently used workspace resident
+	saved  time.Time     // last successful discovery, independent of reads
 	models []Object
 	err    error
 }
 
 const draftModelsPrefix = "draft-models/"
+const homeWorkspacePrefix = "draft-model-home/"
+
+func homeWorkspaceKey(host string) string {
+	return homeWorkspacePrefix + url.QueryEscape(host)
+}
+
+// Only Agents with directory-specific discovery need separate results.
+// Always send the actual directory to the host, even for a shared list.
+func modelCacheScope(k composerDestination) composerDestination {
+	if k.agent != "codex-app" && k.agent != "zcode" {
+		k.path = ""
+	}
+	return k
+}
 
 func draftModelsKey(k composerDestination) string {
 	return draftModelsPrefix + url.QueryEscape(k.host) + "/" + url.QueryEscape(k.agent) + "/" + url.QueryEscape(k.path)
@@ -75,7 +90,7 @@ func parseDraftModelsKey(key string) (composerDestination, bool) {
 // open shows lists that an earlier launch discovered at once. They start
 // stale, so the first reader refreshes them instead of waiting for them.
 // It runs on the controller's goroutine, which also owns storage writes.
-func (c *draftModelCache) open(cx *core.Scope, life context.Context, updated func(), persist func(composerDestination, []Object)) {
+func (c *draftModelCache) open(cx *core.Scope, life context.Context, updated func(), persist func(composerDestination)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.life, c.updated, c.persist, c.entries = life, updated, persist, nil
@@ -107,12 +122,14 @@ func (c *draftModelCache) open(cx *core.Scope, life context.Context, updated fun
 		}
 		slices.SortFunc(lists, func(a, b saved) int { return cmp.Compare(b.at, a.at) })
 		c.entries = make(map[composerDestination]*draftCatalogue)
-		for i, list := range lists {
-			if i >= draftModelLimit {
+		for _, list := range lists {
+			scope := modelCacheScope(list.key)
+			if c.entries[scope] != nil || len(c.entries) >= draftModelLimit {
 				store.RemoveItem(draftModelsKey(list.key))
 				continue
 			}
-			c.entries[list.key] = &draftCatalogue{models: list.models}
+			at := time.UnixMilli(list.at)
+			c.entries[scope] = &draftCatalogue{models: list.models, used: at, saved: at}
 		}
 		return true
 	})
@@ -128,10 +145,10 @@ func (s *State) openDraftModels(cx *core.Scope) {
 				s.changed()
 			}
 		})
-	}, func(k composerDestination, models []Object) {
+	}, func(k composerDestination) {
 		s.cx.Post(func() {
 			if s.ctx.Err() == nil {
-				s.draftModels.save(k, models)
+				s.draftModels.save(k)
 			}
 		})
 	})
@@ -143,13 +160,19 @@ func (s *State) openDraftModels(cx *core.Scope) {
 func (c *draftModelCache) forget(host string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	maps.DeleteFunc(c.entries, func(k composerDestination, e *draftCatalogue) bool {
-		if k.host != host {
-			return false
+	for k, e := range c.entries {
+		if k.host == host {
+			// A late result belongs to the old connection. Keep the last
+			// successful catalogue available to readers of the new one.
+			if len(e.models) == 0 {
+				delete(c.entries, k)
+			} else if e.done != nil {
+				c.entries[k] = &draftCatalogue{models: e.models, used: e.used, saved: e.saved}
+			} else {
+				e.next = time.Time{}
+			}
 		}
-		e.next = time.Time{}
-		return e.done != nil
-	})
+	}
 }
 
 // forgetStored drops what a removed device left in the app storage. It runs
@@ -162,6 +185,7 @@ func (c *draftModelCache) forgetStored(host string) {
 		return
 	}
 	prefix := draftModelsPrefix + url.QueryEscape(host) + "/"
+	c.store.RemoveItem(homeWorkspaceKey(host))
 	for _, key := range c.store.Keys() {
 		if strings.HasPrefix(key, prefix) {
 			c.store.RemoveItem(key)
@@ -169,17 +193,93 @@ func (c *draftModelCache) forgetStored(host string) {
 	}
 }
 
-// lookup serves a cached list without waiting. A stale one is returned as it
-// was last discovered while a refresh runs on its own.
-func (c *draftModelCache) lookup(api API, k composerDestination) ([]Object, bool) {
+// Keep the model identities and supported effort levels while a new
+// directory resolves its own defaults. Published lists are immutable.
+func sharedModelChoices(models []Object) []Object {
+	rows := slices.Clone(models)
+	for i, m := range rows {
+		effort := object(m["effort"])
+		if !flag(m, "default") && len(effort) == 0 {
+			continue
+		}
+		row := copyObject(m)
+		delete(row, "default")
+		if len(effort) > 0 {
+			control := copyObject(effort)
+			delete(control, "selected")
+			delete(control, "selectedLabel")
+			delete(control, "selectedEffort")
+			row["effort"] = control
+		}
+		rows[i] = row
+	}
+	return rows
+}
+
+// Prefer a confirmed directory, then the device catalogue. If the only
+// snapshots came from projects, borrow choices from the latest one.
+// Never persist a preview as a successful discovery. The caller holds mu.
+func (c *draftModelCache) cached(k composerDestination) []Object {
+	if e := c.entries[modelCacheScope(k)]; e != nil && len(e.models) > 0 {
+		e.used = time.Now()
+		return e.models
+	}
+	var latest *draftCatalogue
+	for scope, e := range c.entries {
+		if scope.host != k.host || scope.agent != k.agent || len(e.models) == 0 {
+			continue
+		}
+		if scope.path == "" {
+			latest = e
+			break
+		}
+		if latest == nil || e.saved.After(latest.saved) {
+			latest = e
+		}
+	}
+	if latest == nil {
+		return nil
+	}
+	latest.used = time.Now()
+	return sharedModelChoices(latest.models)
+}
+
+// Never use the previously confirmed folder as a send destination.
+func (c *draftModelCache) homePreview(host, agent string) []Object {
+	var path string
+	if c.store != nil {
+		path, _ = c.store.GetItem(homeWorkspaceKey(host))
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	e := c.entries[k]
-	if e == nil || len(e.models) == 0 {
+	return c.cached(composerDestination{host, agent, path})
+}
+
+// A cached list stays visible even when a fork requires fresh discovery.
+func (c *draftModelCache) lookup(api API, k composerDestination) ([]Object, bool) {
+	return c.lookupForDraft(api, k, false)
+}
+
+func (c *draftModelCache) lookupForDraft(api API, k composerDestination, force bool) ([]Object, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lookupLocked(api, k, force)
+}
+
+func (c *draftModelCache) lookupLocked(api API, k composerDestination, force bool) ([]Object, bool) {
+	models := c.cached(k)
+	if len(models) == 0 {
 		return nil, false
 	}
+	e := c.entries[modelCacheScope(k)]
+	if e == nil {
+		e = c.insert(k)
+	}
+	if force {
+		e.next = time.Time{}
+	}
 	c.refresh(api, k, e)
-	return e.models, true
+	return models, true
 }
 
 // read returns a cached list at once. Only a first discovery and a manual
@@ -190,12 +290,13 @@ func (c *draftModelCache) read(ctx context.Context, api API, k composerDestinati
 			return nil, err
 		}
 		c.mu.Lock()
-		e := c.entries[k]
-		if e != nil && !refresh && len(e.models) > 0 {
-			c.refresh(api, k, e)
-			c.mu.Unlock()
-			return e.models, nil
+		if !refresh {
+			if models, ok := c.lookupLocked(api, k, false); ok {
+				c.mu.Unlock()
+				return models, nil
+			}
 		}
+		e := c.entries[modelCacheScope(k)]
 		if e != nil && e.done != nil {
 			done := e.done
 			c.mu.Unlock()
@@ -206,7 +307,7 @@ func (c *draftModelCache) read(ctx context.Context, api API, k composerDestinati
 			}
 			// A later discovery may already be writing this catalogue again.
 			c.mu.Lock()
-			models, failure := e.models, e.err
+			models, failure := c.result(k, e), e.err
 			c.mu.Unlock()
 			// A reader's discovery ends with its reader. Another reader starts one.
 			if errors.Is(failure, context.Canceled) && ctx.Err() == nil {
@@ -226,7 +327,8 @@ func (c *draftModelCache) read(ctx context.Context, api API, k composerDestinati
 // refresh starts discovery for a stale list. It outlives the reader that
 // found it and reports through updated.
 func (c *draftModelCache) refresh(api API, k composerDestination, e *draftCatalogue) {
-	if e.done != nil || time.Now().Before(e.next) {
+	e.used = time.Now()
+	if e.done != nil || e.used.Before(e.next) {
 		return
 	}
 	e.done = make(chan struct{})
@@ -239,40 +341,61 @@ func (c *draftModelCache) refresh(api API, k composerDestination, e *draftCatalo
 	}()
 }
 
+// A failed or empty manual refresh can be sharing an in-flight discovery
+// for a new directory. Its readers still need the device choices.
+func (c *draftModelCache) result(k composerDestination, e *draftCatalogue) []Object {
+	if len(e.models) == 0 && c.entries[modelCacheScope(k)] == e {
+		return c.cached(k)
+	}
+	return e.models
+}
+
 // discover records one result for its reader and for later ones. A refresh
 // that fails never replaces the previous list with an error.
 func (c *draftModelCache) discover(ctx context.Context, api API, k composerDestination, e *draftCatalogue, background bool) ([]Object, error) {
-	v, err := rpc(ctx, api, k.host, k.agent, "", "models", Object{"fresh": true, "options": Object{"cwd": k.path}})
+	var models []Object
+	var err error
+	if k.path == "" {
+		// Member profiles have no project. Only these lookups can fall back
+		// to discovery in the device's default directory.
+		models, err = swarmModels(ctx, api, k.host, k.agent)
+	} else {
+		var v any
+		v, err = rpc(ctx, api, k.host, k.agent, "", "models", Object{"fresh": true, "options": Object{"cwd": k.path}})
+		models = objects(v)
+	}
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
-	models := objects(v)
 	c.mu.Lock()
 	previous := e.models
 	e.err = err
 	close(e.done)
 	e.done = nil
-	current := c.entries[k] == e
+	scope := modelCacheScope(k)
+	current := c.entries[scope] == e
 	switch {
 	case errors.Is(err, context.Canceled):
 		// Its reader left before anything was learned.
 	case err != nil || len(models) == 0:
-		if len(previous) == 0 {
-			if current {
-				delete(c.entries, k)
-			}
+		if current && len(c.result(k, e)) == 0 {
+			delete(c.entries, scope)
 		} else {
 			e.next = time.Now().Add(draftModelRetry)
 		}
 	default:
-		e.models, e.next = models, time.Now().Add(draftModelTTL)
+		e.models, e.next = models, time.Now().Add(draftModelRefreshInterval)
+		e.used = time.Now()
+		e.saved = e.used
 	}
 	// Copy the result: a later discovery of this catalogue writes these again.
-	result, keep := e.models, current && err == nil && len(models) > 0 && c.persist != nil
-	notify := background && current && err == nil && !reflect.DeepEqual(previous, models) && c.updated != nil
+	result := c.result(k, e)
+	success := current && err == nil && len(models) > 0
+	keep := success && c.persist != nil
+	notify := background && success && !reflect.DeepEqual(previous, result) && c.updated != nil
 	c.mu.Unlock()
 	if keep {
-		c.persist(k, models)
+		c.persist(scope)
 	}
 	if notify {
 		c.updated()
@@ -282,10 +405,19 @@ func (c *draftModelCache) discover(ctx context.Context, api API, k composerDesti
 
 // save keeps a discovered list for the next launch. Storage notifies its
 // reactive readers, so it must be written on the controller's goroutine.
-func (c *draftModelCache) save(k composerDestination, models []Object) {
+func (c *draftModelCache) save(k composerDestination) {
 	if c.store == nil {
 		return
 	}
+	c.mu.Lock()
+	// A queued write may run after another discovery or device removal.
+	e := c.entries[k]
+	if e == nil || len(e.models) == 0 {
+		c.mu.Unlock()
+		return
+	}
+	models := e.models
+	c.mu.Unlock()
 	record, err := json.Marshal(struct {
 		At     int64    `json:"at"`
 		Models []Object `json:"models"`
@@ -297,15 +429,16 @@ func (c *draftModelCache) save(k composerDestination, models []Object) {
 }
 
 func (c *draftModelCache) insert(k composerDestination) *draftCatalogue {
+	k = modelCacheScope(k)
 	if c.entries == nil {
 		c.entries = make(map[composerDestination]*draftCatalogue)
 	}
 	if c.entries[k] == nil && len(c.entries) >= draftModelLimit {
-		// Drop the list that has gone unrefreshed the longest.
+		// Evict by use, independently of the background refresh schedule.
 		var oldest composerDestination
 		var stale *draftCatalogue
 		for key, e := range c.entries {
-			if e.done == nil && (stale == nil || e.next.Before(stale.next)) {
+			if e.done == nil && (stale == nil || e.used.Before(stale.used)) {
 				oldest, stale = key, e
 			}
 		}

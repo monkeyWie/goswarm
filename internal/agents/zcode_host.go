@@ -48,18 +48,8 @@ func (r *zcodeRuntime) serve(method string, raw json.RawMessage, reply func(cont
 		r.reply(reply, r.preferences())
 	case "session/readReplyLanguage":
 		r.reply(reply, map[string]any{"language": nil})
-	case "interaction/requestPermission":
-		if ctx := r.turnContext(); ctx != nil {
-			go r.permission(ctx, raw, reply)
-		} else {
-			r.reply(reply, map[string]string{"decision": "deny"})
-		}
-	case "interaction/requestUserInput":
-		if ctx := r.turnContext(); ctx != nil {
-			go r.userInput(ctx, raw, reply)
-		} else {
-			r.reply(reply, map[string]string{"action": "decline"})
-		}
+	case "interaction/requestPermission", "interaction/requestUserInput":
+		r.interact(method, raw, reply)
 	case "interaction/requestProviderRuntimeHeaders":
 		go r.runtimeHeaders(raw, reply)
 	case "interaction/requestCredentialCipher":
@@ -78,10 +68,82 @@ func (r *zcodeRuntime) reply(reply func(context.Context, any) error, result any)
 	_ = reply(ctx, result)
 }
 
-func (r *zcodeRuntime) turnContext() context.Context {
+type zcodeInteractionKey struct {
+	method, requestID string
+}
+
+type zcodeInteraction struct {
+	replies []func(context.Context, any) error
+}
+
+// ZCode reannounces unanswered requests with fresh RPC IDs. Register on the
+// read loop before starting the worker so even a burst opens just one form.
+func (r *zcodeRuntime) interact(method string, raw json.RawMessage, reply func(context.Context, any) error) {
+	ask, fallback := r.userInput, map[string]string{"action": "decline"}
+	if method == "interaction/requestPermission" {
+		ask, fallback = r.permission, map[string]string{"decision": "deny"}
+	}
+	var req struct{ SessionID, RequestID string }
+	if json.Unmarshal(raw, &req) != nil || req.SessionID == "" {
+		r.reply(reply, fallback)
+		return
+	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.turnCtx
+	ctx := r.turnCtx
+	if ctx == nil || ctx.Err() != nil || req.SessionID != r.native {
+		r.mu.Unlock()
+		r.reply(reply, fallback)
+		return
+	}
+	if req.RequestID == "" {
+		r.mu.Unlock()
+		go func() { r.reply(reply, ask(ctx, raw)) }()
+		return
+	}
+	key := zcodeInteractionKey{method, req.RequestID}
+	const maxReplies = 256
+	if pending := r.interactions[key]; pending != nil {
+		if len(pending.replies) >= maxReplies {
+			r.mu.Unlock()
+			r.reply(reply, &rpc.Error{Code: -32000, Message: "Too many pending ZCode replies"})
+			return
+		}
+		pending.replies = append(pending.replies, reply)
+		r.mu.Unlock()
+		return
+	}
+	if len(r.interactions) >= 256 {
+		r.mu.Unlock()
+		r.reply(reply, &rpc.Error{Code: -32000, Message: "Too many pending ZCode interactions"})
+		return
+	}
+	if r.interactions == nil {
+		r.interactions = make(map[zcodeInteractionKey]*zcodeInteraction)
+	}
+	pending := &zcodeInteraction{replies: []func(context.Context, any) error{reply}}
+	r.interactions[key] = pending
+	r.mu.Unlock()
+
+	go func() {
+		result := ask(ctx, raw)
+		// Keep coalescing until the last reply has been written. An old
+		// turn must never remove a new turn's request with the same ID.
+		writeCtx, cancel := context.WithTimeout(r.host.life, 2*time.Second)
+		defer cancel()
+		for i := 0; ; i++ {
+			r.mu.Lock()
+			if i == len(pending.replies) || writeCtx.Err() != nil {
+				if r.interactions[key] == pending {
+					delete(r.interactions, key)
+				}
+				r.mu.Unlock()
+				return
+			}
+			respond := pending.replies[i]
+			r.mu.Unlock()
+			_ = respond(writeCtx, result)
+		}
+	}()
 }
 
 // preferences answers the handshake that blocks session creation. Questions
@@ -115,18 +177,14 @@ type zcodePermissionOption struct {
 
 // Only one-time outcomes reach the controller. Session and project grants
 // modify what ZCode asks later, so they stay with the user in ZCode itself.
-func (r *zcodeRuntime) permission(ctx context.Context, raw json.RawMessage, reply func(context.Context, any) error) {
+func (r *zcodeRuntime) permission(ctx context.Context, raw json.RawMessage) any {
 	var req struct {
-		SessionID, ToolName string
-		Options             []zcodePermissionOption
+		ToolName string
+		Options  []zcodePermissionOption
 	}
 	response := any(map[string]string{"decision": "deny"})
-	r.mu.Lock()
-	id := r.native
-	r.mu.Unlock()
-	if json.Unmarshal(raw, &req) != nil || req.SessionID != id || id == "" {
-		r.reply(reply, response)
-		return
+	if json.Unmarshal(raw, &req) != nil {
+		return response
 	}
 	var options []permissionOption
 	responses := map[string]json.RawMessage{}
@@ -142,13 +200,11 @@ func (r *zcodeRuntime) permission(ctx context.Context, raw json.RawMessage, repl
 		responses[o.OptionID] = o.Response
 	}
 	if len(options) == 0 {
-		r.reply(reply, response)
-		return
+		return response
 	}
 	choice, err := r.host.permission(ctx, r.localID, req.ToolName, options)
 	if err != nil {
-		r.reply(reply, response)
-		return
+		return response
 	}
 	for _, o := range options {
 		if o.ID != choice {
@@ -161,7 +217,7 @@ func (r *zcodeRuntime) permission(ctx context.Context, raw json.RawMessage, repl
 			response = map[string]string{"decision": "allow"}
 		}
 	}
-	r.reply(reply, response)
+	return response
 }
 
 func zcodePermissionResponse(raw json.RawMessage) map[string]any {
@@ -180,21 +236,17 @@ func zcodePermissionResponse(raw json.RawMessage) map[string]any {
 // userInput routes a plan approval or a set of questions to the controller.
 // Each option answers with the value the runtime attached to it; free text is
 // feedback on a plan and a custom answer to a question.
-func (r *zcodeRuntime) userInput(ctx context.Context, raw json.RawMessage, reply func(context.Context, any) error) {
+func (r *zcodeRuntime) userInput(ctx context.Context, raw json.RawMessage) any {
 	var req struct {
-		SessionID, ToolName, Prompt string
-		Questions                   []struct {
+		ToolName, Prompt string
+		Questions        []struct {
 			Question, Header string
 			Options          []struct{ Label, Value, Description string }
 		}
 		Schema struct{ Interaction, ToolName string }
 	}
-	r.mu.Lock()
-	id := r.native
-	r.mu.Unlock()
-	if json.Unmarshal(raw, &req) != nil || req.SessionID != id || id == "" || len(req.Questions) == 0 {
-		r.reply(reply, map[string]string{"action": "decline"})
-		return
+	if json.Unmarshal(raw, &req) != nil || len(req.Questions) == 0 {
+		return map[string]string{"action": "decline"}
 	}
 	plan := req.Schema.Interaction == "plan_approval"
 	questions := make([]provider.Question, 0, len(req.Questions))
@@ -207,8 +259,7 @@ func (r *zcodeRuntime) userInput(ctx context.Context, raw json.RawMessage, reply
 	}
 	decision, err := r.host.requestQuestions(ctx, r.localID, req.ToolName, req.Prompt, questions, !plan)
 	if err != nil || decision.Decision != "input" && !(decision.Decision == "skip" && !plan) {
-		r.reply(reply, map[string]string{"action": "cancel"})
-		return
+		return map[string]string{"action": "cancel"}
 	}
 	answers := map[string]string{}
 	for i, q := range req.Questions {
@@ -228,15 +279,13 @@ func (r *zcodeRuntime) userInput(ctx context.Context, raw json.RawMessage, reply
 	if plan {
 		// "approve" exits plan mode; any other text is returned as feedback.
 		if answer := answers[req.Questions[0].Question]; answer != "" {
-			r.reply(reply, map[string]any{"action": "accept", "content": map[string]string{"answer_0": answer}})
-		} else {
-			r.reply(reply, map[string]string{"action": "decline"})
+			return map[string]any{"action": "accept", "content": map[string]string{"answer_0": answer}}
 		}
-		return
+		return map[string]string{"action": "decline"}
 	}
 	// An accepted form without answers is the runtime's explicit instruction to
 	// continue unaided; a missing content would read as an outdated client.
-	r.reply(reply, map[string]any{"action": "accept", "content": map[string]any{"answers": answers}})
+	return map[string]any{"action": "accept", "content": map[string]any{"answers": answers}}
 }
 
 func (r *zcodeRuntime) runtimeHeaders(raw json.RawMessage, reply func(context.Context, any) error) {

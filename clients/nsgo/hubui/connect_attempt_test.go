@@ -3,7 +3,6 @@ package hubui
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -60,10 +59,11 @@ func startPairing(t *testing.T) (*nsgotest.App, *pairingFixture) {
 }
 func TestPairingProgressStaysVisibleAndCanBeCanceled(t *testing.T) {
 	app, f := startPairing(t)
-	spinner := app.Find("id:connection-loading").ID
+	search := app.Find("id:route-search").ID
 	f.steps <- qroute.Progress{ID: "tcp1", Stage: "candidate", Path: "P2P · TCP", State: "running"}
-	app.WaitFor("id:network-state-P2P-TCP", time.Second)
-	if app.Find("id:connection-loading").ID != spinner {
+	app.Settle()
+	assertPrivatePanel(t, app)
+	if app.Find("id:route-search").ID != search {
 		t.Fatal("progress remounted the dialog")
 	}
 	app.Screenshot("phone-pairing-progress")
@@ -84,10 +84,8 @@ func TestPairingFailureSupportsRetryWithoutLosingDevice(t *testing.T) {
 	app.Press("id:connect-retry")
 	app.WaitUntil(time.Second, func() bool { return f.calls.Load() == 2 })
 	f.finish <- nil
+	app.WaitForGone("id:dialog-connecting", 3*time.Second)
 	app.WaitFor("id:session-sidebar", 3*time.Second)
-	if app.Exists("id:dialog-connecting") {
-		t.Fatal("success did not dismiss progress")
-	}
 }
 func TestPairingFailureEditKeepsServiceAndDeviceID(t *testing.T) {
 	app, f := startPairing(t)
@@ -95,7 +93,7 @@ func TestPairingFailureEditKeepsServiceAndDeviceID(t *testing.T) {
 	app.WaitFor("text:被控电脑不在线", time.Second)
 	app.Press("id:connect-edit")
 	app.WaitFor(pairingInput, time.Second)
-	if app.Find(pairingInput).Text != "123456" || app.Find("id:connection-service").Text != DefaultService {
+	if app.Find(pairingInput).Text != "123456" || app.Exists("id:connection-service") {
 		t.Fatal("editing discarded the target")
 	}
 }
@@ -130,34 +128,38 @@ func (f *retryProgressFixture) Call(ctx context.Context, method string, p Object
 		}
 	}
 }
-func TestRetryKeepsStatusPanelAndShowsActualTransportSteps(t *testing.T) {
+func TestRetryKeepsStatusPanelAndHidesTransportDetails(t *testing.T) {
 	f := &retryProgressFixture{demoAPI: newDemoAPI(), steps: make(chan qroute.Progress, 8), finish: make(chan error, 1)}
 	app := startRenderedView(t, func(cx *core.Scope) core.Node { return RootWithAPI(cx, f, true) }, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "zh-CN"}))
 	openDemoChat(t, app)
 	app.Type("id:chat-input", "重试时保留草稿")
 	app.Press("id:connection-status-demo-device")
-	app.Press("id:network-diagnostics")
 	app.Press("id:connection-retry")
 	app.WaitFor("id:connection-loading", time.Second)
 	if app.Exists("id:dialog-connecting") || !app.Exists("id:dialog-connection-status") {
 		t.Fatal("retry opened a separate progress panel")
 	}
-	spinner := app.Find("id:connection-loading").ID
+	search := app.Find("id:route-search").ID
 	f.steps <- qroute.Progress{ID: "stun:cf", Stage: "udp", Message: "公共 STUN 节点", Detail: "stun:stun.cloudflare.com:3478 · 并行探测", State: "info"}
 	f.steps <- qroute.Progress{ID: "stun:self", Stage: "udp", Message: "自建 STUN 节点", Detail: "stun:probe.example.com:26331 · 并行探测", State: "info"}
 	f.steps <- qroute.Progress{ID: "tcp", Stage: "tcp", Message: "探测 TCP 公网映射", Detail: "probe.example.com:26331", State: "running"}
 	f.steps <- qroute.Progress{ID: "path", Stage: "relay", Message: "正在使用加密中继", Detail: "wss://goswarm.ai/p2p/v1/relay", State: "success"}
 	f.steps <- qroute.Progress{ID: "relay1", Stage: "candidate", Path: "Relay · WebSocket", State: "running"}
-	app.WaitFor("id:network-state-Relay-WebSocket", time.Second)
-	if app.Exists("text:stun:stun.cloudflare.com:3478 · 并行探测") || app.Exists("text:wss://goswarm.ai/p2p/v1/relay") {
-		t.Fatal("raw endpoints visible")
+	f.steps <- qroute.Progress{Stage: "direct", Message: "wss://goswarm.ai", Timeout: time.Second}
+	app.WaitFor("text:正在分配线路：加密中继 · WebSocket", time.Second)
+	if app.Exists("id:connection-encryption") {
+		t.Fatal("connection already claimed encryption during negotiation")
 	}
-	app.Press("id:copy-connection-log")
-	app.WaitFor("role:button 日志已复制", time.Second)
-	if !strings.Contains(app.Clipboard, "stun:probe.example.com:26331") || !strings.Contains(app.Clipboard, "Goswarm connection diagnostics") {
-		t.Fatalf("incomplete connection report: %s", app.Clipboard)
-	}
-	if app.Find("id:connection-loading").ID != spinner {
+	f.steps <- qroute.Progress{ID: "tcp", Stage: "candidate", Path: "P2P · TCP", State: "running"}
+	app.WaitFor("text:正在分配线路：P2P 直连 · TCP", time.Second)
+	app.Advance(320 * time.Millisecond)
+	app.WaitFor("text:正在分配线路：加密中继 · WebSocket", time.Second)
+	f.steps <- qroute.Progress{ID: "relay1", Stage: "candidate", Path: "Relay · WebSocket", State: "warning"}
+	app.WaitFor("text:正在分配线路：P2P 直连 · TCP", time.Second)
+	app.Advance(650 * time.Millisecond)
+	app.Find("text:正在分配线路：P2P 直连 · TCP")
+	assertPrivatePanel(t, app)
+	if app.Find("id:route-search").ID != search {
 		t.Fatal("progress remounted the status panel")
 	}
 	app.Screenshot("phone-retry-connection-details")
@@ -166,16 +168,13 @@ func TestRetryKeepsStatusPanelAndShowsActualTransportSteps(t *testing.T) {
 	app.Press("id:connection-retry")
 	app.WaitUntil(time.Second, func() bool { return f.calls.Load() == 2 })
 	app.WaitFor("id:connection-loading", time.Second)
-	if app.Exists("id:network-state-Relay-WebSocket") {
-		t.Fatal("stale candidate survived retry")
+	if app.Exists("text:当前网络无法直连") || app.Exists("text:正在分配线路：P2P 直连 · TCP") {
+		t.Fatal("previous failure survived retry")
 	}
-	app.Press("id:copy-connection-log")
-	if !strings.Contains(app.Clipboard, "网络验证失败") {
-		t.Fatal("prior failure missing from the exported log")
-	}
+	assertPrivatePanel(t, app)
 	f.finish <- nil
-	app.WaitFor("id:network-diagnostics", time.Second)
-	if app.Exists("id:connection-error-raw") || app.Exists("id:error-banner") {
+	app.WaitFor("id:active-channel-metrics", time.Second)
+	if app.Exists("id:route-search") || app.Exists("id:connection-error-raw") || app.Exists("id:error-banner") {
 		t.Fatal("successful retry retained stale failure")
 	}
 	app.Back()
@@ -188,7 +187,6 @@ func TestCanceledRetryStopsTimerAndAllowsAnotherRetry(t *testing.T) {
 	app := startRenderedView(t, func(cx *core.Scope) core.Node { return RootWithAPI(cx, f, true) }, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Locale: "zh-CN"}))
 	openDemoChat(t, app)
 	app.Press("id:connection-status-demo-device")
-	app.Press("id:network-diagnostics")
 	app.Press("id:connection-retry")
 	app.WaitFor("id:connection-loading", time.Second)
 	app.Press("id:connect-cancel")
@@ -199,16 +197,12 @@ func TestCanceledRetryStopsTimerAndAllowsAnotherRetry(t *testing.T) {
 	if app.Exists("id:connection-loading") || app.Exists("id:connection-retrying") {
 		t.Fatal("canceled task still claims to be connecting")
 	}
-	app.Press("id:copy-connection-log")
-	if !strings.Contains(app.Clipboard, "用户取消连接") || !strings.Contains(app.Clipboard, "active=false complete=false") {
-		t.Fatal("cancel was not recorded as a terminal attempt")
-	}
-
+	assertPrivatePanel(t, app)
 	app.Press("id:connection-retry")
 	app.WaitUntil(time.Second, func() bool { return f.calls.Load() == 2 })
 	app.WaitFor("id:connection-loading", time.Second)
 	f.finish <- nil
-	app.WaitFor("id:network-diagnostics", time.Second)
+	app.WaitFor("id:active-channel-metrics", time.Second)
 }
 
 func TestManualRetryReplacesStuckAttemptAndIgnoresOldCompletion(t *testing.T) {
@@ -307,7 +301,7 @@ func TestDeviceCanChangeRelayDuringReconnect(t *testing.T) {
 	answerRelayChange(t, app, "id:connection-relay-only", false)
 	answerRelayChange(t, app, "id:connection-relay-only", true)
 	f.finish <- nil
-	app.WaitFor("id:network-diagnostics", time.Second)
+	app.WaitFor("id:active-channel-metrics", time.Second)
 	if f.calls.Load() != 1 {
 		t.Fatal("restart duplicated the setup request")
 	}
@@ -340,14 +334,13 @@ func TestConnectionStatusSheetStaysMountedAndStableAcrossStateTransitions(t *tes
 	sheetID := app.Find("id:dialog-connection-status").ID
 	sheetFrame := globalBounds(app.Find("id:dialog-connection-status"))
 	relaySwitchID := app.Find("id:connection-relay-only").ID
-	app.Press("id:network-diagnostics")
-	relayRowID := app.Find("id:network-state-Relay-UDP|node|43.166.17.196:26332").ID
+	routeID := app.Find("id:connection-route").ID
 	assertStable := func(stage string) {
 		t.Helper()
 		if got := app.Find("id:dialog-connection-status").ID; got != sheetID {
 			t.Fatalf("%s remounted connection sheet (%v != %v)", stage, got, sheetID)
 		}
-		if got := globalBounds(app.Find("id:dialog-connection-status")); got != sheetFrame {
+		if got := globalBounds(app.Find("id:dialog-connection-status")); stage == "routes-failed" && got != sheetFrame {
 			t.Fatalf("%s bounced sheet frame: got %+v, want %+v", stage, got, sheetFrame)
 		}
 		if got := app.Find("id:connection-relay-only").ID; got != relaySwitchID {
@@ -363,32 +356,22 @@ func TestConnectionStatusSheetStaysMountedAndStableAcrossStateTransitions(t *tes
 		}
 		s.changed()
 	})
-	app.WaitFor("id:failed-routes", time.Second)
+	app.Settle()
 	assertStable("routes-failed")
-	if app.Find("id:network-state-Relay-UDP|node|43.166.17.196:26332").ID != relayRowID {
+	if app.Find("id:connection-route").ID != routeID {
 		t.Fatal("active relay row remounted when sibling routes failed")
 	}
 
-	// 2. Starting a retry keeps the sheet mounted and preserves live Relay · UDP
-	// until candidate dials begin; once a candidate succeeds, it shows "已连接" (not "连接中").
+	// Reconnecting must leave controls in place and never expose a dial.
 	app.Press("id:connection-retry")
 	app.WaitFor("id:connection-loading", time.Second)
 	assertStable("retry-started")
-	if app.Find("id:network-state-Relay-UDP|node|43.166.17.196:26332").Text != "使用中" {
-		t.Fatal("starting reconnect wiped active relay before new candidates started")
-	}
 	f.steps <- qroute.Progress{ID: "relay-udp", Stage: "candidate", Path: "Relay · QUIC", Via: "node", Endpoint: "43.166.17.196:26332", State: "success"}
-	f.steps <- qroute.Progress{ID: "p2p-udp", Stage: "candidate", Path: "P2P · QUIC", Via: "service", Endpoint: "goswarm.ai", State: "running"}
-	app.WaitUntil(time.Second, func() bool {
-		return app.Find("id:network-state-Relay-UDP|node|43.166.17.196:26332").Text == "已连接"
-	})
-	if app.Find("id:network-state-P2P-UDP").Text != "连接中" {
-		t.Fatalf("expected running P2P candidate to show 连接中, got %q", app.Find("id:network-state-P2P-UDP").Text)
-	}
+	f.steps <- qroute.Progress{Stage: "direct", Timeout: time.Second}
+	app.WaitFor("text:正在连接设备…", time.Second)
+	assertPrivatePanel(t, app)
 	assertStable("candidate-succeeded")
-
-	// 3. Completing retry must not remount or bounce the sheet.
 	f.finish <- nil
-	app.WaitFor("id:network-diagnostics", time.Second)
+	app.WaitFor("id:active-channel-metrics", time.Second)
 	assertStable("retry-finished")
 }

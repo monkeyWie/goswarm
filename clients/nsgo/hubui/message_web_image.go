@@ -98,10 +98,21 @@ func (p *messagePictures) include(m Message) Message {
 	m.Attachments = slices.Clone(m.Attachments)
 	for _, photo := range p.photos {
 		if *photo != nil {
-			m.Attachments = append(m.Attachments, *photo)
+			m.Attachments = includeLinkedAttachment(m.Attachments, *photo)
 		}
 	}
 	return m
+}
+
+// A lookup can repair a failed export in an existing gallery slot.
+func includeLinkedAttachment(attachments []Object, a Object) []Object {
+	for i, existing := range attachments {
+		if str(existing, "source") == str(a, "source") && unavailableImageLink(existing) {
+			attachments[i] = a
+			return attachments
+		}
+	}
+	return append(attachments, a)
 }
 
 func (p *messagePictures) track(cx *core.Scope, photo *Object) {

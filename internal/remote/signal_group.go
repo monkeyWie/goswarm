@@ -17,6 +17,8 @@ type signalGroup struct {
 	life         context.Context
 	dial         sync.Once
 	ws           *websocket.Conn
+	readCtx      context.Context
+	readCancel   context.CancelFunc
 	welcome      relay.Frame
 	err          error
 	mu           sync.Mutex
@@ -31,6 +33,7 @@ func (g *signalGroup) connect(ctx context.Context, p Pairing, o Options) (*Clien
 		if g.err == nil {
 			g.credentials.Push(g.welcome.RoutePlan)
 			g.peers = make(map[string]*wire)
+			g.readCtx, g.readCancel = context.WithCancel(g.life)
 			go g.read(o.Progress)
 		}
 	})
@@ -79,13 +82,17 @@ func (g *signalGroup) release(channel string) {
 		delete(g.peers, channel)
 	}
 	closeSocket := g.sealed && len(g.peers) == 0 && g.ws != nil
+	cancel := g.readCancel
 	g.mu.Unlock()
 	if closeSocket {
+		if cancel != nil {
+			cancel()
+		}
 		g.ws.CloseNow()
 	}
 }
 func (g *signalGroup) read(progress func(qroute.Progress)) {
-	ctx, cancel := context.WithCancel(g.life)
+	ctx, cancel := g.readCtx, g.readCancel
 	defer cancel()
 	defer g.ws.CloseNow()
 	heartbeat := newSocketHeartbeat()

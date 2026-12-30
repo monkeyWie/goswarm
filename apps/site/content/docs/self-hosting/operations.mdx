@@ -24,7 +24,7 @@ Self-hosted builds contain only the console and service; website build variables
 ## Backups
 
 ```sh
-pnpm exec wrangler d1 export DB --remote --output ./goswarm-backup.sql
+pnpm exec wrangler d1 export DATABASE_NAME --remote --output ./goswarm-backup.sql
 ```
 
 Keep backups private and out of Git. D1 contains device metadata, credential hashes, pairing records and service signing identity even though it stores no plaintext chats.
@@ -36,8 +36,8 @@ Recreating the database changes service identity and affects directories and sho
 View version and domain status in the Cloudflare dashboard, or use the CLI:
 
 ```sh
-pnpm exec wrangler deployments list
-pnpm exec wrangler versions list
+pnpm exec cf workers deployments list --worker goswarm
+pnpm exec cf workers versions list --worker goswarm
 ```
 
 After deploying, check `/healthz` and `/p2p/v1/config`, then connect to a device through `/chat`. If an upgrade fails, roll back to a working version in the Cloudflare dashboard.

@@ -3,6 +3,7 @@ package hubui
 import (
 	"reflect"
 	"sort"
+	"time"
 
 	"github.com/monkeyWie/goswarm/internal/control"
 )
@@ -10,14 +11,73 @@ import (
 // The account directory and the transport snapshot have independent lifetimes.
 // An offline account host has a sidebar row before its first successful handshake.
 func (s *State) applyAccountDirectory(origin string, directory []Object) {
+	s.applyAccountDirectoryAt(origin, directory, s.accountEventSeq)
+}
+
+func (s *State) applyAccountDirectoryAt(origin string, directory []Object, startSeq uint64) {
 	sort.Slice(directory, func(i, j int) bool { return str(directory[i], "id") < str(directory[j], "id") })
+	presenceChanged := s.applyAccountPresence(directory, startSeq)
 	if origin == s.accountOrigin && reflect.DeepEqual(s.accountDevices, directory) {
+		if presenceChanged {
+			s.autoReconnect()
+		}
 		return
 	}
 	s.accountOrigin, s.accountDevices = origin, directory
 	s.mergeDevices()
 	s.reconcileEnvironments()
 	s.autoReconnect()
+}
+
+func (s *State) applyAccountPresence(directory []Object, startSeq uint64) bool {
+	now := time.Now().Unix()
+	changed := false
+	for _, entry := range directory {
+		id := str(entry, "id")
+		if id == "" {
+			continue
+		}
+		prev := s.devicePresence[id]
+		if prev != nil && presenceSeq(prev) > startSeq {
+			// A newer real-time online/offline push arrived while this snapshot
+			// was in flight; never overwrite it with stale snapshot data.
+			continue
+		}
+		prevOnline, prevKnown := prev["online"].(bool)
+		online, ok := entry["online"].(bool)
+		if !ok {
+			if prev != nil && flag(prev, "push") {
+				delete(s.devicePresence, id)
+				changed = true
+			}
+			continue
+		}
+		if s.devicePresence == nil {
+			s.devicePresence = map[string]Object{}
+		}
+		s.devicePresence[id] = Object{
+			"id":        id,
+			"host":      str(entry, "host"),
+			"online":    online,
+			"checkedAt": now,
+			"push":      true,
+			"seq":       startSeq,
+		}
+		if !prevKnown || prevOnline != online {
+			changed = true
+			if online && prevKnown && !prevOnline {
+				delete(s.retrying, id)
+			}
+		}
+		if !online && s.deviceOffline(id) {
+			h := s.connection(id)
+			if h.reconnecting && h.attempt != nil && h.attempt.active {
+				s.cancelDeviceAttempt(id)
+				h.waitingOnline = true
+			}
+		}
+	}
+	return changed
 }
 
 func (s *State) retiredDevice(id string) Object {
@@ -89,10 +149,11 @@ func (s *State) mergeDevices() {
 	}
 	for _, d := range before {
 		if id := str(d, "id"); !visible[id] {
+			delete(s.devicePresence, id)
 			s.forgetRoutes(id, "", "")
 			s.forgetUsage(id, "")
 			s.cx.Storage().RemoveItem(profileCacheKey(id))
-			s.cancelDeviceAttempt(id, s.messages().ConnStepDeviceRemoved())
+			s.cancelDeviceAttempt(id)
 			if s.target == id {
 				s.selectDevice("")
 			}

@@ -1,6 +1,7 @@
 package hubui
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"reflect"
@@ -535,6 +536,11 @@ func (w *sessionStream) pollApprovals() {
 						active = append(active, a)
 					}
 				}
+				slices.SortFunc(active, func(a, b Object) int {
+					at, _ := time.Parse(time.RFC3339Nano, str(a, "createdAt"))
+					bt, _ := time.Parse(time.RFC3339Nano, str(b, "createdAt"))
+					return cmp.Or(at.Compare(bt), cmp.Compare(str(a, "id"), str(b, "id")))
+				})
 				w.s.setApprovals(active)
 				w.s.changed()
 			}
@@ -558,6 +564,7 @@ func (s *State) setApprovals(active []Object) {
 	if reflect.DeepEqual(active, s.approvals) {
 		return
 	}
+	s.updateApprovalPage(active)
 	s.approvals = active
 	s.pruneQuestionDrafts()
 	s.rebuildMessages()

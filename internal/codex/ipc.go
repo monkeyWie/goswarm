@@ -199,12 +199,13 @@ func (b *appIPC) owns(id string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	_, ok := b.owned[id]
-	return ok && b.backendAlive()
+	return ok && b.backendAlive(id)
 }
-func (b *appIPC) backendAlive() bool {
+func (b *appIPC) backendAlive(id string) bool {
 	b.p.mu.Lock()
 	defer b.p.mu.Unlock()
-	return b.p.client != nil && b.p.client.Alive()
+	c := b.p.threadBackendLocked(id)
+	return c != nil && c.Alive()
 }
 func ipcID(params json.RawMessage) (string, string) {
 	var v struct{ ConversationID, HostID string }
@@ -508,7 +509,7 @@ func (p *Provider) writeRoute(ctx context.Context, id string) (*rpc.Client, stri
 	}
 	if b.owns(id) {
 		p.mu.Lock()
-		c := p.client
+		c := p.threadBackendLocked(id)
 		p.mu.Unlock()
 		return c, "", nil
 	}

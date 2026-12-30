@@ -55,7 +55,7 @@ EXTERNAL_STUN=["probe.example.com:26331"]
 ./goswarm-server --print-relay-credential
 ```
 
-中继另需放行 26332 的 UDP 和 TCP。保留节点数据库，重启或升级后仍可使用同一份凭据。在 Worker 控制台新建名为 `EXTERNAL_RELAYS` 的 **Secret**，将下面数组中的地址和凭据换成自己的再粘贴。用 Wrangler 部署时，运行 `pnpm exec wrangler secret put EXTERNAL_RELAYS`，按提示粘贴即可。Go 中控在 `services.control.externalRelays` 填相同的数组，并限制配置文件的读取权限。配对后，原生控制端和被控端分别保存节点公钥与自己的接入凭据。中控离线时，双方仍可在这个节点会合。
+中继另需放行 26332 的 UDP 和 TCP。保留节点数据库，重启或升级后仍可使用同一份凭据。在 Worker 控制台新建名为 `EXTERNAL_RELAYS` 的 **Secret**，将下面数组中的地址和凭据换成自己的再粘贴。Go 中控在 `services.control.externalRelays` 填相同的数组，并限制配置文件的读取权限。配对后，原生控制端和被控端分别保存节点公钥与自己的接入凭据。中控离线时，双方仍可在这个节点会合。
 
 ```json
 [{ "addresses": ["203.0.113.10:26332","wss://relay.example.com"], "credential": "替换成命令输出的节点凭据" }]

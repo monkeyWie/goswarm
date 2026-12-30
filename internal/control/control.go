@@ -453,7 +453,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, r Request) (any, error) {
 		return statuses, nil
 	}
 	p := d.Providers[r.Provider]
-	if r.Method == "quota.list" || r.Method == "quota.cancel" {
+	if r.Method == "quota.list" || r.Method == "quota.read" || r.Method == "quota.edit" || r.Method == "quota.cancel" {
 		return d.manageQuota(ctx, r)
 	}
 	if p == nil {
@@ -466,15 +466,23 @@ func (d *Dispatcher) dispatch(ctx context.Context, r Request) (any, error) {
 		return d.watch(ctx, p, r)
 	}
 	if r.Method == "attachment.resolve" {
-		var ref struct{ Item, Source string }
-		if json.Unmarshal(r.Params, &ref) != nil || r.Session == "" || r.Turn == "" || ref.Item == "" || ref.Source == "" ||
-			len(r.Session) > 512 || len(r.Turn) > 512 || len(ref.Item) > 512 || len(ref.Source) > 8192 ||
-			strings.ContainsAny(r.Turn+ref.Item, "/\x00") || strings.ContainsRune(r.Session+ref.Source, 0) {
+		var ref struct{ Item, Document, Source string }
+		if json.Unmarshal(r.Params, &ref) != nil || r.Session == "" || ref.Source == "" ||
+			len(r.Session) > 512 || len(ref.Source) > 8192 || strings.ContainsRune(r.Session+ref.Source, 0) {
+			return nil, fmt.Errorf("无效的消息附件引用")
+		}
+		resolveCtx, cancel := context.WithTimeout(ctx, attachmentResolveTimeout)
+		defer cancel()
+		if ref.Document != "" {
+			if d.Assets == nil || r.Turn != "" || ref.Item != "" || len(ref.Document) != 64 {
+				return nil, fmt.Errorf("无效的消息附件引用")
+			}
+			return d.Assets.Handle(resolveCtx, r.Provider+"\x00"+r.Session, r.Method, provider.AttachmentParams{ID: ref.Document, Source: ref.Source})
+		}
+		if r.Turn == "" || ref.Item == "" || len(r.Turn) > 512 || len(ref.Item) > 512 || strings.ContainsAny(r.Turn+ref.Item, "/\x00") {
 			return nil, fmt.Errorf("无效的消息附件引用")
 		}
 		if resolver, ok := p.(provider.MessageLinkResolver); ok {
-			resolveCtx, cancel := context.WithTimeout(ctx, attachmentResolveTimeout)
-			defer cancel()
 			return resolver.ResolveMessageLink(resolveCtx, r.Session, r.Turn, ref.Item, ref.Source)
 		}
 		return nil, nil
@@ -787,7 +795,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, r Request) (any, error) {
 			return models.Models(ctx)
 		}
 		return []provider.Model{}, nil
-	case "queue.add", "queue.remove", "queue.resume":
+	case "queue.add", "queue.edit", "queue.remove", "queue.resume":
 		q, ok := p.(provider.InputQueue)
 		if !ok || !status.Capabilities.QueueInput || r.Session == "" {
 			return nil, fmt.Errorf("此会话不支持消息排队")
@@ -795,12 +803,19 @@ func (d *Dispatcher) dispatch(ctx context.Context, r Request) (any, error) {
 		if r.Method == "queue.add" {
 			return nil, q.Enqueue(ctx, r.Session, r.Turn, r.Text, r.Attachments)
 		}
-		var opts struct{ ID string }
+		var opts struct{ ID, Version string }
 		if json.Unmarshal(r.Params, &opts) != nil || opts.ID == "" {
 			return nil, fmt.Errorf("请选择待发送消息")
 		}
 		action, cancel := context.WithTimeout(ctx, sessionActionTimeout)
 		defer cancel()
+		if r.Method == "queue.edit" {
+			editor, ok := p.(provider.QueueEditor)
+			if !ok || len(opts.ID) > 1024 || len(opts.Version) != 64 || len(r.Text) > 1<<20 {
+				return nil, provider.ErrTurnChanged
+			}
+			return nil, editor.EditQueued(action, r.Session, opts.ID, opts.Version, r.Text)
+		}
 		if r.Method == "queue.remove" {
 			return nil, q.RemoveQueued(action, r.Session, opts.ID)
 		}
@@ -878,7 +893,7 @@ func ConditionalRead(method string) bool {
 
 func ReadOnly(method string) bool {
 	switch method {
-	case "quota.list":
+	case "quota.list", "quota.read":
 		return true
 	case "providers", "usage", "projects", "project.read", "project.match", "directory.list", "network", "sessions", "transcript", "approvals", "sync", "models", "composer.settings", "composer.files", "composer.targets", "composer.agents", "composer.profiles", "composer.resources", "composer.profileCheck", "composer.profileRoutes", "turn.status", "attachment.resolve", OperationHistory, AgentActivityWatch:
 		return true

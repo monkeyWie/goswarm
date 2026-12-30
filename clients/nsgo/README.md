@@ -41,7 +41,7 @@ GOSWARM_NSGO_DEMO=1 GOWORK=off go tool nsgo dev
 
 NSGo 应用 ID 是 `ai.goswarm.app`，设备身份和缓存保存在该应用的数据目录。开发时可用 `GOSWARM_NSGO_DATA_DIR` 指定独立测试目录。
 
-原生客户端默认服务为 `https://goswarm.ai`。可以在界面里改为自部署服务，或在第一次启动前设置运行环境变量 `GOSWARM_SERVER_URL`。改变默认构建值（以下构建命令从仓库根目录执行）：
+原生客户端优先使用设置中保存的服务地址，未配置时使用构建时的默认值，缺省为 `https://goswarm.ai`。`GOSWARM_SERVER_URL` 仅供构建脚本通过 Go 链接器的 `-X` 参数设置默认地址，客户端启动时不读取该环境变量。可在仓库根目录执行以下命令。
 
 ```sh
 GOSWARM_SERVER_URL=https://example.com ./scripts/build.sh macos_arm64,android_arm64

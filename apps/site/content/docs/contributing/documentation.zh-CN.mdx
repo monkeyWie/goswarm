@@ -5,7 +5,7 @@ description: 在仓库内用 Markdown／MDX 编辑，和代码一起审查发布
 
 ## 内容位置
 
-面向用户的正式文档在 `apps/site/content/docs/`，由 Fumadocs MDX 和 Next.js 生成。普通 Markdown 语法可直接写在 `.mdx` 文件中；只有需要卡片、提示等组件时才加入 JSX。
+面向用户的正式文档在 `apps/site/content/docs/`，由 Fumadocs MDX 和 TanStack Start 生成。普通 Markdown 语法可直接写在 `.mdx` 文件中；只有需要卡片、提示等组件时才加入 JSX。
 
 连接协议与 API 类型参考位于根目录 `docs/platform/`。
 
@@ -53,6 +53,6 @@ pnpm --filter @goswarm/site check
 pnpm build:site
 ```
 
-使用 `apps/site/wrangler.jsonc` 运行官网 Worker 后，可以执行 `pnpm exec tsx scripts/platform/smoke-site.mts http://localhost:8787`，检查双语官网、文档链接、404、SEO 与浏览器搜索索引。独立官网 CI 也会运行这些检查。
+使用 `pnpm --filter @goswarm/site preview --port 8787` 运行官网 Worker 后，可以执行 `pnpm exec tsx scripts/platform/smoke-site.mts http://localhost:8787`，检查双语官网、文档链接、404、SEO 与浏览器搜索索引。独立官网 CI 也会运行这些检查。
 
 修改导航、代码块或表格时，检查桌面、窄屏、深色模式及搜索。文档 PR 与代码 PR 使用同样的检查流程。

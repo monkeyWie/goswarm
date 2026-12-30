@@ -34,6 +34,12 @@ func TestBrowserAttachmentDownloadHandsOffVerifiedBlob(t *testing.T) {
 	})
 	document.Call("addEventListener", "click", listener, true)
 	defer func() { document.Call("removeEventListener", "click", listener, true); listener.Release() }()
+	app.RightClick("id:attachment-apk")
+	app.WaitFor("id:attachment-download-action", time.Second)
+	if app.Exists("id:attachment-save-as") {
+		t.Fatal("browser offered a native destination picker")
+	}
+	app.Key("Escape")
 	app.Hover("id:attachment-apk")
 	app.Press("id:download-apk")
 	app.WaitUntil(2*time.Second, func() bool { return href != "" })

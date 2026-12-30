@@ -114,3 +114,60 @@ func TestConversationToolbarDetailsPreserveWorkspace(t *testing.T) {
 	app.Find("id:downloads")
 	app.Screenshot("conversation-toolbar-local-compact")
 }
+
+func TestConversationCopySessionIDInline(t *testing.T) {
+	const id = "01234567-89ab-cdef-0123-456789abcdef"
+	const copyButton = "id:conversation-copy-session-id"
+	const value = "id:conversation-session-id"
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = workspaceLayoutFixture(cx)
+		s.selected = copyObject(s.selected)
+		s.selected["id"], s.selected["title"] = id, "检查项目设置"
+		return s.workspaceView(cx)
+	}, nsgotest.Size(940, 720), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "zh-CN"}))
+	app.Press("id:conversation-details")
+	checkLayout := func() {
+		t.Helper()
+		text := globalBounds(app.Find(value))
+		icon := globalBounds(app.Find(copyButton))
+		panel := globalBounds(app.Find("id:conversation-info-panel"))
+		gap := icon.Origin.X - text.Origin.X - text.Size.Width
+		if gap < 0 || gap > 6 || math.Abs(float64(icon.Origin.Y+icon.Size.Height/2-text.Origin.Y-text.Size.Height/2)) > 1 || icon.Origin.X+icon.Size.Width > panel.Origin.X+panel.Size.Width+1 {
+			t.Fatal("copy icon is not beside the session ID", text, icon, panel)
+		}
+	}
+	checkLayout()
+	if app.Find(copyButton).Props.Label != "复制会话 ID" || app.Exists("text:复制会话 ID") {
+		t.Fatal("expected a labelled icon only")
+	}
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("session-id-inline-light")
+	app.Press(copyButton)
+	if app.Find(copyButton).Props.Label != "已复制" || nsgotest.Target() == "" && app.Clipboard != id {
+		t.Fatal("copy did not confirm the full session ID")
+	}
+	checkLayout()
+	app.FastForward(2 * time.Second)
+	if app.Find(copyButton).Props.Label != "复制会话 ID" {
+		t.Fatal("copy feedback did not expire")
+	}
+	longID := strings.Repeat(id, 3)
+	app.Post(func() {
+		s.setAppearance("dark")
+		s.selected = copyObject(s.selected)
+		s.selected["id"] = longID
+		s.changed()
+	})
+	app.Settle()
+	if !app.Exists(value) {
+		app.Press("id:conversation-details")
+	}
+	checkLayout()
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("session-id-inline-dark-long")
+	app.Press(copyButton)
+	if previewValue(app, func() string { return s.copiedValue }) != longID {
+		t.Fatal("long ID was truncated or stale")
+	}
+}

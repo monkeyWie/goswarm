@@ -711,9 +711,14 @@ func (s *State) loadImage(a Object, thumbnail bool) {
 		})
 	}()
 }
+func previewableImage(a Object) bool {
+	return str(a, "kind") == "image" && attachmentFileSize(a) <= maxPreviewBytes &&
+		(flag(a, "thumbnail") || !filelink.LargeImage(number(a, "width"), number(a, "height")))
+}
+
 func (s *State) imageTile(cx *core.Scope, message func() Message, get func() Object) core.Node {
 	a := core.Untracked(cx, get)
-	if attachmentFileSize(a) > maxPreviewBytes {
+	if !previewableImage(a) {
 		return s.fileTile(cx, get)
 	}
 	thumb := useImageThumbnail(a)
@@ -897,21 +902,29 @@ func (s *State) attachmentActions(cx *core.Scope, get func() Object, card core.V
 		})
 	}
 	return ui.ContextMenu{TestID: "attachment-menu-" + id, Style: wrapper, Trigger: card,
-		Children: append(items, attachmentMenuActions(copyItem, canReveal, reveal, download)...)}
+		Children: append(items, s.attachmentMenuActions(cx, copyItem, canReveal, reveal, download, func() { s.startDownload(get(), downloadOrigin(card.Ref), true) })...)}
 }
 
 func copyImageMenuItem(copyImage func()) ui.MenuItem {
 	return ui.MenuItem{TestID: "attachment-copy-image", Text: locales.Current().CopyImageAction(), Icon: lucide.Copy, OnSelect: copyImage}
 }
 
-func attachmentMenuActions(copyItem core.Node, canReveal func() bool, reveal, download func()) []core.Node {
+func (s *State) canSaveAs(cx *core.Scope) bool {
+	return !isWeb() && !s.mobileClient && cx.Env().Desktop()
+}
+
+func (s *State) attachmentMenuActions(cx *core.Scope, copyItem core.Node, canReveal func() bool, reveal, download, saveAs func()) []core.Node {
 	var items []core.Node
 	if copyItem != nil {
 		items = append(items, copyItem)
 	}
-	return append(items, core.Show{When: canReveal, Then: func(cx *core.Scope) core.Node {
+	items = append(items, core.Show{When: canReveal, Then: func(cx *core.Scope) core.Node {
 		return ui.MenuItem{TestID: "attachment-reveal-action", Text: openInFileManagerLabel(cx), Icon: lucide.FolderOpen, OnSelect: reveal}
-	}}, ui.MenuItem{TestID: "attachment-download-action", Text: locales.Current().DownloadAction(), Icon: lucide.Download, OnSelect: download})
+	}}, ui.MenuItem{TestID: "attachment-download-action", Text: locales.For(cx).DownloadAction(), Icon: lucide.Download, OnSelect: download})
+	if s.canSaveAs(cx) {
+		items = append(items, ui.MenuItem{TestID: "attachment-save-as", Text: locales.For(cx).SaveAs(), Icon: lucide.Save, OnSelect: saveAs})
+	}
+	return items
 }
 
 func (s *State) previewAttachment(message Message, a Object) {
@@ -921,7 +934,7 @@ func (s *State) previewAttachment(message Message, a Object) {
 	images := []Object{}
 	index := -1
 	for _, v := range userInputAttachments(message) {
-		if str(v, "kind") == "image" && attachmentFileSize(v) <= maxPreviewBytes {
+		if previewableImage(v) && !unavailableImageLink(v) {
 			if str(v, "id") == str(a, "id") {
 				index = len(images)
 			}
@@ -937,7 +950,8 @@ func (s *State) previewAttachment(message Message, a Object) {
 	s.dialog.Set("preview")
 }
 
-func (s *State) attachmentGallery(cx *core.Scope, get func() Message, sent bool) core.Node {
+func (s *State) attachmentGallery(cx *core.Scope, get func() Message, pictures *messagePictures) core.Node {
+	sent := core.Untracked(cx, get).Role == "user"
 	type groups struct{ images, files []Object }
 	attachments := core.NewMemoFunc(cx, func() groups {
 		m := get()
@@ -947,8 +961,11 @@ func (s *State) attachmentGallery(cx *core.Scope, get func() Message, sent bool)
 			if _, location := filelink.Path(str(a, "source")); inline && (location || str(a, "kind") == "visualization") {
 				continue
 			}
-			if str(a, "kind") == "image" && attachmentFileSize(a) <= maxPreviewBytes {
-				if !inline && !sent {
+			if inline && str(a, "kind") == "image" {
+				continue // The Markdown renderer also owns download-only images.
+			}
+			if previewableImage(a) {
+				if !sent {
 					out.images = append(out.images, a)
 				}
 			} else {
@@ -975,7 +992,9 @@ func (s *State) attachmentGallery(cx *core.Scope, get func() Message, sent bool)
 		return core.View{TestID: "attachments-" + get().ID, Style: core.Style{Width: core.Pct(100), MinWidth: core.Pt(0), Gap: 8, Padding: core.Edges{Top: 10}}, Children: []core.Node{
 			core.Show{When: func() bool { return len(images()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "attachment-photos-" + get().ID, Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-					core.Each(images, key, func(cx *core.Scope, a func() Object, _ func() int) core.Node { return s.imageTile(cx, get, a) }),
+					core.Each(images, key, func(cx *core.Scope, a func() Object, _ func() int) core.Node {
+						return pictures.attachmentTile(cx, s, get, a)
+					}),
 				}}
 			}},
 			core.Show{When: func() bool { return len(files()) > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -1007,7 +1026,7 @@ func (s *State) userImageGallery(cx *core.Scope, get func() Message) core.Node {
 		var out []entry
 		counts := map[string]int{}
 		for _, a := range get().Attachments {
-			if str(a, "kind") == "image" && !flag(a, "inline") {
+			if previewableImage(a) && !flag(a, "inline") {
 				content := s.imageKey(a, false)
 				out = append(out, entry{imageKey{content, counts[content]}, a})
 				counts[content]++

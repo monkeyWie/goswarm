@@ -113,7 +113,7 @@ func testCompactSidebar(t *testing.T, dark bool) {
 		s.initialize()
 		return s.workspaceView(cx)
 	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Dark: dark, Locale: "zh-CN"}))
-	app.Find("id:mobile-menu")
+	app.WaitFor("id:mobile-menu", 3*time.Second)
 	app.Find("id:home-input")
 	if app.Exists("id:session-sidebar") {
 		t.Fatal("compact launch displayed a directory page")

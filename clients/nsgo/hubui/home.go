@@ -61,7 +61,9 @@ func (s *State) home(cx *core.Scope) core.Node {
 		}
 		base := &modelBrowse{source: r.host, agent: r.agent, workspace: path}
 		if prev != nil && prev.source == r.host && prev.agent == r.agent {
-			base.model, base.effort = prev.model, prev.effort
+			if prev.workspace == path || prev.modelChosen || prev.effort != "" {
+				base.model, base.effort, base.modelChosen = prev.model, prev.effort, prev.modelChosen
+			}
 			if prev.workspace == path {
 				base.permissionOptions, base.permission, base.models = prev.permissionOptions, prev.permission, prev.models
 			}
@@ -78,20 +80,24 @@ func (s *State) home(cx *core.Scope) core.Node {
 				s.discoverHomePermission(permissionCtx, cx, r.host, r.agent, next.workspace)
 			}
 		}
-		if !refresh {
+		if path == "" && len(base.models) == 0 {
+			if models := core.Untracked(cx, func() []Object { return s.draftModels.homePreview(r.host, r.agent) }); len(models) != 0 {
+				base = catalogueView(base, models, nil)
+			}
+		}
+		if !refresh && path != "" {
 			if models, ok := s.draftModels.lookup(s.api, composerDestination{r.host, r.agent, path}); ok {
 				show(catalogueView(base, models, nil), prev)
 				return
 			}
 		}
 		pending := *base
-		pending.loading = true
+		pending.loading = refresh || len(base.models) == 0
 		s.homeModels.Set(&pending)
 		// Discovery is bounded by the API. This context only ends with the view.
 		read, stop := context.WithCancel(ctx)
 		stopDiscovery = stop
 		go func() {
-			defer stop()
 			workspace := base.workspace
 			var models []Object
 			var err error
@@ -101,9 +107,29 @@ func (s *State) home(cx *core.Scope) core.Node {
 			if err == nil {
 				models, err = s.draftModels.read(read, s.api, composerDestination{r.host, r.agent, workspace}, refresh)
 			}
-			next := catalogueView(base, models, err)
-			next.workspace = workspace
-			cx.Post(func() { show(next, &pending) })
+			cx.Post(func() {
+				defer stop()
+				current := s.homeModels.GetUntracked()
+				if read.Err() != nil || current == nil || current.source != r.host || current.agent != r.agent {
+					return
+				}
+				// A user may have picked a different model or effort during the read.
+				selection := current
+				if base.workspace == "" && workspace != "" {
+					key := homeWorkspaceKey(r.host)
+					if previous, _ := cx.Storage().GetItem(key); previous != workspace {
+						_ = cx.Storage().SetItem(key, workspace)
+						// Preserve choices made while the folder was resolving,
+						// without carrying over the previous folder's default.
+						if !current.modelChosen && current.effort == "" {
+							selection = &modelBrowse{source: r.host, agent: r.agent, models: sharedModelChoices(current.models)}
+						}
+					}
+				}
+				next := catalogueView(selection, models, err)
+				next.workspace = workspace
+				show(next, current)
+			})
 		}()
 	}
 	// A confirmed local backend restart invalidates its catalogue even when
@@ -175,8 +201,14 @@ func (s *State) home(cx *core.Scope) core.Node {
 				open := core.NewSignal(cx, false)
 				cx.Effect(func() {
 					if open.Get() {
-						if pick := s.homeModels.GetUntracked(); pick != nil && pick.err != "" {
-							discover(route.GetUntracked(), true)
+						pick := s.homeModels.GetUntracked()
+						if pick == nil || pick.loading || !available.GetUntracked() {
+							return
+						}
+						if pick.err != "" {
+							discover(route.GetUntracked(), false)
+						} else if pick.workspace != "" {
+							s.draftModels.lookup(s.api, composerDestination{pick.source, pick.agent, pick.workspace})
 						}
 					}
 				})
@@ -190,7 +222,11 @@ func (s *State) home(cx *core.Scope) core.Node {
 		if s.api.CanHost() {
 			return button(cx, "home-configure-agents", l.HomeConfigureAgents(), lucide.Settings2, "ghost", func() { s.openSettings("agents") })
 		}
-		return button(cx, "home-add-device", l.AddDevice(), lucide.MonitorSmartphone, "ghost", func() { s.dialog.Set("devices") })
+		return core.Show{When: s.needsDesktopSetup, Then: func(cx *core.Scope) core.Node {
+			return button(cx, "home-desktop-setup", l.SessionsDesktopSetup(), lucide.Laptop, "ghost", func() { s.dialog.Set("desktop-setup") })
+		}, Else: func(cx *core.Scope) core.Node {
+			return button(cx, "home-add-device", l.AddDevice(), lucide.MonitorSmartphone, "ghost", func() { s.dialog.Set("devices") })
+		}}
 	}}
 	composer := s.composerCard(cx, composerContent{
 		home: true, centered: !s.bottomStartComposer(cx),
@@ -290,6 +326,7 @@ func (s *State) localOverview(cx *core.Scope, prefix string) core.Node {
 	qr.Disabled = s.deviceQRUnavailable
 	return core.View{Style: core.Style{Gap: 28, MinWidth: core.Pt(0)}, Children: []core.Node{
 		contentSection(cx, "", "",
+			s.hostingHeader(cx, nil),
 			row(identityGlyph(cx, platformIconKey(platformClientInfo().Platform), 22), singleLine(cx, func() string { return s.localDeviceName(cx) }, 16, false), spacer(), dynamicText(cx, func() string {
 				s.read()
 				if s.localBlocked() {

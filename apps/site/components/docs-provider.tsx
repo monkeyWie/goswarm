@@ -1,11 +1,12 @@
 "use client";
 import type { ReactNode } from "react";
-import { RootProvider } from "fumadocs-ui/provider/next";
+import { RootProvider } from "fumadocs-ui/provider/tanstack";
 import { i18n, isLocale, switchLocale, type Locale } from "../lib/i18n";
 import { useLocale } from "./locale";
 import { i18nProvider, uiTranslations } from "fumadocs-ui/i18n";
 import { useStaticSearch } from "fumadocs-core/search/client";
 import { startNavigation } from "../lib/navigation-progress";
+import { SiteLink } from "./site-link";
 import {
   SearchDialog,
   SearchDialogClose,
@@ -89,6 +90,9 @@ export function DocsProvider({
 }) {
   return (
     <RootProvider
+      components={{
+        Link: ({ href = "", ...props }) => <SiteLink href={href} {...props} />,
+      }}
       search={{ SearchDialog: DocumentSearch }}
       i18n={{
         ...i18nProvider(translations, locale),

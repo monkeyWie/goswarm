@@ -60,6 +60,10 @@ func (s *State) openSessionCreation(project *directoryRow) {
 	s.dialog.Set("create")
 }
 
+func providerCanCreate(p Object) bool {
+	return p["installed"] != false && agentAvailable(p) && !flag(p, "needsAuthorization") && flag(object(p["capabilities"]), "create")
+}
+
 func (s *State) canCreateAt(target, agent string) bool {
 	s.read()
 	if !s.connectionReady(target) {
@@ -67,7 +71,7 @@ func (s *State) canCreateAt(target, agent string) bool {
 	}
 	for _, p := range s.workspace(target).providers {
 		if str(p, "id") == agent {
-			return p["enabled"] != false && providerReady(p) && flag(object(p["capabilities"]), "create")
+			return providerCanCreate(p)
 		}
 	}
 	return false

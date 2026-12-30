@@ -22,7 +22,6 @@ import (
 	"github.com/monkeyWie/goswarm/clients/nsgo/hubui/locales"
 	"github.com/monkeyWie/goswarm/internal/connectivity"
 	"github.com/monkeyWie/goswarm/internal/device"
-	qroute "github.com/monkeyWie/qent/route"
 )
 
 type Object = map[string]any
@@ -78,8 +77,6 @@ func post(ctx context.Context, service, token, path string, v Object) (Object, e
 	if e != nil || u.User != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" || u.Scheme != "https" && !(u.Scheme == "http" && browserclient.CleartextAllowed(u.Hostname())) {
 		return nil, errors.New(locales.Current().WebServiceMustBeHTTP())
 	}
-	ctx, cancel := context.WithTimeout(ctx, qroute.StageTimeout)
-	defer cancel()
 	b, e := json.Marshal(v)
 	if e != nil {
 		return nil, e
@@ -92,7 +89,7 @@ func post(ctx context.Context, service, token, path string, v Object) (Object, e
 	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, e := connectivity.ConnectionHTTPClient.Do(r)
+	resp, e := connectivity.ServiceHTTPClient.Do(r)
 	if e != nil {
 		return nil, e
 	}

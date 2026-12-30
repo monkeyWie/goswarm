@@ -5,7 +5,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 )
 
 type tones struct {
@@ -80,10 +79,14 @@ func glyph(cx *core.Scope, icon func() *core.SVG, size core.Points) core.Node {
 
 const buttonHorizontalPadding core.Points = 12
 
+func buttonIconStyle() core.Style {
+	return core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.Shrink(0)}
+}
+
 func button(cx *core.Scope, id, title string, icon func() *core.SVG, variant string, onPress func()) core.Node {
 	nodes := []core.Node{}
 	if icon != nil {
-		nodes = append(nodes, core.Icon{SVG: icon(), Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.Shrink(0)}})
+		nodes = append(nodes, core.Icon{SVG: icon(), Style: buttonIconStyle()})
 	}
 	if title != "" {
 		t := core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 13, LineHeight: 18, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}}
@@ -128,7 +131,7 @@ func (s *State) refreshSessionsButton(cx *core.Scope) core.Node {
 	}, 12, false))
 	v.Children = []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 		if busy.Get() {
-			return ui.Spinner{TestID: "refresh-sessions-loading", Label: l.SidebarRefreshingSessions(), Variant: ui.SpinnerSpokes, Size: 16}
+			return loadingRing{id: "refresh-sessions-loading", label: l.SidebarRefreshingSessions(), size: 16}
 		}
 		return glyph(cx, lucide.RefreshCw, 16)
 	})}
@@ -194,13 +197,20 @@ func sectionDivider(cx *core.Scope) core.Node {
 }
 
 func Root(cx *core.Scope) core.Node {
-	api := platformAPI(cx)
 	if demoRequested() {
-		api = newDemoAPI()
+		return RootWithAPI(cx, newDemoAPI(), true)
 	}
-	return RootWithAPI(cx, api, true)
+	s := prepareWorkspace(cx, platformAPI(cx), true)
+	s.offerFeatureTour()
+	return s.workspaceView(cx)
 }
+
 func RootWithAPI(cx *core.Scope, api API, start bool) core.Node {
+	return prepareWorkspace(cx, api, start).workspaceView(cx)
+}
+
+func prepareWorkspace(cx *core.Scope, api API, start bool) *State {
+	trackHoverWindow(cx)
 	s := newState(cx, api)
 	s.loadLocale()
 	s.loadAppearance()
@@ -214,14 +224,29 @@ func RootWithAPI(cx *core.Scope, api API, start bool) core.Node {
 	} else {
 		s.ready = true
 	}
-	return s.workspaceView(cx)
+	return s
 }
 
 const workspaceViewID = "goswarm"
 
 func (s *State) workspaceView(cx *core.Scope) core.Node {
-	s.workspaceKeys(cx)
 	page := core.NewMemo(cx, func() bool { return s.width.Get() < compactBreakpoint })
+	entry := core.NewMemo(cx, s.controllerEntry)
+	// Open the empty session list on entry. Directory refreshes must leave a
+	// dismissed drawer closed, so track only entry and layout transitions.
+	cx.Effect(func() {
+		if entry.Get() != entryWorkspace || s.api.CanHost() {
+			return
+		}
+		compact := page.Get()
+		if flag(s.accountStatus, "linked") && len(s.devices) == 0 && len(s.accountDevices) == 0 && s.selected == nil {
+			if compact {
+				s.mobileSidebarOpen.Set(true)
+			} else {
+				s.sidebarHidden.Set(false)
+			}
+		}
+	})
 	lang := core.NewMemo(cx, func() string { return i18n.Language(cx) })
 	// Switching language rebuilds the chrome and open dialog in place while
 	// preserving state, drafts, sessions and active connections on s.
@@ -232,11 +257,15 @@ func (s *State) workspaceView(cx *core.Scope) core.Node {
 				return core.Style{Background: palette(cx).canvas, Color: palette(cx).foreground, FontSize: 13}
 			}, OnLayout: func(b core.Bounds) { s.width.Set(b.Size.Width) }, Children: []core.Node{
 				s.withMobilePreview(cx, core.Dynamic(func(cx *core.Scope) core.Node {
+					if mode := entry.Get(); mode != entryWorkspace {
+						return core.Untracked(cx, func() core.Node { return s.welcomePage(cx, mode) })
+					}
 					compact := page.Get()
 					// Only crossing the layout breakpoint replaces the workspace. Child
 					// construction also reads environment/theme data; keep those updates
 					// in its reactive properties instead of resetting every pane.
 					return core.Untracked(cx, func() core.Node {
+						s.workspaceKeys(cx)
 						if compact {
 							return s.compactWorkspace(cx)
 						}

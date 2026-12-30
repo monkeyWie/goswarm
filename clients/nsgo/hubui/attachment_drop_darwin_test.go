@@ -101,13 +101,17 @@ func TestMacFileDropAtTextCaret(t *testing.T) {
 		info.Send(objc.RegisterName("performSelectorOnMainThread:withObject:waitUntilDone:"), objc.RegisterName("deliver:"), objc.ID(0), true)
 	}
 	drag(true)
-	app.WaitUntil(3*time.Second, func() bool { return len(s.uploads) == 1 && s.uploads[0].Status == "ready" })
-	if s.draft.GetUntracked() != "Original" || s.uploads[0].Name != "说明 #1.md" || string(s.uploads[0].Data) != "# Example" {
+	app.WaitUntil(3*time.Second, func() bool {
+		return previewValue(app, func() bool { return len(s.uploads) == 1 && s.uploads[0].Status == "ready" })
+	})
+	if !previewValue(app, func() bool {
+		return s.draft.GetUntracked() == "Original" && s.uploads[0].Name == "说明 #1.md" && string(s.uploads[0].Data) == "# Example"
+	}) {
 		t.Fatal("dragging the file must attach its contents and preserve the draft")
 	}
 	drag(false)
-	app.WaitUntil(2*time.Second, func() bool { return strings.Contains(s.draft.GetUntracked(), dragProbe.path) })
-	if len(s.uploads) != 1 {
-		t.Fatalf("dragging plain text created %d attachments", len(s.uploads))
+	app.WaitUntil(2*time.Second, func() bool { return strings.Contains(app.Find("id:chat-input").Text, dragProbe.path) })
+	if count := previewValue(app, func() int { return len(s.uploads) }); count != 1 {
+		t.Fatalf("dragging plain text created %d attachments", count)
 	}
 }

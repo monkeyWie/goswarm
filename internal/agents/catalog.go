@@ -12,7 +12,7 @@ import (
 // Users install and authenticate each Agent locally before enabling it.
 func Catalog(overrides map[string]config.Agent) map[string]config.Agent {
 	out := map[string]config.Agent{
-		"claude-code":      {Name: "Claude Code", Protocol: "acp", Command: "claude-agent-acp", Env: map[string]string{"CLAUDE_AGENT_ACP_EXPERIMENTAL_V2": "0"}},
+		"claude-code":      {Name: "Claude Code", Protocol: "claude", Command: "claude"},
 		"zcode":            zcodePreset(),
 		"pi":               {Name: "Pi", Protocol: "pi", Command: "pi"},
 		"deepseek-harness": {Name: "DeepSeek Harness", Protocol: "acp", Command: "dsh", Args: []string{"--profile", "acp"}},
@@ -36,8 +36,14 @@ func Validate(id string, d config.Agent) error {
 	if !validID.MatchString(id) || id == "codex-app" || id == "codex-cli" {
 		return errors.New("Agent ID 需为小写字母、数字和短横线，且不能使用 Codex 保留 ID")
 	}
-	if d.Protocol != "acp" && d.Protocol != "pi" && d.Protocol != "zcode" {
-		return errors.New("请选择 acp、pi 或 zcode 协议")
+	if id == "claude-code" && d.Protocol != "claude" {
+		return errors.New("Claude Code 需要 claude 协议")
+	}
+	if d.Protocol == "claude" && len(d.Args) != 0 {
+		return errors.New("Claude Code 启动参数由 Goswarm 管理")
+	}
+	if d.Protocol != "claude" && d.Protocol != "acp" && d.Protocol != "pi" && d.Protocol != "zcode" {
+		return errors.New("请选择 claude、acp、pi 或 zcode 协议")
 	}
 	if strings.TrimSpace(d.Command) == "" || strings.ContainsRune(d.Command, 0) {
 		return errors.New("请填写可执行程序路径")

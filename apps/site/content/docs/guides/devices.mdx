@@ -3,6 +3,14 @@ title: Devices and pairing
 description: Connect to multiple computers and manage local trust.
 ---
 
+## Connect from the web or a phone
+
+If you have no saved computers, sign in on the opening screen with the same account you use on your computer. If the list is still empty, sign in on the computer and check again. When you sign out, manually paired computers remain available. Removing the last computer brings back the connection screen.
+
+To connect without an account, choose **Pair manually** below the sign-in options on the web or at the top right on a phone. Enter the computer’s six-digit connection code. On a phone, you can also tap the scan icon next to **Close** and scan the QR code shown on your computer. Enter your access password or leave it blank and approve the request on the computer.
+
+For a self-hosted service, open the gear at the top right and save the same server address as on your computer. The connection screen offers manual pairing directly.
+
 ## Device IDs and names
 
 The connection service allocates six-digit device IDs. IDs belong to that service. If you change services, pair again using the ID issued by the new service.
@@ -21,6 +29,8 @@ For manual access, approve the controller on the host or set an access password.
 
 ## Official account access
 
-In the native app, sign in with your email and the six-digit code. The web console also offers the configured OAuth providers. After both endpoints sign in to the same account, associated hosts appear in the sidebar and connect concurrently. Each connected host contributes its sessions to the project and recent lists. Offline hosts stay visible and reconnect when available. Remove a device from the account to revoke its account connections. A host disconnected from the control receives the removal when it next checks in.
+Enter your email address on the sign-in screen, select **Send code**, then enter the six-digit code from your email. If you already have a code, enter your address and select **I already have a code**. Native apps and the web account page may also offer [Google and GitHub sign-in](/docs/contributing/social-login), depending on the build. When using a third-party provider, complete authorization in the browser and approve the device if prompted.
+
+After both endpoints sign in to the same account, associated hosts appear in the sidebar and connect concurrently. Each connected host contributes its sessions to the project and recent lists. Offline hosts stay visible and reconnect when available. Remove a device from the account to revoke its account connections. A host disconnected from the control receives the removal when it next checks in.
 
 The account page shows the current host allowance and official relay access for each plan. Approved manual pairings last until the host revokes access. Controllers, Agents and sessions do not consume host slots. Self-hosted Go and Worker deployments support manual pairing without an account.

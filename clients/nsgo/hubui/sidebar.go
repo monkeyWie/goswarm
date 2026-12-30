@@ -132,6 +132,14 @@ func (s *State) directory(cx *core.Scope) core.Node {
 				core.Show{When: func() bool { return rows.Get().emptyID != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.Dynamic(func(cx *core.Scope) core.Node {
 						result := rows.Get()
+						if result.emptyID == "all-filter-empty" {
+							return core.View{TestID: result.emptyID, Style: fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), Children: []core.Node{
+								sessionGuide(cx, "filter", locales.For(cx).ClearFilters(), result.emptyMessage, func() {
+									s.filters = sessionFilters{}
+									s.filtersChanged()
+								}),
+							}}
+						}
 						return emptySearchResults(cx, result.emptyID, result.emptyMessage)
 					})
 				}, Else: func(cx *core.Scope) core.Node {

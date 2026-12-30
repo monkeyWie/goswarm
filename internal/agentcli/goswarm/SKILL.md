@@ -1,6 +1,6 @@
 ---
 name: goswarm
-description: Use Goswarm Agent Swarm (Agent 协同) for # Agent targets or delegating work to another Agent/model/computer, and Device Link (设备互联) for # device targets, file transfers, or remote commands.
+description: "Use Goswarm Agent Swarm (Agent 协同) for # Agent targets or delegating work to another Agent/model/computer, and Device Link (设备互联) for # device targets, file transfers, or remote commands."
 ---
 
 Use the running desktop app at `{{executable}}`. Quote this path as one executable and append the arguments below. In PowerShell use the call operator and pipe output through Out-String. Each command returns JSON.
@@ -60,6 +60,7 @@ For example, for three local assignments use `agent plan --child local DESIGN_AG
 
 ```json
 {
+  "title": "Improve the settings layout and verify the change",
   "nodes": [
     {
       "id": "design",
@@ -82,7 +83,9 @@ For example, for three local assignments use `agent plan --child local DESIGN_AG
 }
 ```
 
-Use a unique ASCII ID starting with a letter followed by letters, digits, underscores or hyphens (32 characters total), a short public task title (up to 60 characters, omit profile, Agent and device prefixes), and a nonempty prompt. Only unprofiled nodes may set `model` and `effort`. Use `dependsOn` for up to four direct predecessors. Omit dependencies for independent parallel work. Avoid concurrent writes to the same files. Only connect tasks when sharing the upstream final text with each direct successor is authorized. Files stay on their device. Goswarm starts each node after its dependencies succeed and blocks descendants of failed tasks. Never manually launch queued nodes. Keep the returned workflow ID and each node’s task ID.
+Set the required top-level `title` to one concise public description of the overall goal in the user’s language (one line, up to 60 characters). It appears on the collapsed collaboration card. Omit private details, Agent names and lists of subtasks.
+
+For each node, use a unique ASCII ID starting with a letter followed by letters, digits, underscores or hyphens (32 characters total), a short public task title (up to 60 characters, omit profile, Agent and device prefixes), and a nonempty prompt. Only unprofiled nodes may set `model` and `effort`. Use `dependsOn` for up to four direct predecessors. Omit dependencies for independent parallel work. Avoid concurrent writes to the same files. Only connect tasks when sharing the upstream final text with each direct successor is authorized. Files stay on their device. Goswarm starts each node after its dependencies succeed and blocks descendants of failed tasks. Never manually launch queued nodes. Keep the returned workflow ID and each node’s task ID.
 
 ### Continue and collect
 

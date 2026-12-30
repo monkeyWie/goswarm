@@ -1,0 +1,101 @@
+/* The mark spans y=2.91..21.09 in its 24-unit viewBox. A missing
+   fraction keeps the water moving in place while work is indeterminate. */
+.loading-mark {
+  display: block;
+  width: var(--mark-size, 56px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  position: relative;
+  color: var(--fg, currentColor);
+  background: color-mix(in srgb, currentColor 21%, transparent);
+  mask: var(--goswarm-mark) center / contain no-repeat;
+}
+.loading-mark::before,
+.loading-mark::after {
+  content: "";
+  position: absolute;
+  width: 200%;
+  height: 100%;
+  left: 0;
+  top: calc(86.5% - 75.75% * var(--fraction, 0.5));
+  background: linear-gradient(
+    light-dark(#579aff, #a5daff),
+    light-dark(#315fe1, #77a4ff) 5%,
+    currentColor 17%
+  );
+  clip-path: polygon(
+    0% 1.4%,
+    2% 0.4%,
+    4% 0%,
+    6% 0.4%,
+    8% 1.4%,
+    10% 2.4%,
+    12% 2.8%,
+    14% 2.4%,
+    16% 1.4%,
+    18% 0.4%,
+    20% 0%,
+    22% 0.4%,
+    24% 1.4%,
+    26% 2.4%,
+    28% 2.8%,
+    30% 2.4%,
+    32% 1.4%,
+    34% 0.4%,
+    36% 0%,
+    38% 0.4%,
+    40% 1.4%,
+    42% 2.4%,
+    44% 2.8%,
+    46% 2.4%,
+    48% 1.4%,
+    50% 0.4%,
+    52% 0%,
+    54% 0.4%,
+    56% 1.4%,
+    58% 2.4%,
+    60% 2.8%,
+    62% 2.4%,
+    64% 1.4%,
+    66% 0.4%,
+    68% 0%,
+    70% 0.4%,
+    72% 1.4%,
+    74% 2.4%,
+    76% 2.8%,
+    78% 2.4%,
+    80% 1.4%,
+    82% 0.4%,
+    84% 0%,
+    86% 0.4%,
+    88% 1.4%,
+    90% 2.4%,
+    92% 2.8%,
+    94% 2.4%,
+    96% 1.4%,
+    98% 0.4%,
+    100% 0%,
+    100% 100%,
+    0 100%
+  );
+  animation: goswarm-ripple 2.1s linear infinite;
+  transition: top 100ms linear;
+}
+.loading-mark::before {
+  opacity: 0.45;
+  animation-direction: reverse;
+  animation-duration: 2.8s;
+}
+@keyframes goswarm-ripple {
+  to {
+    transform: translateX(-16%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-mark::before,
+  .loading-mark::after {
+    animation: none;
+    transition: none;
+    clip-path: inset(1.4% 0 0);
+  }
+}

@@ -27,7 +27,7 @@ func mobilePreviewLoading(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			core.View{TestID: "web-preview-progress", Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Width: core.Pct(100), Height: core.Pt(2), Overflow: core.Hidden, JustifyContent: core.JustifyCenter},
 				Children: []core.Node{ui.Progress{Indeterminate: func() bool { return true }, Label: label, Style: core.Style{FlexShrink: core.NoShrink}}}},
-			ui.Spinner{TestID: "web-preview-loading", Label: label, Size: 32, LineWidth: 3.5, Tint: func() core.Color { return palette(cx).brand }},
+			loadingRing{id: "web-preview-loading", label: label, size: 32, tint: func() core.Color { return palette(cx).brand }},
 		}}
 }
 

@@ -7,6 +7,24 @@ export class AccountRequestError extends Error {
 }
 
 const codeMessages: Record<string, string> = {
+  REDEMPTION_ACCOUNT_CHANGED: "登录账号已变更，请刷新后确认兑换账号。",
+  REDEMPTION_LIMIT: "此账号已达到该批次的兑换上限，本次未使用兑换码。",
+  INVALID_REDEMPTION: "兑换码无效、已使用或已停用，请核对后再试。",
+  INCOMPATIBLE_PASS: "此兑换码的权益与当前套餐不能叠加，兑换码仍可使用。",
+  RENEWING: "请先在账单中关闭自动续订，再使用兑换码。",
+  PENDING_CHECKOUT:
+    "已有待付款订单。请选择原套餐继续付款，或等待订单过期（最多 30 分钟）。",
+  ALREADY_SUBSCRIBED: "已有生效的套餐，可在账单中查看。",
+  PLAN_UNAVAILABLE: "此套餐或购买方式暂未开放。",
+  CHANGE_WINDOW: "距离下次扣款不足一小时，请在续费后再升级。",
+  CHANGE_UNAVAILABLE:
+    "当前订阅无法通过所选方式升级，请检查订阅状态或联系支持。",
+  CHANGE_SCHEDULED: "已预约升级，请在下个账期查看。",
+  BILLING_EXPIRED: "请从 Goswarm 重新打开订阅与账单。",
+  BILLING_CHANGED: "套餐、价格或支付方式已变更，请刷新后重新确认。",
+  BILLING_NOT_CONFIGURED: "支付暂不可用，请稍后再试。",
+  PORTAL_FAILED: "暂时无法打开账单，请稍后再试。",
+  CHECKOUT_FAILED: "暂时无法打开支付页面，请稍后再试。",
   INVALID_EMAIL: "请输入有效的邮箱地址。",
   INVALID_CODE: "验证码不正确或已失效，请检查后重试或重新获取。",
   INVALID_CREDENTIALS: "邮箱或密码不正确，请检查后重试。",

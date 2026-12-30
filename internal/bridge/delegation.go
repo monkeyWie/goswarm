@@ -100,7 +100,7 @@ func configureCLI(h *clienthub.Hub, dir string, choice *bool) error {
 	}
 	hostMu.Unlock()
 	swarmEnabled[h] = enabled
-	if err := agentcli.SyncSkills(true); err != nil {
+	if err := syncHostSkills(true); err != nil {
 		cliIssues[h] = "skill"
 	}
 	if !enabled {
@@ -110,6 +110,18 @@ func configureCLI(h *clienthub.Hub, dir string, choice *bool) error {
 		}
 	}
 	return nil
+}
+
+// Use the active launch configurations on both startup and quit. A saved
+// edit may already point to a different directory for the next launch.
+func syncHostSkills(enable bool) error {
+	hostMu.Lock()
+	var dirs []string
+	for _, embedded := range hosts {
+		dirs = append(dirs, embedded.ClaudeConfigDirs...)
+	}
+	hostMu.Unlock()
+	return agentcli.SyncSkills(enable, dirs...)
 }
 
 // The local listener reports Agent Swarm links and Device Link operations.
@@ -143,7 +155,7 @@ func closeCLI() {
 	cliMu.Lock()
 	defer cliMu.Unlock()
 	if len(cliServers) > 0 {
-		_ = agentcli.SyncSkills(false)
+		_ = syncHostSkills(false)
 	}
 	for _, srv := range cliServers {
 		srv.Close()

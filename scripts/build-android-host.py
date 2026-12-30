@@ -50,7 +50,7 @@ for target in android:
         subprocess.run(['go','run','./cmd/android-package','-sdk-manifest',str(manifest),*overrides],cwd=root,check=True)
         res = tmp/'res'
         shutil.copytree(root/'native/android/res', res)
-        artwork = res/'drawable-nodpi/launcher_artwork.png'
+        artwork = res/'mipmap-nodpi/goswarm_artwork.png'
         artwork.parent.mkdir()
         shutil.copyfile(root/'assets/Icon.png', artwork)
         resources = tmp/'resources.zip'

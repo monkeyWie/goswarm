@@ -198,7 +198,7 @@ func TestPreviewSizeAndTextBoundaries(t *testing.T) {
 	const limit = 8 << 20
 	s := &State{}
 	a := Object{"kind": "file", "name": "notes.txt", "size": limit + 1}
-	if _, err := s.readTextPreview(context.Background(), "remote", "agent", "session", textFilePreview{attachment: a}); !errors.Is(err, errTextPreviewSize) {
+	if _, _, err := s.readTextPreview(context.Background(), "remote", "agent", "session", textFilePreview{attachment: a}); !errors.Is(err, errTextPreviewSize) {
 		t.Fatal(err)
 	}
 	a["size"] = limit

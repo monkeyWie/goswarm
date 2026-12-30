@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -327,7 +328,7 @@ func (a *API) connect(ctx context.Context, p Object) (any, error) {
 			return context.Canceled
 		}
 		s["routes"] = fresh
-		s["independentRoutes"] = fresh.Node != nil && fresh.Node.WSS != "" && fresh.Node.Device == deviceID && fresh.Node.Host == hostID && fresh.Node.Role == "client"
+		s["independentRoutes"] = len(fresh.ClientNodes(hostID, deviceID, true)) > 0
 		if published {
 			return a.store.SaveEnvironment(refresh, s)
 		}
@@ -431,19 +432,43 @@ func (a *API) client(id string) *browserclient.Client {
 func (a *API) Call(ctx context.Context, method string, p Object, target string, command Object) (any, error) {
 	if strings.HasPrefix(method, "client.account.") {
 		service := strings.TrimRight(str(p, "service"), "/")
+		action := strings.TrimPrefix(method, "client.account.")
+		// Web sign-in and sign-out use the same HttpOnly cookie as /account.
+		// Never copy it into browser storage or forward a device token to Better Auth.
+		switch action {
+		case "send", "password", "verify":
+			return post(ctx, service, "", "/api/account/email/"+action, Object{"email": str(p, "email"), "password": str(p, "password"), "otp": str(p, "otp")})
+		case "authorize":
+			callback := service + "/api/account/device-login/return?state=" + url.QueryEscape(str(p, "state"))
+			return post(ctx, service, "", "/api/auth/sign-in/social", Object{"provider": str(p, "provider"), "callbackURL": callback, "errorCallbackURL": callback, "disableRedirect": true})
+		case "logout":
+			return post(ctx, service, "", "/api/auth/sign-out", Object{})
+		}
 		i, err := a.loadIdentity(ctx, service, str(p, "name"))
 		if err != nil {
 			return nil, err
 		}
-		params := device.AccountRequest{ID: str(p, "id")}
-		if enabled, ok := p["enabled"].(bool); ok {
-			params.Enabled = &enabled
-		}
-		result, err := device.AccountAction(ctx, service, str(i, "token"), strings.TrimPrefix(method, "client.account."), params)
-		if err == nil && method == "client.account.status" {
+		token := str(i, "token")
+		switch action {
+		case "billing":
+			return post(ctx, service, token, "/api/account/web-billing", Object{"checkout": str(p, "checkout")})
+		case "status", "exchange":
+			result, err := post(ctx, service, token, "/api/account/web-snapshot", Object{})
+			if err != nil {
+				return nil, err
+			}
+			if action == "exchange" {
+				return Object{"ok": result["linked"] == true}, nil
+			}
 			return device.AccountDirectory(ctx, result, service, "", a.store.Route)
+		case "watch", "hosting":
+			params := device.AccountRequest{ID: str(p, "id")}
+			if enabled, ok := p["enabled"].(bool); ok {
+				params.Enabled = &enabled
+			}
+			return device.AccountAction(ctx, service, token, action, params)
 		}
-		return result, err
+		return nil, errors.New(locales.Current().WebAccountAccessUnavailable())
 	}
 	switch method {
 	case "client.list":

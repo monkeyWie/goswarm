@@ -102,12 +102,9 @@ func (s *State) compactConversationActions(cx *core.Scope, open *core.Signal[boo
 		id:           "copy-session-id",
 		title:        l.CopySessionID(),
 		icon:         lucide.Hash,
-		selectAction: func() { s.copy(str(s.selected, "id")) },
-		disabled: func() bool {
-			s.read()
-			return s.projectDraft(s.selected) != nil || str(s.selected, "id") == ""
-		},
-		count: func() int { return 0 },
+		selectAction: func() { s.copy(s.copyableSessionID(s.selected)) },
+		disabled:     func() bool { return s.copyableSessionID(s.selected) == "" },
+		count:        func() int { return 0 },
 	})
 	if !isWeb() {
 		actions = append(actions, conversationMenuAction{id: "ports", title: l.Ports(), icon: lucide.Cable, selectAction: func() { s.dialog.Set("ports") }, count: s.forwardedPortCount})
@@ -200,16 +197,24 @@ func (s *State) conversationDetails(cx *core.Scope) core.Node {
 				text.Selectable, text.MaxLines = core.SelectableOn, 4
 				return core.View{Style: core.Style{Gap: 5}, Children: []core.Node{label(cx, locales.For(cx).WorkingDirectory(), 11, true), text}}
 			}},
-			core.Show{When: func() bool { s.read(); return s.projectDraft(s.selected) == nil && str(s.selected, "id") != "" }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return s.copyableSessionID(s.selected) != "" }, Then: func(cx *core.Scope) core.Node {
 				l := locales.For(cx)
-				idText := dynamicText(cx, func() string { s.read(); return str(s.selected, "id") }, 12, false)
+				id := func() string { return s.copyableSessionID(s.selected) }
+				idText := dynamicText(cx, id, 12, false)
+				idText.TestID = "conversation-session-id"
 				idText.Selectable, idText.MaxLines = core.SelectableOn, 2
 				idText.Style.FontFamily = codeFont(cx)
-				copyBtn := s.copyButton(cx, "conversation-copy-session-id", l.CopySessionID(), "outline", func() string { return str(s.selected, "id") }, func() bool {
-					s.read()
-					return s.projectDraft(s.selected) != nil || str(s.selected, "id") == ""
-				})
-				return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{label(cx, l.SessionID(), 11, true), idText, core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{copyBtn}}}}
+				idText.Style.FlexShrink, idText.Style.MinWidth = core.Shrink(1), core.Pt(0)
+				copied := core.NewMemo(cx, func() bool { return id() == s.copiedValue && s.copiedValue != "" })
+				title := dynamicText(cx, func() string { return choose(copied.Get(), l.CopiedLabel(), l.CopySessionID()) }, 12, false)
+				copyBtn := contextualIconButtonWithLabel(cx, "conversation-copy-session-id", title, nil, func() { s.copy(id()) })
+				copyBtn.Children = []core.Node{core.Icon{
+					SVGFunc: func() *core.SVG { return choose(copied.Get(), lucide.Check, lucide.Copy)() },
+					Style:   core.Style{Width: core.Pt(16), Height: core.Pt(16)},
+				}}
+				return core.View{Style: core.Style{Gap: 1}, Children: []core.Node{label(cx, l.SessionID(), 11, true),
+					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3, MinWidth: core.Pt(0)}, Children: []core.Node{idText, copyBtn}},
+				}}
 			}},
 		}}},
 	}

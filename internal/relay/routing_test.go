@@ -30,3 +30,17 @@ func TestHostNetworkAffinityAndStableAssignment(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserUsesAssignedWSSAlternate(t *testing.T) {
+	native := &Enrollment{Host: "h", Device: "d", Role: "client", Endpoint: packet.Endpoint{Pin: "a", Address: "127.0.0.1:26332"}}
+	web := &Enrollment{Host: "h", Device: "d", Role: "client", Endpoint: packet.Endpoint{Pin: "b", WSS: "wss://example.test/p2p/v1/node"}}
+	wrong := *web
+	wrong.Pin, wrong.Role = "c", "host"
+	plan := Routes{Node: native, Alternates: []*Enrollment{&wrong, web}}
+	if !slices.Equal(plan.ClientNodes("h", "d", true), []*Enrollment{web}) || !slices.Equal(plan.ClientNodes("h", "d", false), []*Enrollment{native, web}) {
+		t.Fatal("assigned relay candidates do not match supported transports")
+	}
+	if len(plan.ClientNodes("h", "other", true)) != 0 || len(plan.ClientNodes("other", "d", false)) != 0 {
+		t.Fatal("wrong host or device accepted")
+	}
+}

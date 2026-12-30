@@ -2,4 +2,4 @@
 
 package nativecap
 
-func ConfigureComposerDrop() {}
+func ConfigureComposerEditor() {}

@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	acp "github.com/coder/acp-go-sdk"
 	"github.com/monkeyWie/goswarm/internal/provider"
 )
 
@@ -73,26 +72,41 @@ func TestZCodeQuotaRespectsModelProvider(t *testing.T) {
 	}
 }
 
+func TestClaudeFailures(t *testing.T) {
+	rejected := &claudeRateInfo{claudeWindow: claudeWindow{Status: "rejected"}, RateLimitType: "seven_day_opus"}
+	for _, tc := range []struct {
+		err  claudeRejection
+		info *claudeRateInfo
+		want string
+	}{
+		{claudeRejection{Kind: "rate_limit"}, rejected, provider.UsageLimitExceeded},
+		{claudeRejection{Kind: "rate_limit"}, nil, provider.RateLimitExceeded},
+		{claudeRejection{Kind: "rate_limit"}, &claudeRateInfo{claudeWindow: claudeWindow{Status: "allowed_warning"}, RateLimitType: "five_hour"}, provider.RateLimitExceeded},
+		{claudeRejection{Kind: "rate_limit"}, &claudeRateInfo{ErrorCode: "credits_required"}, provider.InsufficientBalance},
+		{claudeRejection{Kind: "rate_limit"}, &claudeRateInfo{claudeWindow: claudeWindow{Status: "rejected"}, RateLimitType: "overage", OverageDisabledReason: "out_of_credits"}, provider.InsufficientBalance},
+		{claudeRejection{Kind: "billing_error"}, nil, provider.BillingIssue},
+		{claudeRejection{Kind: "account_on_hold"}, nil, provider.AccountRestricted},
+		{claudeRejection{Reason: "claude_subscription_not_supported"}, nil, provider.PlanUnavailable},
+		{claudeRejection{Kind: "authentication_failed"}, nil, provider.Unauthorized},
+	} {
+		if got := tc.err.code(tc.info); got != tc.want {
+			t.Errorf("%v != %v", got, tc.want)
+		}
+	}
+}
+
 func TestClaudeUsageIdentityChange(t *testing.T) {
 	p := &Provider{id: "claude-code"}
-	r := &acpRuntime{host: p}
-	_, err := r.HandleExtensionMethod(t.Context(), "_auth/status_update", []byte(`{"authStatus":{"kind":"account","label":"Claude Max","account":{"email":"test@example.com"}}}`))
-	if err != nil {
-		t.Fatal(err)
+	u := p.claudeAccount("user@example.com", "", "Max")
+	p.observeClaudeUsage(u, &claudeRateInfo{RateLimitType: "five_hour", claudeWindow: claudeWindow{Status: "rejected", ResetsAt: time.Now().Unix() + 3600}})
+	current, _ := p.Usage(t.Context(), provider.UsageRequest{})
+	if len(current.Windows) != 1 || current.Windows[0].UsedPercent != 100 {
+		t.Fatal("missing rejection")
 	}
-	info := map[string]any{"unifiedWindows": map[string]any{"five_hour": map[string]any{"utilization": 0.25, "resetsAt": time.Now().Add(time.Hour).Unix()}, "seven_day": map[string]any{"utilization": 0.88, "resetsAt": 1}}}
-	err = r.SessionUpdate(t.Context(), acp.SessionNotification{Update: acp.SessionUpdate{UsageUpdate: &acp.SessionUsageUpdate{Used: 99, Size: 100, Meta: map[string]any{"_claude/rateLimit": info}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	u, _ := p.Usage(t.Context(), provider.UsageRequest{})
-	if u.Plan != "Max" || len(u.Windows) != 1 || u.Windows[0].UsedPercent != 25 {
-		t.Fatal("incorrect usage")
-	}
-	_, _ = r.HandleExtensionMethod(t.Context(), "_auth/status_update", []byte(`{"authStatus":{"kind":"none"}}`))
-	r.observeUsage(u, info)
-	u, _ = p.Usage(t.Context(), provider.UsageRequest{})
-	if u.AccountKey != "" || len(u.Windows) > 0 {
-		t.Fatal("previous account visible")
+	p.claudeAccount("", "", "")
+	p.observeClaudeUsage(u, &claudeRateInfo{RateLimitType: "five_hour", claudeWindow: claudeWindow{Utilization: ptr(0.25), ResetsAt: time.Now().Unix() + 3600}})
+	current, _ = p.Usage(t.Context(), provider.UsageRequest{})
+	if len(current.Windows) != 0 || current.AccountKey != "" {
+		t.Fatal("late event charged to another account")
 	}
 }

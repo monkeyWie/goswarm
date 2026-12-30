@@ -26,6 +26,7 @@ interface SocketState {
   generation: string;
   closed: boolean;
   directoryRevision?: string;
+  quotaKey?: string;
   holder?: string;
   usageUntil?: number;
   checkedAt: number;
@@ -87,7 +88,12 @@ export class GoswarmRoom extends DurableObject<CoreEnv> {
       this.disconnect(ws, 1011, "connection unavailable");
     }
   }
-  private disconnect(ws: WebSocket, code: number, reason: string): void {
+  private disconnect(
+    ws: WebSocket,
+    code: number,
+    reason: string,
+    replaced = false,
+  ): void {
     const s = this.state(ws);
     if (s && !s.closed) {
       s.closed = true;
@@ -105,6 +111,17 @@ export class GoswarmRoom extends DurableObject<CoreEnv> {
           for (const client of this.sockets("client"))
             if (this.state(client)?.generation === s.generation)
               this.disconnect(client, 1013, "host disconnected");
+          if (
+            !replaced &&
+            s.quotaKey &&
+            !this.host() &&
+            this.policy.hostOffline
+          )
+            this.ctx.waitUntil(
+              this.policy
+                .hostOffline(this.env, s.host, s.quotaKey, s.generation)
+                .catch(() => {}),
+            );
         } else {
           const host = this.host(s.generation);
           if (host) this.send(host, { peer: s.peer, kind: "bye" });
@@ -239,9 +256,30 @@ export class GoswarmRoom extends DurableObject<CoreEnv> {
       state.directoryRevision = decision.directoryRevision;
       this.send(ws, { kind: "directory-changed" });
     }
+    const previousQuotaKey = state.quotaKey;
     state.allowRelay = decision.limits.allowRelay;
     state.checkedAt = Math.floor(Date.now() / 1000);
+    if (state.role === "host") state.quotaKey = decision.quotaKey;
     ws.serializeAttachment(state);
+    if (state.role === "host" && previousQuotaKey !== decision.quotaKey) {
+      if (previousQuotaKey && this.policy.hostOffline)
+        this.ctx.waitUntil(
+          this.policy
+            .hostOffline(
+              this.env,
+              state.host,
+              previousQuotaKey,
+              state.generation,
+            )
+            .catch(() => {}),
+        );
+      if (this.policy.hostOnline)
+        this.ctx.waitUntil(
+          this.policy
+            .hostOnline(this.env, state.host, decision, state.generation)
+            .catch(() => {}),
+        );
+    }
     if (!state.allowRelay) {
       for (const data of this.sockets(state.role, "relay")) {
         if (this.state(data)?.peer === state.peer)
@@ -257,7 +295,20 @@ export class GoswarmRoom extends DurableObject<CoreEnv> {
       const url = new URL(request.url);
       if (url.hostname === "room.internal") {
         const input = await body(request);
-        if (url.pathname === "/online") return json({ online: !!this.host() });
+        if (url.pathname === "/online") {
+          const h = this.host();
+          if (h && typeof input.quotaKey === "string" && input.quotaKey) {
+            const s = this.state(h);
+            if (s && s.quotaKey !== input.quotaKey) {
+              s.quotaKey = input.quotaKey;
+              h.serializeAttachment(s);
+            }
+          }
+          return json({
+            online: !!h,
+            generation: h ? (this.state(h)?.generation ?? "") : "",
+          });
+        }
         if (url.pathname === "/directory-changed") {
           const host = this.host();
           if (host) this.send(host, { kind: "directory-changed" });
@@ -415,6 +466,7 @@ export class GoswarmRoom extends DurableObject<CoreEnv> {
             role === "host" ? peer : this.state(currentHost!)!.generation,
           closed: false,
           directoryRevision: decision.directoryRevision,
+          quotaKey: role === "host" ? decision.quotaKey : undefined,
           checkedAt: Math.floor(Date.now() / 1000),
           allowRelay: decision.limits.allowRelay,
           window: 0,
@@ -423,19 +475,36 @@ export class GoswarmRoom extends DurableObject<CoreEnv> {
         };
         // Replace the previous host only after admission and relay selection succeed.
         if (role === "host" && currentHost)
-          this.disconnect(currentHost, 1012, "host connection replaced");
+          this.disconnect(currentHost, 1012, "host connection replaced", true);
       }
+      const previousHostState = currentHost ? this.state(currentHost) : null;
       const [client, server] = Object.values(new WebSocketPair());
       server.serializeAttachment(state);
       this.ctx.acceptWebSocket(server, [state.route, role]);
       if (hostDecision && !currentHost)
         this.ctx.waitUntil(this.wakeSubscribers(hostID));
-      if (hostDecision && !currentHost && this.policy.hostOnline)
+      if (hostDecision && this.policy.hostOnline) {
+        if (
+          previousHostState?.quotaKey &&
+          previousHostState.quotaKey !== hostDecision.quotaKey &&
+          this.policy.hostOffline
+        )
+          this.ctx.waitUntil(
+            this.policy
+              .hostOffline(
+                this.env,
+                hostID,
+                previousHostState.quotaKey,
+                previousHostState.generation,
+              )
+              .catch(() => {}),
+          );
         this.ctx.waitUntil(
           this.policy
-            .hostOnline(this.env, hostID, hostDecision)
+            .hostOnline(this.env, hostID, hostDecision, state.generation)
             .catch(() => {}),
         );
+      }
       // Auto-response bypasses JS and duration billing during idle periods.
       this.ctx.setWebSocketAutoResponse(
         new WebSocketRequestResponsePair("goswarm:ping", "goswarm:pong"),

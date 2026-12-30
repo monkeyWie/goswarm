@@ -14,7 +14,7 @@ The retired ID remains reserved against custom Provider collisions.
 
 The host connects to its private socket under the Hub data directory using the official `codex app-server proxy --sock` transport. When there is no usable listener it launches an independent `codex app-server --listen unix://PATH` using the installed CLI or the executable bundled with the desktop App. Codex manages socket ownership and stale rendezvous files. Versions without the socket and proxy commands use a process-bound stdio backend. This connection provides history, models, new sessions and execution for unlocked threads. The Provider also connects to the local IPC service when available. Desktop Unix and Windows support local execution. Mobile and browser clients use the paired host.
 
-The local Agent settings can explicitly restart the private executor after a Codex update. A confirmed restart stops the verified private listener (or closes the owned stdio process), reconnects with the installed CLI and refreshes the active local model picker. Normal host shutdown detaches from the persistent listener. The restart action is advertised only for a connected backend whose platform supports stopping that executor.
+The local Agent settings can explicitly restart the private executor after a Codex update. A confirmed restart stops the verified private listeners (or closes the owned stdio processes), reconnects with the installed CLI and refreshes the active local model picker. Normal host shutdown detaches from the persistent listener. The restart action is advertised only for a connected backend whose platform supports stopping that executor.
 
 ## Runtime paths
 
@@ -35,6 +35,13 @@ turns through JSON merely to add projection fields. Event comparison skips
 unchanged raw turn projections before normalizing their items, while still
 comparing every turn ID so historical corrections are delivered. Approval
 synchronization remains independent of unchanged turn content.
+
+For reasoning items, project only the protocol's public `summary` paragraphs
+into `reasoningSummary` in native index order. The private server streams
+`item/reasoning/summaryTextDelta` through the same projection, up to 8 KiB of
+live text per item. A complete item or history read supplies the full summary.
+Never substitute reasoning text, content, or raw deltas.
+
 [`ipc_projection_test.go`](ipc_projection_test.go) checks corrections, UTF-16
 live deltas, unchanged updates and source immutability. Run `go test ./internal/codex -run "^$" -bench BenchmarkIPCObserveHistoryDelta -benchmem` to measure projection cost.
 
@@ -330,7 +337,17 @@ the shared `system.HideConsole` Windows adapter (`CREATE_NO_WINDOW` + `HideWindo
 
 The private backend remains available when IPC is absent or disconnects. Goswarm retries IPC in the background and routes new requests to a reachable owner as soon as it reconnects. It checks the thread writer lock before resuming an unowned session for a write. Listing uses the private server’s live status for its own loaded threads. Opening one after reconnect subscribes to its existing runtime with `thread/resume`. Other reads and watches keep their normal owner checks. A failed write with an unknown outcome is not replayed.
 
-The locked composer continues reconciling saved messages on the existing watch retry schedule. Retry probes the existing session without submitting input. Creating a branch calls `thread/fork` with the source ID and registers the new ID with the private backend. Its IPC projection loads the inherited turns on demand.
+The locked composer continues reconciling saved messages on the existing watch retry schedule. Retry probes the existing session without submitting input. Creating a branch calls `thread/fork` once with the source ID and defers automatic goal continuation. Codex resolves the current model and provider for the source directory. The new ID is registered with its own writer. Its IPC projection loads the inherited turns on demand.
+
+### Login changes
+
+Both native `thread/fork` and portable forks through `thread/start` use the destination login. The encrypted creation option `portableFork` is consumed by the host before dispatch to Codex.
+
+A persistent app-server caches credentials across proxy reconnects. Refreshing a token through `account/read` does not select a replacement API key. [Executor selection](executors.go) checks the identity, size and modification time of the Codex home login file before creating or forking. Goswarm never opens the credential file. On reconnect, a file must predate the listener to be considered current. For a changed login, or a fork using a non-file credential store, start a fresh private executor and let Codex load the credentials itself. A shell environment change outside Goswarm cannot update its inherited environment.
+
+Keep loaded threads, approvals, queue operations, IPC activity and history on their original executor. Each private listener has a stable, account-independent socket name under the host data directory. On reconnect, recover the loaded IDs from each listener. Keep at most eight executors and reclaim an older one only when it has no pending creations or attached threads and confirms an empty loaded list. If no slot is available or setup fails, fail before submission. The local backend restart action remains available after active work ends. Never replay a fork or a send.
+
+[Installed transport tests](private_runtime_unix_test.go) exercise an API key replacement against a loopback model using a temporary Codex home. Set `GOSWARM_TEST_CODEX_BINARY` to the native CLI executable and run `GOWORK=off go test ./internal/codex -run TestInstalledForkUsesCurrentLogin -count=1`. The test checks the authorization used by actual model requests from both threads, inherited history and reattachment.
 
 Startup ignores shared WebSocket endpoint records from older versions. An already running desktop keeps its current process and backend until the user quits it normally. Quitting Goswarm closes its proxy and IPC connections. The socket-backed private app-server continues independently. A stdio-only backend exits when its input closes.
 
@@ -414,13 +431,18 @@ list replaces them. Missing desktop storage means no persisted desktop entries;
 corrupt/unreadable storage remains unknown. The controller caps a stale union at
 200 entries rather than accumulating unbounded messages during a prolonged failure.
 
-Export only text, IDs, normalized state and attachment names/kinds. Composer
+Export only text, IDs, normalized state, optional edit versions and attachment names/kinds. Composer
 paths, credentials and execution context stay host-local. During a live turn Goswarm appends through `thread/queue/add` with a fresh
 client message ID and the same input construction as direct sends. Validate
 the turn against the IPC owner when following and against the private runtime
 otherwise. Codex drains its durable queue. Remove by server submission ID and
 allow explicit `thread/queue/start` only for a verified idle private writer
-and the current head. Desktop staging entries remain read-only. Never replay
+and the current head. For an editable server entry, re-read the full native
+input, check its version and use `thread/queue/update` with the same submission
+ID. Keep the native attachments, context and reference bindings. Check the
+submission and client message IDs in the acknowledgement. Desktop staging,
+App envelopes and messages with ambiguous text parts remain read-only for
+editing. Never replay
 a write after an ambiguous acknowledgement. Tests in [queue_test.go](queue_test.go) use
 temporary JSON/SQLite and isolated IPC, covering bootstrap, changes, consumption,
 owner isolation, malformed state, cancellation, recovery and fragment assembly.

@@ -88,7 +88,7 @@ func actionSpinner(cx *core.Scope, id, title string, inverse bool, size core.Poi
 			theme.Light.TextMuted, theme.Dark.TextMuted = theme.Light.AccentText, theme.Dark.AccentText
 		})
 	}
-	return ui.Spinner{TestID: id, Label: title, Variant: ui.SpinnerSpokes, Size: size}
+	return loadingRing{id: id, label: title, size: size}
 }
 
 func pressStyle(cx *core.Scope) core.Style {
@@ -109,13 +109,28 @@ func filledButtonStyle(cx *core.Scope) core.Style {
 func (s *State) approvalKey(a Object) string { return "approval:" + s.key() + ":" + str(a, "id") }
 
 func (s *State) approvalAction(a, decision Object) {
-	if !s.canWriteSession() {
+	if !s.canWriteSession() || s.inApprovalBatch(a) {
 		return
 	}
+	s.submitApproval(a, decision, false)
+}
+
+func (s *State) submitApproval(a, decision Object, batch bool) {
+	generation := s.sessionGeneration
 	key, target, p, id := s.key(), s.target, str(s.selected, "providerId"), str(s.selected, "id")
-	s.runAction(s.approvalKey(a), func(ctx context.Context) (any, error) {
+	s.runActionResult(s.ctx, s.approvalKey(a), true, func(ctx context.Context) (any, error) {
 		return rpc(ctx, s.api, target, p, id, "decide", Object{"approval": a["id"], "decision": decision})
-	}, func(any) {
+	}, func(_ any, err error) {
+		if s.key() != key || generation != s.sessionGeneration {
+			return
+		}
+		if err != nil {
+			if batch {
+				s.approvalBatch = nil
+			}
+			s.setError(err)
+			return
+		}
 		kept := []Object{}
 		for _, existing := range s.approvals {
 			if str(existing, "id") != str(a, "id") {
@@ -126,7 +141,11 @@ func (s *State) approvalAction(a, decision Object) {
 			w.approvalRevision.Add(1)
 		}
 		s.setApprovals(kept)
-	}, func() bool { return s.key() == key })
+		if batch {
+			s.approvalBatch = s.approvalBatch[1:]
+			s.submitNextApproval()
+		}
+	})
 }
 
 func labelledIconButton(cx *core.Scope, id, title string, icon func() *core.SVG, onPress func()) core.Node {

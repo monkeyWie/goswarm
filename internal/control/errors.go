@@ -7,6 +7,7 @@ import (
 )
 
 const SessionReadOnly = "SESSION_READ_ONLY"
+const QueueReference = "QUEUE_REFERENCE"
 const TurnChanged = "TURN_CHANGED"
 
 const WriteOutcomeUnknown = "WRITE_OUTCOME_UNKNOWN"
@@ -51,6 +52,9 @@ func ErrorCode(err error) string {
 	}
 	if errors.Is(err, provider.ErrSessionReadOnly) {
 		return SessionReadOnly
+	}
+	if errors.Is(err, provider.ErrQueueReference) {
+		return QueueReference
 	}
 	if errors.Is(err, provider.ErrTurnChanged) {
 		return TurnChanged

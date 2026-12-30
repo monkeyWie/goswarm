@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net/url"
 	"testing"
 	"time"
 
@@ -13,13 +14,23 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+func setLoginBuild(t *testing.T, providers string) {
+	t.Helper()
+	if nsgotest.Target() == "" {
+		prev := prepareLoginBrowser
+		prepareLoginBrowser = schemeLoginBrowser
+		t.Cleanup(func() { prepareLoginBrowser = prev })
+	}
+	previous := socialLoginProviders
+	socialLoginProviders = providers
+	t.Cleanup(func() { socialLoginProviders = previous })
+}
+
 type controllerLoginFixture struct{ *feedbackAPI }
 
 func (*controllerLoginFixture) CanHost() bool { return false }
 func (f *controllerLoginFixture) Call(ctx context.Context, method string, p Object, target string, request Object) (any, error) {
 	switch method {
-	case "client.account.status":
-		return Object{"providers": []any{"email", "password", "github", "google"}}, nil
 	case "client.account.send":
 		return f.feedbackAPI.Call(ctx, "host.account.send", p, target, request)
 	}
@@ -72,7 +83,8 @@ func TestEmailDomainSuggestions(t *testing.T) {
 	if isWeb() {
 		t.Skip("the account page owns browser sign-in")
 	}
-	f := &loginMethodsFixture{newDemoAPI(), make(chan Object, 1), make(chan Object, 1), make(chan Object, 1)}
+	setLoginBuild(t, "google,github")
+	f := &loginMethodsFixture{newDemoAPI(), make(chan Object, 1), make(chan Object, 1)}
 	var scope *core.Scope
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		scope = cx
@@ -86,6 +98,7 @@ func TestEmailDomainSuggestions(t *testing.T) {
 	const menu = "id:account-email-options"
 	app.WaitFor("id:account-social-google", 3*time.Second)
 	app.Screenshot("login-light")
+	app.WaitFor(field, time.Second)
 	app.Press(field)
 	app.Type(field, "Alex+test")
 	app.WaitFor(menu, time.Second)
@@ -243,16 +256,195 @@ func TestEmailDomainSuggestionsDesktopArrowsAndContrast(t *testing.T) {
 	}
 }
 
-type emailProvidersFixture struct {
+type loginDiscoveryFixture struct {
 	*demoAPI
-	providers []any
+	status chan struct{}
 }
 
-func (f *emailProvidersFixture) Call(ctx context.Context, method string, p Object, target string, req Object) (any, error) {
+func (f *loginDiscoveryFixture) Call(ctx context.Context, method string, p Object, target string, req Object) (any, error) {
 	if method == "host.account.status" || method == "client.account.status" {
-		return Object{"providers": f.providers}, nil
+		select {
+		case f.status <- struct{}{}:
+		default:
+		}
+		return nil, errors.New("offline")
 	}
 	return f.demoAPI.Call(ctx, method, p, target, req)
+}
+
+func TestBuildLoginButtons(t *testing.T) {
+	if isWeb() {
+		t.Skip("browser sign-in uses the account page")
+	}
+	for _, tc := range []struct {
+		name, build, locale, title string
+		google, github             bool
+	}{
+		{"default", "", "zh-CN", "登录 / 注册", false, false},
+		{"google", "google", "en", "Sign in / Sign up", true, false},
+		{"github", "github", "zh-CN", "登录 / 注册", false, true},
+		{"both", "google,github", "en", "Sign in / Sign up", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setLoginBuild(t, tc.build)
+			f := &loginDiscoveryFixture{newDemoAPI(), make(chan struct{}, 1)}
+			app := startRenderedView(t, func(cx *core.Scope) core.Node {
+				s := newState(cx, f)
+				s.applyColors()
+				if tc.google {
+					cx.SetAppearance(core.AppearanceDark)
+				} else {
+					cx.SetAppearance(core.AppearanceLight)
+				}
+				s.accountStatus = Object{"providers": []any{"email", "password"}}
+				if tc.build == "" {
+					s.accountStatus["providers"] = []any{"email", "google", "github"}
+				}
+				s.dialog.Set("account")
+				return core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })
+			}, nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: tc.locale}))
+			app.WaitFor("id:account-start", time.Second)
+			app.WaitFor("text:"+tc.title, time.Second)
+			app.Settle()
+			app.Screenshot("login-build-" + tc.name)
+			if app.Exists("id:account-social-google") != tc.google || app.Exists("id:account-social-github") != tc.github {
+				t.Fatal("social login buttons must match the build even when cached status differs")
+			}
+			app.Find("id:account-email")
+			if app.Exists("id:account-password-toggle") || app.Exists("id:account-password") || !app.Find("id:account-start").Props.Disabled {
+				t.Fatal("sign-in should open directly on the empty email code form")
+			}
+			if len(f.status) != 0 {
+				t.Fatal("opening sign-in requested provider discovery")
+			}
+		})
+	}
+}
+
+func TestAccountSettingsSignInDialog(t *testing.T) {
+	testAccountSettingsLogin(t, false)
+}
+
+func TestAccountSettingsSignInPhone(t *testing.T) {
+	testAccountSettingsLogin(t, true)
+}
+
+func testAccountSettingsLogin(t *testing.T, phone bool) {
+	t.Helper()
+	setLoginBuild(t, "google,github")
+	env := core.Environment{OS: core.OSMacOS, Pointer: core.PointerFine, Idiom: core.IdiomDesktop, Locale: "zh-CN"}
+	width, mode, status := core.Points(980), "dark", "未登录"
+	if phone {
+		env = core.Environment{OS: core.OSAndroid, Pointer: core.PointerCoarse, Idiom: core.IdiomPhone, Locale: "en-US"}
+		width, mode, status = 320, "light", "Not signed in"
+	}
+	f := &feedbackAPI{demoAPI: newDemoAPI(), requests: make(chan feedbackRequest, 1)}
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := newState(cx, f)
+		s.width.Set(width)
+		s.applyColors()
+		s.setAppearance(mode)
+		s.accountStatus = Object{"linked": false}
+		return s.preferences(cx, "account")
+	}, nsgotest.Size(width, 720), nsgotest.Environment(env))
+	app.WaitFor("id:settings-content >> text:"+status, time.Second)
+	app.Settle()
+	if app.Exists("id:account-email") || app.Exists("id:account-social-google") || app.Exists("id:account-refresh") {
+		t.Fatal("signed-out settings should only show account status and a sign-in action")
+	}
+	app.Screenshot("settings-signed-out-" + mode)
+	app.Press("id:settings-account")
+	app.WaitFor("id:dialog-account >> id:account-email", time.Second)
+	app.Find("id:dialog-account >> id:account-social-github")
+	app.Type("id:account-email", "alex@example.com")
+	app.Press("id:account-have-code")
+	app.Find("id:dialog-account >> id:account-otp")
+	if phone {
+		app.Type("id:account-otp >> label:/.+/", "012345")
+		awaitFeedback(t, f).result <- nil
+		app.WaitForGone("id:dialog-account", time.Second)
+		app.Find("id:settings-content >> id:account-logout")
+	} else {
+		app.Press("id:dialog-account-close")
+		app.WaitForGone("id:dialog-account", time.Second)
+		app.Find("id:settings-content >> id:settings-account")
+	}
+}
+
+type accountPanelFixture struct {
+	*demoAPI
+	status chan Object
+}
+
+func (f *accountPanelFixture) Call(ctx context.Context, method string, p Object, target string, r Object) (any, error) {
+	switch method {
+	case "host.account.status":
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case result := <-f.status:
+			return result, nil
+		}
+	case "host.account.watch":
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return f.demoAPI.Call(ctx, method, p, target, r)
+}
+
+func TestAccountSettingsAndDialogRefreshOnOpen(t *testing.T) {
+	f := &accountPanelFixture{newDemoAPI(), make(chan Object, 1)}
+	status := func(plan string) Object {
+		return Object{"linked": true, "user": Object{"name": "Alex"}, "plan": choose(plan == "Free", "free", "pro"), "planName": plan, "service": officialServiceOrigin}
+	}
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = newState(cx, f)
+		s.width.Set(980)
+		s.applyColors()
+		s.setAppearance("dark")
+		s.accountOrigin = officialServiceOrigin
+		s.accountStatus = status("Free")
+		s.dialog.Set("settings:account")
+		return core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })
+	}, nsgotest.Size(980, 720), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Pointer: core.PointerFine, Idiom: core.IdiomDesktop, Locale: "zh-CN"}))
+	refresh := func(cached, next string) {
+		t.Helper()
+		app.WaitUntil(time.Second, func() bool { return s.accountStatusLoading })
+		if cached == "Free" {
+			if app.Exists("id:account-plan") {
+				t.Fatal("Free has no badge")
+			}
+		} else {
+			app.Find("id:account-plan >> text:" + cached)
+		}
+		if app.Exists("id:account-refresh") {
+			t.Fatal("manual account refresh button still present")
+		}
+		f.status <- status(next)
+		if next == "Free" {
+			app.WaitForGone("id:account-plan", time.Second)
+		} else {
+			app.WaitFor("id:account-plan >> text:"+next, time.Second)
+		}
+		app.Settle()
+		if s.accountStatusLoading {
+			t.Fatal("rendering the result triggered another refresh")
+		}
+	}
+	refresh("Free", "Pro")
+	app.Screenshot("settings-signed-in")
+	app.Press("id:settings-nav-general")
+	app.Press("id:settings-nav-account")
+	refresh("Pro", "Free")
+	app.Press("id:settings-close")
+	app.Post(func() { s.dialog.Set("account") })
+	refresh("Free", "Pro")
+	app.Advance(450 * time.Millisecond)
+	app.Screenshot("account-signed-in")
+	app.Press("id:dialog-account-close")
+	app.Post(func() { s.dialog.Set("account") })
+	refresh("Pro", "Free")
 }
 
 func TestPhoneEmailSuggestionsStayVisibleWithKeyboard(t *testing.T) {
@@ -276,10 +468,15 @@ func TestPhoneEmailSuggestionsStayVisibleWithKeyboard(t *testing.T) {
 		{"ios-se-all-291", core.OSIOS, 375, 667, 291, core.Edges{Top: 47, Bottom: 34}, []any{"email", "password", "github", "google"}, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &emailProvidersFixture{newDemoAPI(), tc.providers}
+			if len(tc.providers) > 1 {
+				setLoginBuild(t, "google,github")
+			} else {
+				setLoginBuild(t, "")
+			}
 			env := core.Environment{OS: tc.os, Idiom: core.IdiomPhone, Locale: "zh-CN", SafeArea: tc.safe}
 			app := startRenderedView(t, func(cx *core.Scope) core.Node {
-				s := newState(cx, f)
+				s := newState(cx, newDemoAPI())
+				s.accountStatus = Object{"providers": tc.providers}
 				s.applyColors()
 				s.dialog.Set("account")
 				return core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })
@@ -470,57 +667,49 @@ func assertCodeFillsRow(t *testing.T, app *nsgotest.App, codeID, controlID strin
 
 type loginMethodsFixture struct {
 	*demoAPI
-	start, poll, password chan Object
+	exchange, authorize chan Object
 }
 
 func (f *loginMethodsFixture) Call(ctx context.Context, method string, p Object, target string, request Object) (any, error) {
 	switch method {
-	case "host.account.status":
-		return Object{"providers": []any{"email", "password", "google", "github"}}, nil
-	case "host.account.start":
-		f.start <- p
-		return Object{"id": "fixture-id", "code": "AABBCCDDEEFF", "url": DefaultService + "/account?code=AABBCCDDEEFF&provider=" + str(p, "provider")}, nil
-	case "host.account.poll":
-		f.poll <- p
-		return Object{"state": "approved"}, nil
-	case "host.account.password":
-		f.password <- p
+	case "host.account.authorize":
+		f.authorize <- p
+		return socialStartFixture(p), nil
+	case "host.account.exchange":
+		f.exchange <- p
 		return Object{"ok": true}, nil
 	}
 	return f.demoAPI.Call(ctx, method, p, target, request)
 }
 
-func TestNativePasswordAndSocialLogin(t *testing.T) {
+func TestNativeSocialLogin(t *testing.T) {
 	if nsgotest.Target() != "" || isWeb() {
 		t.Skip("uses the isolated headless URL handler")
 	}
-	for _, provider := range []string{"password", "github", "google"} {
+	setLoginBuild(t, "google,github")
+	for _, provider := range []string{"github", "google"} {
 		t.Run(provider, func(t *testing.T) {
-			f := &loginMethodsFixture{newDemoAPI(), make(chan Object, 1), make(chan Object, 1), make(chan Object, 1)}
+			f := &loginMethodsFixture{newDemoAPI(), make(chan Object, 1), make(chan Object, 1)}
 			app := startRenderedView(t, func(cx *core.Scope) core.Node {
 				s := newState(cx, f)
 				s.dialog.Set("account")
 				return core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })
 			}, nsgotest.Size(390, 700))
-			if provider == "password" {
-				app.WaitFor("id:account-password-toggle", 2*time.Second)
-				app.Press("id:account-password-toggle")
-				app.Type("id:account-email", "fixture@example.invalid")
-				app.Type("id:account-password", "fixture secret")
-				app.Press("id:account-verify")
-			} else {
-				btn := "id:account-social-" + provider
-				app.WaitFor(btn, 2*time.Second)
-				app.Press(btn)
-				app.WaitFor("text:AABBCCDDEEFF", time.Second)
-			}
+			app.AuthAnswer = approveSocial
+			btn := "id:account-social-" + provider
+			app.WaitFor(btn, 2*time.Second)
+			app.Press(btn)
 			app.WaitUntil(5*time.Second, func() bool { return !app.Exists("id:dialog-account") })
-			if provider == "password" {
-				if len(f.password) != 1 || str(<-f.password, "password") != "fixture secret" {
-					t.Fatal("missing password submission")
-				}
-			} else if len(f.start) != 1 || str(<-f.start, "provider") != provider || len(f.poll) != 1 || str(<-f.poll, "id") != "fixture-id" {
-				t.Fatal("device approval did not complete for the selected provider")
+			if len(f.exchange) != 1 || len(app.AuthSessions) != 1 {
+				t.Fatal("expected exactly one session and exchange")
+			}
+			exchange := <-f.exchange
+			u, err := url.Parse(app.AuthSessions[0].URL)
+			start := <-f.authorize
+			if err != nil || u.Host != choose(provider == "google", "accounts.google.com", "github.com") || str(start, "provider") != provider || str(exchange, "provider") != provider ||
+				str(start, "challenge") != loginChallenge(str(exchange, "verifier")) || str(start, "challengeMethod") != "S256" ||
+				str(start, "redirectURI") != app.AuthSessions[0].Redirect || str(start, "verifier") != "" || u.Query().Has("code") || u.Query().Has("verifier") {
+				t.Fatal("provider, redirect or proof mismatch")
 			}
 		})
 	}
@@ -673,16 +862,24 @@ func TestAccountProfileLayout(t *testing.T) {
 		s = newState(cx, newDemoAPI())
 		s.applyColors()
 		cx.SetAppearance(core.AppearanceLight)
-		s.accountStatus = Object{"linked": true, "user": Object{"name": "Alex", "email": "alex@example.com"}, "plan": "Free"}
+		s.accountOrigin = officialServiceOrigin
+		s.accountStatus = Object{"linked": true, "user": Object{"name": "Alex", "email": "alex@example.com"}, "plan": "free", "planName": "Free"}
 		s.dialog.Set("account")
 		return core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })
 	}, nsgotest.Size(520, 590), nsgotest.Environment(core.Environment{Locale: "zh-CN"}))
-	app.Find("id:account-refresh")
+	if app.Exists("id:account-refresh") {
+		t.Fatal("unexpected manual refresh button")
+	}
+	if app.Exists("id:account-plan") {
+		t.Fatal("Free has no membership badge")
+	}
 	app.Find("id:account-logout")
 	app.Find("text:alex@example.com")
+	app.Advance(450 * time.Millisecond)
 	app.Screenshot("step-linked")
 	app.Post(func() { scope.SetAppearance(core.AppearanceDark) })
 	app.WaitUntil(time.Second, func() bool { return previewValue(app, scope.Dark) })
+	app.Advance(450 * time.Millisecond)
 	app.Screenshot("step-linked-dark")
 	app.Post(func() {
 		s.accountStatus = Object{"linked": true, "user": Object{"email": "alex@example.com"}}
@@ -690,6 +887,35 @@ func TestAccountProfileLayout(t *testing.T) {
 	})
 	app.WaitForGone("text:Free", time.Second)
 	app.Find("text:alex@example.com")
+}
+
+func TestAccountPlanTracksMembershipOnPhone(t *testing.T) {
+	for _, locale := range []string{"zh-CN", "en-US"} {
+		t.Run(locale, func(t *testing.T) {
+			var s *State
+			app := startRenderedView(t, func(cx *core.Scope) core.Node {
+				s = newState(cx, newDemoAPI())
+				s.applyColors()
+				s.accountOrigin = "https://goswarm.ai"
+				s.accountStatus = Object{"linked": true, "user": Object{"name": "Alex"}, "plan": "free", "planName": "Free"}
+				s.dialog.Set("account")
+				return core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })
+			}, nsgotest.Size(320, 620), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: locale, Dark: locale == "en-US"}))
+			if app.Exists("id:account-plan") {
+				t.Fatal("Free has no membership badge")
+			}
+			app.Post(func() {
+				s.accountStatus["plan"], s.accountStatus["planName"] = "product-key", "Pro"
+				s.changed()
+			})
+			app.WaitFor("id:account-plan >> text:Pro", time.Second)
+			if app.Exists("id:account-refresh") {
+				t.Fatal("unexpected manual refresh button")
+			}
+			app.Advance(450 * time.Millisecond)
+			app.Screenshot("plan-" + locale)
+		})
+	}
 }
 
 func TestEmailSignInShowsFriendlyErrors(t *testing.T) {
@@ -744,5 +970,127 @@ func TestEmailSignInShowsFriendlyErrors(t *testing.T) {
 				t.Fatal("raw HTTP status prefix leaked into login dialog")
 			}
 		})
+	}
+}
+
+func socialStartFixture(p Object) Object {
+	provider := str(p, "provider")
+	endpoint := choose(provider == "google", "https://accounts.google.com/o/oauth2/v2/auth", "https://github.com/login/oauth/authorize")
+	return Object{"url": endpoint + "?" + url.Values{"state": {str(p, "state")}, "redirect_uri": {str(p, "service") + "/api/auth/callback/" + provider}}.Encode()}
+}
+
+func approveSocial(session nsgotest.AuthSession) (string, error) {
+	u, err := url.Parse(session.URL)
+	if err != nil {
+		return "", err
+	}
+	return session.Redirect + "?code=" + loginRandom() + "&state=" + u.Query().Get("state"), nil
+}
+
+func TestSocialLoginCancelAndInvalidReturn(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("isolated auth session")
+	}
+	setLoginBuild(t, "google,github")
+	f := newWelcomeFixture()
+	app, _ := welcomeApp(t, f, true)
+	google, github := "id:account-social-google", "id:account-social-github"
+	rows := []string{"id:account-start", google, github}
+	for i := 1; i < len(rows); i++ {
+		a, b := globalBounds(app.Find(rows[i-1])), globalBounds(app.Find(rows[i]))
+		if a.Origin.Y+a.Size.Height > b.Origin.Y || a.Size.Width != b.Size.Width {
+			t.Fatal("login options must use separate full rows", a, b)
+		}
+	}
+	app.AuthAnswer = func(_ nsgotest.AuthSession) (string, error) { return "", core.AuthCancelled }
+	app.Press(google)
+	app.WaitUntil(time.Second, func() bool { return len(app.AuthSessions) == 1 && !app.Exists(google+"-loading") })
+	if app.Exists("id:dialog-account") || app.Find(github).Props.Disabled {
+		t.Fatal("a cancelled session must restore the original choices")
+	}
+	app.AuthAnswer = func(session nsgotest.AuthSession) (string, error) {
+		return session.Redirect + "?state=wrong&code=" + loginRandom(), nil
+	}
+	app.Press(github)
+	app.WaitUntil(time.Second, func() bool { return len(app.AuthSessions) == 2 && !app.Exists(github+"-loading") })
+	if len(f.login) != 0 || app.Exists("id:dialog-account") {
+		t.Fatal("sent a stale or cancelled callback")
+	}
+	app.AuthAnswer = nil
+	app.Press(google)
+	app.WaitUntil(time.Second, func() bool { return len(app.AuthSessions) == 3 })
+	app.WaitFor(google+"-loading", time.Second)
+	app.Advance(5 * time.Second)
+	if app.Exists("id:dialog-account") || !app.Exists(google+"-loading") || !app.Find(github).Props.Disabled {
+		t.Fatal("provider session lost pending feedback")
+	}
+	app.Screenshot("social-waiting")
+	app.Advance(10 * time.Minute)
+	app.WaitForGone(google+"-loading", time.Second)
+}
+
+func TestValidLoginURL(t *testing.T) {
+	const service = "https://example.test"
+	const endpoint = "https://github.com/login/oauth/authorize"
+	const query = "?state=fixture&redirect_uri=https%3A%2F%2Fexample.test%2Fapi%2Fauth%2Fcallback%2Fgithub"
+	if !validLoginURL(endpoint+query, "github", service) {
+		t.Fatal("rejected provider endpoint")
+	}
+	for _, raw := range []string{service + query, "https://github.com@other.test/login/oauth/authorize" + query,
+		"https://github.com/login/oauth/authorize/other" + query, endpoint + query + "#fragment", endpoint + query + "&state=second", endpoint + query + "&redirect_uri=other", endpoint + query + "x", endpoint} {
+		if validLoginURL(raw, "github", service) {
+			t.Fatal("accepted invalid provider authorization URL")
+		}
+	}
+	if validLoginURL(endpoint+query, "google", service) {
+		t.Fatal("accepted a different provider")
+	}
+}
+
+type pendingLoginFixture struct {
+	*demoAPI
+	started chan struct{}
+	release chan struct{}
+}
+
+func (f *pendingLoginFixture) Call(ctx context.Context, method string, p Object, target string, r Object) (any, error) {
+	if method == "host.account.authorize" {
+		close(f.started)
+		select {
+		case <-ctx.Done():
+		case <-f.release:
+		}
+		return socialStartFixture(p), nil
+	}
+	return f.demoAPI.Call(ctx, method, p, target, r)
+}
+func TestSocialLoginCancelBeforeURL(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("isolated auth session")
+	}
+	setLoginBuild(t, "github")
+	f := &pendingLoginFixture{newDemoAPI(), make(chan struct{}), make(chan struct{})}
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = newState(cx, f)
+		s.dialog.Set("account")
+		return core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })
+	}, nsgotest.Size(390, 700))
+	app.Press("id:account-social-github")
+	app.WaitFor("id:account-social-github-loading", time.Second)
+	select {
+	case <-f.started:
+	case <-time.After(time.Second):
+		t.Fatal("authorization did not start")
+	}
+	if len(app.AuthSessions) != 0 {
+		t.Fatal("browser opened while waiting for authorization URL")
+	}
+	app.Post(s.closeDialog)
+	app.WaitForGone("id:dialog-account", time.Second)
+	close(f.release)
+	app.WaitUntil(time.Second, func() bool { return !s.loginPending() })
+	if len(app.AuthSessions) != 0 {
+		t.Fatal("late authorization opened the browser")
 	}
 }

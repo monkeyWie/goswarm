@@ -78,6 +78,7 @@ func (s *State) reconcileEnvironments() {
 		ready[id] = s.connectionReady(id)
 		if !ready[id] {
 			s.draftModels.forget(id)
+			c.loaded = false
 			c.writeAccess = nil
 			if c.polling || !c.nextPoll.IsZero() {
 				s.cancelTargetCatalogue(id)
@@ -152,6 +153,16 @@ func (s *State) loadCatalogue(ctx context.Context, cancel context.CancelFunc, in
 			}
 			w := s.workspace(target)
 			if !reflect.DeepEqual(w.providers, providers) {
+				// A newly enabled Agent publishes its capabilities before its
+				// history. The previous empty result doesn't cover this Agent.
+				if instance.loaded && s.firstProjectAgent(target) == "" {
+					for _, p := range providers {
+						if providerCanCreate(p) {
+							instance.loaded = false
+							break
+						}
+					}
+				}
 				s.catalogueVersion++
 			}
 			w.providers = providers

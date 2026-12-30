@@ -82,7 +82,13 @@ func (s *State) routeModeSwitch(cx *core.Scope, id string, attempt func() *conne
 		}
 		return s.preferredRelayOnly(id)
 	}
+	// A plan change may revoke relay access while a forced preference is on.
+	// Always leave a way to go back to automatic selection.
+	disabled := func() bool { return !check() && s.relayPolicy(id) == "locked" }
 	onChange := func(on bool) {
+		if on && disabled() {
+			return
+		}
 		a := currentAttempt()
 		if id != "" {
 			if err := cx.Storage().SetItem("pending-relay-only:"+id, strconv.FormatBool(on)); err != nil {
@@ -92,9 +98,8 @@ func (s *State) routeModeSwitch(cx *core.Scope, id string, attempt func() *conne
 		}
 		if a != nil && a.mode != nil && (a.active || id == "") {
 			a.mode.Set(on)
-			a.candidates = nil
-			a.probes.Reset()
-			a.addresses.Reset()
+			a.directAttempted = false
+			a.routes = routeAttempts{}
 			s.changed()
 			return
 		}
@@ -104,5 +109,5 @@ func (s *State) routeModeSwitch(cx *core.Scope, id string, attempt func() *conne
 			s.changed()
 		}
 	}
-	return ui.Switch{TestID: "connection-relay-only", Label: title, Checked: check, OnChange: confirmRouteMode(cx, check, onChange)}
+	return ui.Switch{TestID: "connection-relay-only", Label: title, Checked: check, Disabled: disabled, OnChange: confirmRouteMode(cx, check, onChange)}
 }

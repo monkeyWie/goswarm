@@ -18,7 +18,7 @@ func TestSDKManifestRetainsServiceAndSigningApplicationIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(manifest)
-	for _, required := range []string{`package="ai.goswarm.app"`, `android:versionCode="121"`, `android:foregroundServiceType="connectedDevice"`, `android:stopWithTask="true"`, `android:authorities="ai.goswarm.app.nsgo.files"`, `android:label="Goswarm &amp; Agents"`} {
+	for _, required := range []string{`android:launchMode="singleTask"`, `android:scheme="ai.goswarm.app"`, `android.intent.category.BROWSABLE`, `package="ai.goswarm.app"`, `android:versionCode="121"`, `android:foregroundServiceType="connectedDevice"`, `android:stopWithTask="true"`, `android:authorities="ai.goswarm.app.nsgo.files"`, `android:label="Goswarm &amp; Agents"`} {
 		if !strings.Contains(text, required) {
 			t.Fatalf("missing SDK manifest field %s", required)
 		}

@@ -16,10 +16,10 @@ func (p *Provider) ComposerResources(ctx context.Context, cwd string) ([]provide
 	}
 	session := provider.ResourceSession(ctx)
 	p.mu.Lock()
-	c := p.client
+	c := p.threadBackendLocked(session)
 	// An App-owned conversation may not be loaded on our private reader.
 	// Never acquire a writer or restore a session just to populate the picker.
-	if !p.loaded[session] && p.created[session] != c {
+	if p.loaded[session] != c && p.created[session] != c {
 		session = ""
 	}
 	p.mu.Unlock()

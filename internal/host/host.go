@@ -63,6 +63,7 @@ type Manager struct {
 	renewal         *registrationRenewal
 	renewWake       chan struct{}
 	hostingWake     chan struct{}
+	accountWatch    hostAccountWatch
 	directory       *hostDirectory
 	accountRevision uint64
 	accountKeys     map[string]accountPeer
@@ -296,8 +297,11 @@ func (m *Manager) Run(ctx context.Context) {
 				m.mu.Unlock()
 				life, stop := context.WithCancel(ctx)
 				cancel = stop
+				if policy.Deployment == "saas" {
+					m.accountWatch.claimOwner(i.Service, i.Token)
+				}
 				background.Go(func() {
-					m.serveAllowed(life, i, policy, func(life context.Context, background *sync.WaitGroup) {
+					m.serveAllowed(life, i, policy, func(life context.Context, background *sync.WaitGroup, refreshRoutes <-chan struct{}) {
 						opts := m.ice(c)
 						opts.ServiceID = policy.ServiceID
 						opts.ICEServers = policy.Servers()
@@ -354,7 +358,7 @@ func (m *Manager) Run(ctx context.Context) {
 							defer m.mu.Unlock()
 							return len(m.accountKeys) > 0
 						}
-						m.startRoutes(life, i, opts, n, background, plans)
+						m.startRoutes(life, i, opts, n, background, plans, refreshRoutes)
 						background.Go(func() {
 							remote.RunHostObserved(life, remote.Pairing{Relay: "ws" + strings.TrimPrefix(i.Service, "http"), Host: i.ID, Key: device.Random(), RelayToken: i.Token}, opts, m.d, n)
 						})
@@ -717,7 +721,7 @@ func (m *Manager) Local(ctx context.Context, r control.Request) (any, error) {
 		}
 		m.cfg.Agents[edit.ID] = edit.Agent
 		return map[string]bool{"restartRequired": true}, m.cfg.Save()
-	case "host.account.hosting", "host.account.start", "host.account.poll", "host.account.password", "host.account.send", "host.account.verify", "host.account.status", "host.account.watch", "host.account.logout":
+	case "host.account.billing", "host.account.hosting", "host.account.authorize", "host.account.exchange", "host.account.password", "host.account.send", "host.account.verify", "host.account.status", "host.account.watch", "host.account.logout":
 		m.mu.Lock()
 		i := m.state.Identity
 		deployment := m.state.Policy.Deployment
@@ -757,6 +761,13 @@ func (m *Manager) Local(ctx context.Context, r control.Request) (any, error) {
 			return nil, fmt.Errorf("设备服务地址已变更，请重新登录")
 		}
 		action := strings.TrimPrefix(r.Method, "host.account.")
+		if action == "watch" {
+			if notify := device.AccountChangeObserver(ctx); notify != nil {
+				if handled, err := m.accountWatch.subscribe(ctx, i.Service, i.Token, notify); handled {
+					return nil, err
+				}
+			}
+		}
 		out, err := device.AccountAction(ctx, i.Service, i.Token, action, params)
 		if device.RegistrationRejected(err) {
 			if params.ControllerToken != "" {
@@ -772,8 +783,10 @@ func (m *Manager) Local(ctx context.Context, r control.Request) (any, error) {
 			}
 			out, err = device.AccountAction(ctx, i.Service, i.Token, action, params)
 		}
-		if deployment == "saas" && (action == "hosting" || action == "verify" || action == "password" || action == "logout" || (action == "poll" && out["state"] == "approved")) {
-			wakeDirectory(m.hostingWake)
+		if action == "hosting" || action == "verify" || action == "password" || action == "logout" || (action == "exchange" && err == nil) {
+			if deployment == "saas" {
+				wakeDirectory(m.hostingWake)
+			}
 		}
 		if err == nil && r.Method == "host.account.status" {
 			out["self"], out["service"] = i.ID, i.Service
@@ -958,7 +971,7 @@ func (m *Manager) saveGrant(id string, g *Grant) error {
 	return err
 }
 
-func (m *Manager) startRoutes(ctx context.Context, i device.Identity, opts remote.Options, status *remote.HostStatus, background *sync.WaitGroup, plans <-chan relay.Routes) {
+func (m *Manager) startRoutes(ctx context.Context, i device.Identity, opts remote.Options, status *remote.HostStatus, background *sync.WaitGroup, plans <-chan relay.Routes, refresh <-chan struct{}) {
 	m.mu.Lock()
 	port := m.state.Port
 	initialRoutes := relay.Routes{Node: m.state.Node, Alternates: m.state.Alternates}
@@ -1085,6 +1098,7 @@ func (m *Manager) startRoutes(ctx context.Context, i device.Identity, opts remot
 			case routes = <-plans:
 				pushed = true
 				err = nil
+			case <-refresh:
 			case <-time.After(delay):
 			}
 		}

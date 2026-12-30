@@ -3,6 +3,7 @@ package hubui
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func (a *usageAPI) Call(ctx context.Context, method string, params Object, targe
 		a.otherReads.Add(1)
 		return Object{"accountKey": "zcode-account", "account": "z•••@example.com", "plan": "Pro", "observedAt": time.Now().UnixMilli(), "windows": []Object{
 			{"minutes": 300, "usedPercent": 0},
-			{"minutes": 10080, "usedPercent": 21, "resetsAt": time.Now().Add(4 * 24 * time.Hour).Unix()},
+			{"minutes": 10080, "usedPercent": 15, "resetsAt": time.Now().Add(4 * 24 * time.Hour).Unix()},
 			{"name": "MCP", "monthly": true, "minutes": 0, "usedPercent": 1, "resetsAt": time.Now().Add(12 * 24 * time.Hour).Unix()},
 		}}, nil
 	}
@@ -53,8 +54,8 @@ func (a *usageAPI) Call(ctx context.Context, method string, params Object, targe
 		}
 		a.reads.Add(1)
 		return Object{"accountKey": "google", "account": "m•••@gmail.com", "observedAt": time.Now().UnixMilli(), "cooldown": flag(options, "manual"), "windows": []Object{
-			{"name": "Gemini", "minutes": 300, "usedPercent": 12, "resetsAt": time.Now().Add(time.Hour).Unix()},
-			{"name": "Gemini", "minutes": 10080, "usedPercent": 56.7, "resetsAt": time.Now().Add(2 * 24 * time.Hour).Unix()},
+			{"name": "Gemini", "minutes": 300, "usedPercent": 4.1, "resetsAt": time.Now().Add(time.Hour).Unix()},
+			{"name": "Gemini", "minutes": 10080, "usedPercent": 21.3, "resetsAt": time.Now().Add(2 * 24 * time.Hour).Unix()},
 			{"name": "Claude / GPT", "minutes": 300, "usedPercent": 85, "resetsAt": time.Now().Add(2 * time.Hour).Unix()},
 			{"name": "Claude / GPT", "minutes": 10080, "usedPercent": 29},
 		}}, nil
@@ -95,28 +96,54 @@ func testUsagePanel(t *testing.T, theme string) {
 			}}
 		}
 		return core.View{Style: fill.Merge(core.Style{Direction: core.Row, Background: palette(cx).background}), Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{s.directory(cx)}}, spacer()}}
-	}, size, nsgotest.Environment(env))
+	}, size, nsgotest.WallTime(time.Now()), nsgotest.Environment(env))
 	activateTestControl(app, "usage")
 	app.WaitFor("id:usage-plan-codex-app", time.Second*3)
 	app.WaitFor("id:usage-plan-claude-code", time.Second*3)
-	app.WaitFor("text:剩余 82%", time.Second)
+	app.WaitFor("text:82%", time.Second)
 	if app.Exists("text:Plus") {
 		t.Fatal("stale plan duplicated")
 	}
 	app.WaitUntil(time.Second, func() bool {
-		return !app.Find("id:usage-refresh").Props.Disabled && !app.Exists("id:usage-skeleton-antigravity")
+		return !app.Find("id:usage-refresh").Props.Disabled && !app.Exists("id:usage-unavailable-antigravity")
 	})
-	if app.Exists("id:usage-spinner") {
-		t.Fatal("refresh icon must not enter a spinner loading state")
+	if app.Exists("id:usage-refreshing") || app.Find("id:usage-refresh").Props.Busy {
+		t.Fatal("refresh button stayed busy after loading")
 	}
 	app.WaitFor("text:Claude / GPT", time.Second)
 	app.WaitFor("text:MCP · 每月", time.Second)
-	app.WaitFor("text:剩余 99%", time.Second)
+	app.WaitFor("text:99%", time.Second)
+	app.WaitFor("text:96%", time.Second)
+	app.WaitFor("text:79%", time.Second)
+	if app.Find("id:usage-tier-codex-app").Text != "Pro" || app.Find("id:usage-tier-claude-code").Text != "Max 20x" || app.Exists("id:usage-tier-antigravity") {
+		t.Fatal("headers should show only reported plan tiers")
+	}
+	tierText := app.Find("id:usage-tier-codex-app")
+	tier := globalBounds(tierText.Parent)
+	if tier.Size.Width <= tierText.Frame.Size.Width || tier.Size.Height <= tierText.Frame.Size.Height {
+		t.Fatal("plan tag is missing padding", tier, tierText.Frame)
+	}
+	icon := globalBounds(app.Find("id:usage-info-codex-app"))
+	if tier.Origin.X+tier.Size.Width > icon.Origin.X+icon.Size.Width/2 {
+		t.Fatal("plan tier overlaps the information icon", tier, icon)
+	}
+	if app.Exists("text:95.9%") || app.Exists("text:78.7%") {
+		t.Fatal("usage percentages must be rounded to whole numbers")
+	}
 	if api.reads.Load() != 1 {
 		t.Fatal("duplicate quota request")
 	}
 	app.Advance(300 * time.Millisecond)
+	if app.Exists("text:m•••@gmail.com") || app.Exists("id:usage-updated-antigravity") || app.Exists("id:usage-back") {
+		t.Fatal("metadata should stay out of the quota list")
+	}
 	app.Screenshot("usage-" + theme)
+	app.Press("id:usage-info-antigravity")
+	app.WaitFor("id:usage-updated-antigravity", time.Second)
+	app.Find("text:m•••@gmail.com")
+	app.Screenshot("usage-info-" + theme)
+	app.Press("id:usage-info-antigravity")
+	app.WaitForGone("id:usage-updated-antigravity", time.Second)
 	notice := func(revision int) {
 		app.Post(func() {
 			s.cx.Post(func() {
@@ -130,6 +157,11 @@ func testUsagePanel(t *testing.T, theme string) {
 	api.denied.Store(true)
 	notice(1)
 	app.WaitFor("id:usage-status-antigravity", time.Second)
+	app.Find("id:usage-unavailable-antigravity")
+	if !strings.Contains(app.Find("id:usage-status-antigravity").Props.Label, "访问受限") {
+		t.Fatal("missing account recovery guidance")
+	}
+	app.Screenshot("usage-no-reading-" + theme)
 	if app.Exists("id:usage-updated-antigravity") || app.Exists("text:访问受限，已暂停自动查询。请检查账号后手动刷新。") {
 		t.Fatal("denied account still visible or warning was expanded by default")
 	}
@@ -141,6 +173,7 @@ func testUsagePanel(t *testing.T, theme string) {
 	app.Press("id:usage-refresh")
 	app.WaitForGone("id:usage-status-antigravity", time.Second)
 	app.WaitFor("text:Claude / GPT", time.Second)
+	app.WaitForGone("id:usage-unavailable-antigravity", time.Second)
 	app.WaitUntil(time.Second, func() bool { return !app.Find("id:usage-refresh").Props.Disabled })
 	if api.otherReads.Load() != beforeOther {
 		t.Fatalf("manual refresh re-read cached providers within cooldown: before=%d after=%d", beforeOther, api.otherReads.Load())
@@ -151,9 +184,55 @@ func testUsagePanel(t *testing.T, theme string) {
 	api.offline.Store(true)
 	notice(2)
 	app.WaitFor("id:usage-status-codex-app", time.Second)
-	if !app.Exists("text:剩余 82%") || app.Exists("text:部分套餐未能刷新") {
+	if !app.Exists("text:82%") || app.Exists("text:部分套餐未能刷新") {
 		t.Fatal("transport failure lost last snapshot or showed a duplicate warning")
 	}
+}
+
+func TestUsageMultipleAccounts(t *testing.T) {
+	const personal, work = "p•••@example.org", "w•••@example.net"
+	now := time.Now()
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := sidebarInteractionFixture(cx)
+		s.setAppearance("dark")
+		for _, target := range []string{"local", "remote"} {
+			s.workspaces[target] = workspaceCache{providers: []Object{
+				{"id": "codex-app", "name": "Codex", "state": "ready", "capabilities": Object{"usage": true}},
+			}}
+		}
+		s.observeUsage(usageRoute{"local", "codex-app"}, provider.Usage{
+			AccountKey: "personal", Account: personal, ObservedAt: now.UnixMilli(),
+			Windows: []provider.UsageWindow{{Minutes: 300, UsedPercent: 10}, {Minutes: 10080, UsedPercent: 5}},
+		})
+		s.observeUsage(usageRoute{"remote", "codex-app"}, provider.Usage{
+			AccountKey: "work", Account: work, Issue: provider.UsageFailed, RetryAt: now.Add(time.Minute).UnixMilli(),
+		})
+		return core.View{Style: fill.Merge(core.Style{Background: palette(cx).background}), Children: []core.Node{s.directory(cx)}}
+	}, nsgotest.Size(800, 700), nsgotest.WallTime(now), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "zh-CN"}))
+	activateTestControl(app, "usage")
+	const info, warning = "id:usage-info-codex-app", "id:usage-status-codex-app"
+	app.WaitFor(info, time.Second)
+	app.WaitFor(warning, time.Second)
+	app.Advance(300 * time.Millisecond)
+	if len(app.Query("id:usage-plan-codex-app")) != 2 || app.Exists("text:"+personal) || app.Exists("text:"+work) {
+		t.Fatal("two subscriptions should keep both emails out of their headers")
+	}
+	app.Screenshot("usage-multiple-accounts")
+	if nsgotest.Target() == "" || nsgotest.Target() == "web" {
+		app.Hover(info)
+		app.Advance(500 * time.Millisecond)
+		app.WaitFor("text:"+personal, time.Second)
+		app.HoverOut()
+		app.Advance(300 * time.Millisecond)
+		app.WaitForGone("text:"+personal, time.Second)
+	}
+	app.Press(warning)
+	app.WaitFor("text:"+work, time.Second)
+	if app.Exists("text:" + personal) {
+		t.Fatal("alert revealed the other subscription's email")
+	}
+	app.Press(warning)
+	app.WaitForGone("text:"+work, time.Second)
 }
 
 func TestUsageWarningDesktop(t *testing.T) { testUsageWarning(t, false) }
@@ -174,18 +253,18 @@ func testUsageWarning(t *testing.T, phone bool) {
 		s.setAppearance(choose(phone, "light", "dark"))
 		s.observeUsage(route, cached)
 		return core.View{Style: fill.Merge(core.Style{Background: palette(cx).background}), Children: []core.Node{s.directory(cx)}}
-	}, nsgotest.Size(choose(phone, core.Points(320), 800), 600), nsgotest.Environment(core.Environment{OS: choose(phone, core.OSAndroid, core.OSMacOS), Idiom: choose(phone, core.IdiomPhone, core.IdiomDesktop), Locale: "zh-CN"}))
-	const warning, reason, update = "id:usage-status-antigravity", "当前版本或登录方式不支持查询额度", "id:usage-updated-antigravity"
+	}, nsgotest.WallTime(time.Now()), nsgotest.Size(choose(phone, core.Points(320), 800), 600), nsgotest.Environment(core.Environment{OS: choose(phone, core.OSAndroid, core.OSMacOS), Idiom: choose(phone, core.IdiomPhone, core.IdiomDesktop), Locale: "zh-CN"}))
+	const warning, reason, info = "id:usage-status-antigravity", "当前版本或登录方式不支持查询额度", "id:usage-info-antigravity"
 	activateTestControl(app, "usage")
-	app.WaitFor("id:usage-refreshing-antigravity", time.Second)
-	stamp := app.Find(update).Text
+	app.WaitFor("id:usage-refreshing", time.Second)
+	stamp := app.Find(info).Props.Label
 	api.result <- provider.Usage{Issue: provider.UsageUnsupported, AccountKey: choose(phone, "", cached.AccountKey)}
 	app.WaitFor(warning, time.Second)
 	app.Advance(350 * time.Millisecond)
 	check := func() {
 		t.Helper()
-		app.Find("text:剩余 46%")
-		if app.Find(update).Text != stamp || app.Exists("text:"+reason) || app.Exists("id:usage-skeleton-antigravity") {
+		app.Find("text:46%")
+		if !strings.Contains(app.Find(warning).Props.Label, stamp) || app.Exists("text:"+reason) || app.Exists("id:usage-unavailable-antigravity") {
 			t.Fatal("unsupported refresh lost cached reading or displayed the reason inline")
 		}
 	}
@@ -220,18 +299,18 @@ func testUsageWarning(t *testing.T, phone bool) {
 		t.Fatal("unsupported data triggered another read or a quota decision")
 	}
 	app.Press("id:usage-refresh")
-	app.WaitFor("id:usage-refreshing-antigravity", time.Second)
+	app.WaitFor("id:usage-refreshing", time.Second)
 	api.result <- quotaSample(12, time.Now().Add(time.Hour).Unix())
-	app.WaitFor("text:剩余 88%", time.Second)
-	if app.Exists(warning) || app.Find(update).Text == stamp {
+	app.WaitFor("text:88%", time.Second)
+	if app.Exists(warning) || app.Find(info).Props.Label == stamp {
 		t.Fatal("successful refresh did not replace warning and timestamp")
 	}
 }
 
-func TestUsagePanelSkeletonLight(t *testing.T) { testUsagePanelSkeleton(t, "light") }
-func TestUsagePanelSkeletonDark(t *testing.T)  { testUsagePanelSkeleton(t, "dark") }
+func TestUsagePanelLoadingLight(t *testing.T) { testUsagePanelLoading(t, "light") }
+func TestUsagePanelLoadingDark(t *testing.T)  { testUsagePanelLoading(t, "dark") }
 
-func testUsagePanelSkeleton(t *testing.T, theme string) {
+func testUsagePanelLoading(t *testing.T, theme string) {
 	release := make(chan struct{})
 	api := &usageAPI{
 		API:  newDemoAPI(),
@@ -252,30 +331,45 @@ func testUsagePanelSkeleton(t *testing.T, theme string) {
 			}}
 		}
 		return core.View{Style: fill.Merge(core.Style{Direction: core.Row, Background: palette(cx).background}), Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(320)}, Children: []core.Node{s.directory(cx)}}, spacer()}}
-	}, nsgotest.Size(800, 700), nsgotest.Environment(env))
+	}, nsgotest.WallTime(time.Now()), nsgotest.Size(800, 700), nsgotest.Environment(env))
 	activateTestControl(app, "usage")
 	// Fast Agents resolve immediately while slow Agents stay visible with skeletons.
 	app.WaitFor("id:usage-plan-zcode", 3*time.Second)
 	app.WaitFor("id:usage-plan-antigravity", 3*time.Second)
 	app.WaitFor("id:usage-skeleton-antigravity", 3*time.Second)
-	app.WaitFor("text:剩余 99%", 3*time.Second)
+	app.WaitFor("text:99%", 3*time.Second)
 	if app.Exists("id:usage-skeleton-zcode") {
-		t.Fatal("loaded Agent kept its skeleton")
+		t.Fatal("loaded Agent kept skeletons")
 	}
-	if app.Exists("id:usage-spinner") {
-		t.Fatal("refresh icon showed a spinner instead of staying disabled")
+	app.WaitFor("id:usage-refreshing", time.Second)
+	if app.Exists("id:usage-refreshing-antigravity") || app.Exists("id:usage-refreshing-claude-code") {
+		t.Fatal("Agent rows repeated the panel loading indicator")
 	}
 	reload := app.Find("id:usage-refresh")
-	if !reload.Props.Disabled || reload.Props.Busy {
-		t.Fatalf("refresh button while loading: disabled=%t busy=%t", reload.Props.Disabled, reload.Props.Busy)
+	if !reload.Props.Disabled || !reload.Props.Busy || reload.Props.Label != "正在刷新额度" {
+		t.Fatalf("refresh button while loading: disabled=%t busy=%t label=%q", reload.Props.Disabled, reload.Props.Busy, reload.Props.Label)
 	}
 	app.Advance(240 * time.Millisecond)
+	if nsgotest.Target() == "" && app.Find("id:usage-refreshing").Animated.Rotate == 0 {
+		t.Fatal("header refresh icon wasn't rotating")
+	}
 	app.Screenshot("usage-loading-" + theme)
+	if nsgotest.Target() == "" {
+		env.ReduceMotion = true
+		app.SetEnvironment(env)
+		app.Advance(200 * time.Millisecond)
+		if app.Find("id:usage-refreshing").Animated.Rotate != 0 || !app.Find("id:usage-refresh").Props.Busy {
+			t.Fatal("reduced motion should stop rotation and keep the busy state")
+		}
+	}
 	close(release)
 	app.WaitUntil(3*time.Second, func() bool {
 		return !app.Exists("id:usage-skeleton-antigravity") && !app.Find("id:usage-refresh").Props.Disabled
 	})
 	app.WaitFor("text:Claude / GPT", time.Second)
+	if app.Exists("id:usage-refreshing") || app.Find("id:usage-refresh").Props.Busy || app.Find("id:usage-refresh").Props.Label != "刷新使用量" {
+		t.Fatal("header refresh did not return to idle")
+	}
 }
 
 type usageLookupAPI struct {
@@ -328,12 +422,42 @@ func TestUsageDiscovery(t *testing.T) {
 			readUsage(t.Context(), api, []usageEntry{{usageSource: sources[0], loading: true}, {usageSource: sources[1], loading: true}}, false, func(i int, u provider.Usage, ok bool) {
 				v.entries[i] = usageEntry{usageSource: sources[i], Usage: u, failed: !ok}
 			})
-			plans, failed := v.plans()
-			if failed || len(plans) != tc.plans || api.localReads.Load() != tc.localReads || api.remoteReads.Load() != tc.remoteReads {
+			plans, failed := v.displayPlans()
+			if failed || v.entries[0].failed || v.entries[1].failed || len(plans) != tc.plans || api.localReads.Load() != tc.localReads || api.remoteReads.Load() != tc.remoteReads {
 				t.Fatalf("local %d remote %d plans %d", api.localReads.Load(), api.remoteReads.Load(), len(plans))
 			}
 		})
 	}
+}
+
+func TestUsageAgentOrderAcrossDevices(t *testing.T) {
+	v := usageView{entries: []usageEntry{
+		{usageSource: usageSource{target: "local", id: "antigravity"}, loading: true},
+		{usageSource: usageSource{target: "local", id: "zcode"}, loading: true},
+		{usageSource: usageSource{target: "remote", id: "codex-app"}, loading: true},
+		{usageSource: usageSource{target: "remote", id: "claude-code"}, loading: true},
+	}}
+	checkOrder := func() {
+		t.Helper()
+		plans, _ := v.displayPlans()
+		want := []string{"codex-app", "claude-code", "antigravity", "zcode"}
+		if len(plans) != len(want) {
+			t.Fatal("missing Agent", plans)
+		}
+		for i, id := range want {
+			if plans[i].id != id {
+				t.Fatalf("position %d: got %s, want %s", i, plans[i].id, id)
+			}
+		}
+	}
+	checkOrder()
+	for _, i := range []int{1, 0, 3, 2} {
+		v.entries[i].loading = false
+		v.entries[i].Usage = provider.Usage{AccountKey: "account", Plan: "Pro"}
+		checkOrder()
+	}
+	v.entries[2].loading = true
+	checkOrder()
 }
 
 func TestUsageKeepsPositionWhenRemoteHasNewerQuota(t *testing.T) {
@@ -342,13 +466,45 @@ func TestUsageKeepsPositionWhenRemoteHasNewerQuota(t *testing.T) {
 		{Usage: provider.Usage{AccountKey: "other", Plan: "Plus"}},
 		{Usage: provider.Usage{AccountKey: "first", Plan: "Pro", ObservedAt: 2}},
 	}}
-	plans, _ := v.plans()
+	plans, _ := v.displayPlans()
 	if len(plans) != 2 || plans[0].Plan != "Pro" || plans[1].Plan != "Plus" {
 		t.Fatal("device choice reordered subscriptions")
 	}
 }
 
-func TestUsageDisplayPlansCollapsesMultiDeviceSkeletonAndManualRefresh(t *testing.T) {
+func TestUsageCodexSubscriptionVisibility(t *testing.T) {
+	local := usageEntry{usageSource: usageSource{target: "local", id: "codex-app"},
+		Usage: provider.Usage{AccountKey: "personal", Account: "p•••@example.com", Plan: "Plus", Windows: []provider.UsageWindow{{Minutes: 300, UsedPercent: 9}}}}
+	remote := usageSource{target: "remote", id: "codex-app"}
+	for _, tc := range []struct {
+		name            string
+		u               provider.Usage
+		alone, together int
+	}{
+		{"API key", provider.Usage{}, 0, 1},
+		{"anonymous error", provider.Usage{Issue: provider.UsageFailed}, 1, 1},
+		{"unknown login", provider.Usage{Issue: provider.UsageUnsupported}, 1, 1},
+		{"second account temporarily unavailable", provider.Usage{AccountKey: "work", Issue: provider.UsageFailed}, 1, 2},
+		{"second plan", provider.Usage{AccountKey: "work", Plan: "Pro"}, 1, 2},
+		{"unidentified reading", provider.Usage{Windows: []provider.UsageWindow{{Minutes: 300, UsedPercent: 70}}}, 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			other := usageEntry{usageSource: remote, Usage: tc.u}
+			plans, partial := (usageView{entries: []usageEntry{other}}).displayPlans()
+			if partial || len(plans) != tc.alone || tc.alone == 1 && plans[0].Issue != tc.u.Issue {
+				t.Fatal("incorrect single-device result", plans)
+			}
+			for _, entries := range [][]usageEntry{{local, other}, {other, local}} {
+				plans, partial = (usageView{entries: entries}).displayPlans()
+				if partial || len(plans) != tc.together || tc.together == 1 && (plans[0].AccountKey != "personal" || plans[0].Issue != "") {
+					t.Fatal("incorrect multi-device result", plans)
+				}
+			}
+		})
+	}
+}
+
+func TestUsageDisplayPlansCollapsesMultiDevicePlaceholderAndManualRefresh(t *testing.T) {
 	v := usageView{
 		pending: 3,
 		entries: []usageEntry{
@@ -366,6 +522,20 @@ func TestUsageDisplayPlansCollapsesMultiDeviceSkeletonAndManualRefresh(t *testin
 	items, _ = v.displayPlans()
 	if len(items) != 2 || !items[0].loading || len(items[0].Windows) != 1 || items[0].Plan != "Pro" || !items[1].loading {
 		t.Fatalf("manual refresh lost cached data: %+v", items)
+	}
+	for i := range v.entries {
+		v.entries[i].loading = false
+		v.entries[i].failed = true
+	}
+	items, failed = v.displayPlans()
+	if failed || len(items) != 2 || !items[1].failed || items[1].loading || items[1].id != "antigravity" {
+		t.Fatal("unreachable devices should leave one inline warning per Agent", items)
+	}
+	v.entries[2].Usage = v.entries[0].Usage
+	v.entries[2].failed = false
+	items, failed = v.displayPlans()
+	if !failed || len(items) != 2 || items[1].failed || len(items[1].Windows) != 1 {
+		t.Fatal("unidentified failure should be separate from a healthy account", items)
 	}
 }
 
@@ -388,6 +558,167 @@ func (a *cachedPlanAPI) Call(ctx context.Context, method string, params Object, 
 	}
 }
 
+func TestUsageMissingReading(t *testing.T) {
+	api := &cachedPlanAPI{API: newDemoAPI(), result: make(chan provider.Usage, 1)}
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := sidebarInteractionFixture(cx)
+		s.api = api
+		s.devices = s.devices[:1]
+		s.workspaces["local"] = workspaceCache{providers: []Object{
+			{"id": "codex-app", "name": "Codex", "state": "ready", "capabilities": Object{"usage": true}},
+		}}
+		s.setAppearance("dark")
+		return core.View{Style: fill.Merge(core.Style{Background: palette(cx).background}), Children: []core.Node{s.directory(cx)}}
+	}, nsgotest.Size(800, 700), nsgotest.WallTime(time.Now()), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "zh-CN"}))
+	const unavailable, alert = "id:usage-unavailable-codex-app", "id:usage-status-codex-app"
+	activateTestControl(app, "usage")
+	for _, tc := range []struct {
+		issue, text string
+	}{
+		{provider.UsageUnsupported, "当前版本或登录方式不支持查询额度"},
+		{provider.UsageFailed, "暂时无法获取额度，请刷新重试"},
+		{provider.UsageLimited, "请求过于频繁，请稍后刷新"},
+		{"", "暂未提供额度数据"},
+	} {
+		app.WaitFor("id:usage-refreshing", time.Second)
+		app.Find("id:usage-skeleton-codex-app")
+		u := provider.Usage{Issue: tc.issue}
+		if tc.issue == "" {
+			u.AccountKey = "personal"
+		}
+		api.result <- u
+		app.WaitForGone("id:usage-refreshing", time.Second)
+		app.Find(unavailable)
+		if app.Exists("id:usage-skeleton-codex-app") || app.Exists("text:5 小时") || app.Exists("text:每周") || app.Exists("text:0%") || app.Exists("text:100%") {
+			t.Fatal("missing reading left placeholders or unreported limits")
+		}
+		info := choose(tc.issue == "", "id:usage-info-codex-app", alert)
+		if app.Find(info).Props.Label != tc.text || app.Exists("text:"+tc.text) {
+			t.Fatal("missing reading details should be available from the header icon", tc.issue)
+		}
+		if tc.issue == provider.UsageUnsupported {
+			app.Advance(300 * time.Millisecond)
+			app.Screenshot("usage-missing-codex")
+		}
+		app.Press("id:usage-refresh")
+	}
+	app.WaitFor("id:usage-refreshing", time.Second)
+	api.result <- provider.Usage{}
+	app.WaitForGone("id:usage-refreshing", time.Second)
+	app.WaitFor("text:暂无可查看的套餐用量", time.Second)
+	if app.Exists("id:usage-plan-codex-app") {
+		t.Fatal("API-only Codex session left an empty subscription card")
+	}
+	app.Press("id:usage-refresh")
+	app.WaitFor("id:usage-refreshing", time.Second)
+	api.result <- quotaSample(12, time.Now().Add(time.Hour).Unix())
+	app.WaitFor("text:88%", time.Second)
+	if app.Exists(unavailable) || app.Exists("id:usage-skeleton-codex-app") || app.Exists(alert) || app.Find("id:usage-refresh").Props.Busy {
+		t.Fatal("successful refresh did not restore normal quota display")
+	}
+}
+
+func TestUsageRetryTimePhone(t *testing.T) {
+	api := &cachedPlanAPI{API: newDemoAPI(), result: make(chan provider.Usage, 1)}
+	now := time.Now()
+	retry := now.Add(5 * time.Minute).UTC()
+	api.result <- provider.Usage{Issue: provider.UsageFailed, RetryAt: retry.UnixMilli()}
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := sidebarInteractionFixture(cx)
+		s.api, s.timezone = api, time.UTC
+		s.devices = s.devices[:1]
+		s.workspaces["local"] = workspaceCache{providers: []Object{
+			{"id": "codex-app", "name": "Codex", "state": "ready", "capabilities": Object{"usage": true}},
+		}}
+		s.setAppearance("light")
+		return core.View{Style: fill.Merge(core.Style{Background: palette(cx).background}), Children: []core.Node{s.directory(cx)}}
+	}, nsgotest.Size(320, 568), nsgotest.WallTime(now), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "en-US"}))
+	activateTestControl(app, "usage")
+	app.WaitFor("id:usage-status-codex-app", time.Second)
+	app.Find("id:usage-unavailable-codex-app")
+	app.Find("text:No data")
+	text := app.Find("id:usage-status-codex-app").Props.Label
+	if !strings.Contains(text, retry.Format("01/02 15:04:05")) {
+		t.Fatal("missing retry time", text)
+	}
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("usage-retry-phone")
+	app.Press("id:usage-status-codex-app")
+	app.WaitFor("id:usage-reason-codex-app", time.Second)
+	if app.Find("id:usage-reason-codex-app").Text != text {
+		t.Fatal("tap did not reveal the retry time")
+	}
+	app.Screenshot("usage-retry-details-phone")
+	app.Press("id:usage-status-codex-app")
+	app.WaitForGone("id:usage-reason-codex-app", time.Second)
+	app.Press("id:usage-refresh")
+	app.Settle()
+	if api.calls.Load() != 1 || app.Exists("id:usage-refreshing") || !app.Exists("id:usage-unavailable-codex-app") {
+		t.Fatal("manual refresh ignored retry time")
+	}
+}
+
+func TestUsageOfflineSnapshot(t *testing.T) {
+	api := &cachedPlanAPI{API: newDemoAPI(), result: make(chan provider.Usage, 1)}
+	now := time.Now()
+	cached := quotaSample(10, now.Add(time.Hour).Unix())
+	cached.Plan, cached.Account = "Plus", "p•••@example.org"
+	cached.ObservedAt = now.Add(-2 * provider.UsageTTL).UnixMilli()
+	cached.Windows = append(cached.Windows, provider.UsageWindow{Minutes: 10080, UsedPercent: 5, ResetsAt: now.Add(6 * 24 * time.Hour).Unix()})
+	route := usageRoute{"remote", "codex-app"}
+	codex := workspaceCache{providers: []Object{{"id": "codex-app", "state": "ready", "name": "Codex", "capabilities": Object{"usage": true}}}}
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		prior := sidebarInteractionFixture(cx)
+		prior.observeUsage(route, cached)
+		prior.observeUsage(usageRoute{"local", "codex-app"}, provider.Usage{Issue: provider.UsageFailed, RetryAt: now.Add(time.Hour).UnixMilli()})
+		s = sidebarInteractionFixture(cx)
+		s.api = api
+		s.setAppearance("dark")
+		s.devices[1]["connected"] = false
+		s.workspaces["local"] = codex
+		delete(s.workspaces, "remote")
+		return core.View{Style: fill.Merge(core.Style{Background: palette(cx).background}), Children: []core.Node{s.directory(cx)}}
+	}, nsgotest.WallTime(now), nsgotest.Size(800, 700), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "zh-CN"}))
+	activateTestControl(app, "usage")
+	app.WaitFor("text:90%", time.Second)
+	app.Find("text:95%")
+	app.Find("text:Plus")
+	const warning = "id:usage-status-codex-app"
+	if len(app.Query("id:usage-plan-codex-app")) != 1 || app.Exists("id:usage-skeleton-codex-app") ||
+		!strings.Contains(app.Find(warning).Props.Label, "显示上次记录") {
+		t.Fatal("offline snapshot was missing, duplicated or presented as live")
+	}
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("usage-offline-cached")
+	app.Press("id:usage-refresh")
+	app.Settle()
+	if api.calls.Load() != 0 || !app.Exists("text:90%") {
+		t.Fatal("refresh queried an offline device or discarded its reading")
+	}
+	app.Post(func() {
+		s.cx.Post(func() {
+			s.devices[1]["connected"] = true
+			s.workspaces["remote"] = codex
+			s.changed()
+		})
+	})
+	app.WaitFor("id:usage-refreshing", time.Second)
+	app.Find("text:90%")
+	api.result <- quotaSample(12, now.Add(time.Hour).Unix())
+	app.WaitFor("text:88%", time.Second)
+	if app.Exists(warning) || app.Exists("text:90%") || api.calls.Load() != 1 {
+		t.Fatal("reconnection failed to replace the cached reading")
+	}
+	app.Post(func() {
+		s.cx.Post(func() {
+			s.devices = s.devices[:1]
+			s.changed()
+		})
+	})
+	app.WaitForGone("text:88%", time.Second)
+}
+
 func TestUsagePersistentRefresh(t *testing.T) {
 	for _, theme := range []string{"dark", "light"} {
 		t.Run(theme, func(t *testing.T) {
@@ -406,27 +737,31 @@ func TestUsagePersistentRefresh(t *testing.T) {
 				s.api = api
 				s.setAppearance(theme)
 				return core.View{Style: fill.Merge(core.Style{Background: palette(cx).background}), Children: []core.Node{s.directory(cx)}}
-			}, nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: choose(theme == "dark", "zh-CN", "en-US")}))
+			}, nsgotest.WallTime(time.Now()), nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: choose(theme == "dark", "zh-CN", "en-US")}))
 			activateTestControl(app, "usage")
-			app.WaitFor("id:usage-refreshing-codex-app", time.Second)
-			initial := app.Find("id:usage-updated-codex-app").Text
-			app.Find("text:Plus")
-			if app.Exists("id:usage-skeleton-codex-app") {
-				t.Fatal("warm cache entered skeleton")
+			app.WaitFor("id:usage-refreshing", time.Second)
+			initial := app.Find("id:usage-info-codex-app").Props.Label
+			if !strings.Contains(initial, "Plus") {
+				t.Fatal("missing plan details", initial)
+			}
+			if app.Exists("id:usage-skeleton-codex-app") || !app.Exists("text:46%") {
+				t.Fatal("warm cache discarded meters")
 			}
 			app.Advance(300 * time.Millisecond)
 			app.Screenshot("usage-refreshing-" + theme)
 			limited := provider.Usage{Issue: provider.UsageLimited, RetryAt: time.Now().Add(5 * time.Minute).UnixMilli()}
 			api.result <- limited
 			app.WaitFor("id:usage-status-codex-app", time.Second)
-			if app.Find("id:usage-updated-codex-app").Text != initial || app.Exists("id:usage-refreshing-codex-app") {
+			if !strings.Contains(app.Find("id:usage-status-codex-app").Props.Label, initial) || app.Exists("id:usage-refreshing") {
 				t.Fatal("failed query advanced last updated time")
 			}
-			app.Find("text:Plus")
+			if !strings.Contains(app.Find("id:usage-status-codex-app").Props.Label, "Plus") {
+				t.Fatal("missing cached plan details")
+			}
 			app.Screenshot("usage-limited-" + theme)
 			app.Press("id:usage-refresh")
 			app.Settle()
-			if api.calls.Load() != 1 || app.Exists("id:usage-skeleton-codex-app") {
+			if api.calls.Load() != 1 || app.Exists("id:usage-unavailable-codex-app") {
 				t.Fatal("refresh bypassed backoff")
 			}
 			app.Press("id:usage-close")
@@ -441,13 +776,13 @@ func TestUsagePersistentRefresh(t *testing.T) {
 			})
 			app.Settle()
 			activateTestControl(app, "usage")
-			app.WaitFor("text:Plus", time.Second)
-			if app.Exists("id:usage-refreshing-codex-app") || app.Exists("id:usage-status-codex-app") || api.calls.Load() != 1 {
+			app.WaitFor("id:usage-info-codex-app", time.Second)
+			if app.Exists("id:usage-refreshing") || app.Exists("id:usage-status-codex-app") || api.calls.Load() != 1 {
 				t.Fatal("fresh cache requested again")
 			}
 			app.Press("id:usage-refresh")
 			app.Settle()
-			if app.Exists("id:usage-refreshing-codex-app") || app.Exists("id:usage-status-codex-app") || api.calls.Load() != 1 {
+			if app.Exists("id:usage-refreshing") || app.Exists("id:usage-status-codex-app") || api.calls.Load() != 1 {
 				t.Fatal("manual refresh disturbed cache within 30-second cooldown")
 			}
 			app.Press("id:usage-close")
@@ -463,18 +798,19 @@ func TestUsagePersistentRefresh(t *testing.T) {
 			})
 			app.Settle()
 			activateTestControl(app, "usage")
-			app.WaitFor("text:Plus", time.Second)
-			if app.Exists("id:usage-refreshing-codex-app") || api.calls.Load() != 1 {
+			app.WaitFor("id:usage-info-codex-app", time.Second)
+			if app.Exists("id:usage-refreshing") || api.calls.Load() != 1 {
 				t.Fatal("warm cache auto-refreshed before TTL")
 			}
 			app.Press("id:usage-refresh")
-			app.WaitFor("id:usage-refreshing-codex-app", time.Second)
-			if app.Exists("id:usage-skeleton-codex-app") {
+			app.WaitFor("id:usage-refreshing", time.Second)
+			if app.Exists("id:usage-skeleton-codex-app") || !app.Exists("text:46%") {
 				t.Fatal("manual refresh discarded meters")
 			}
 			api.result <- provider.Usage{Issue: provider.UsageDenied, AccountKey: cached.AccountKey}
 			app.WaitFor("id:usage-status-codex-app", time.Second)
-			if app.Exists("text:Plus") || app.Exists("id:usage-updated-codex-app") {
+			app.Find("id:usage-unavailable-codex-app")
+			if strings.Contains(app.Find("id:usage-status-codex-app").Props.Label, "Plus") || app.Exists("id:usage-info-codex-app") || app.Exists("text:46%") {
 				t.Fatal("rejected account retained old data")
 			}
 		})
@@ -503,4 +839,42 @@ func TestUsageSnapshotIdentityAndRemoval(t *testing.T) {
 		}
 	})
 	app.Settle()
+}
+
+func TestUsageResetCountdown(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := sidebarInteractionFixture(cx)
+		s.setAppearance("dark")
+		s.devices = s.devices[:1]
+		s.workspaces["local"] = workspaceCache{providers: []Object{
+			{"id": "antigravity", "name": "Antigravity", "state": "ready", "capabilities": Object{"usage": true}},
+		}}
+		s.observeUsage(usageRoute{"local", "antigravity"}, provider.Usage{
+			AccountKey: "google", Account: "a•••@example.com", ObservedAt: now.UnixMilli(),
+			Windows: []provider.UsageWindow{
+				{Name: "Gemini Models", Minutes: 7 * 24 * 60, UsedPercent: 1, ResetsAt: now.Add(101 * time.Hour).Unix()},
+				{Name: "Gemini Models", Minutes: 300, UsedPercent: 2, ResetsAt: now.Add(285 * time.Minute).Unix()},
+				{Name: "Claude / GPT", Minutes: 300, UsedPercent: 100, ResetsAt: now.Add(time.Minute).Unix()},
+			},
+		})
+		return core.View{Style: fill.Merge(core.Style{Background: palette(cx).background}), Children: []core.Node{s.directory(cx)}}
+	}, nsgotest.Size(720, 640), nsgotest.WallTime(now), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US"}))
+	app.Press("id:usage")
+	app.WaitFor("text:Gemini Models", 2*time.Second)
+	app.Find("text:4d 5h")
+	app.Find("text:4h 45m")
+	app.Find("text:1m")
+	app.Advance(300 * time.Millisecond)
+	weekly := globalBounds(app.Find("text:Weekly"))
+	reset := globalBounds(app.Find("text:4d 5h"))
+	left := globalBounds(app.Find("text:99%"))
+	if reset.Origin.Y != weekly.Origin.Y || left.Origin.Y != weekly.Origin.Y || reset.Origin.X < weekly.Origin.X+weekly.Size.Width || left.Origin.X < reset.Origin.X+reset.Size.Width {
+		t.Fatal("usage labels and remaining quota overlap", weekly, reset, left)
+	}
+	app.Screenshot("usage-countdown-en")
+	app.Advance(time.Minute)
+	app.WaitFor("text:4h 44m", time.Second)
+	app.Find("text:Reset due")
+	app.Find("text:0%")
 }

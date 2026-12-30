@@ -23,28 +23,27 @@ import (
 	"github.com/monkeyWie/goswarm/internal/provider"
 )
 
-// Exercises the installed transport with an isolated Codex home and a delayed
-// local model response. The wrapper records only the fixture server's own PID.
-func TestInstalledPrivateRuntimeRetainsTurn(t *testing.T) {
+func installedRuntimeFixture(t *testing.T) (dir, wrapper string, started func() []string, kill func(string), stopped map[string]bool) {
+	t.Helper()
 	cli := os.Getenv("GOSWARM_TEST_CODEX_BINARY")
 	if cli == "" {
 		t.Skip("set GOSWARM_TEST_CODEX_BINARY to an installed CLI with local socket support")
 	}
-	dir := t.TempDir()
+	dir = t.TempDir()
 	t.Setenv("CODEX_HOME", dir)
 	t.Setenv("OPENAI_API_KEY", "fixture")
 	t.Setenv("GOSWARM_FIXTURE_CLI", cli)
 	pids := filepath.Join(dir, "started")
 	t.Setenv("GOSWARM_FIXTURE_PIDS", pids)
-	wrapper := filepath.Join(dir, "cli")
+	wrapper = filepath.Join(dir, "cli")
 	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\ncase \" $* \" in *' --listen unix://'* ) echo $$ >> \"$GOSWARM_FIXTURE_PIDS\" ;; esac\nexec \"$GOSWARM_FIXTURE_CLI\" \"$@\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	started := func() []string {
+	started = func() []string {
 		data, _ := os.ReadFile(pids)
 		return strings.Fields(string(data))
 	}
-	kill := func(pid string) {
+	kill = func(pid string) {
 		n, err := strconv.Atoi(pid)
 		if err != nil || n <= 1 {
 			t.Fatalf("unexpected fixture process %q", pid)
@@ -54,7 +53,7 @@ func TestInstalledPrivateRuntimeRetainsTurn(t *testing.T) {
 			_ = proc.Kill()
 		}
 	}
-	stopped := map[string]bool{}
+	stopped = map[string]bool{}
 	t.Cleanup(func() {
 		for _, pid := range started() {
 			if !stopped[pid] {
@@ -62,6 +61,24 @@ func TestInstalledPrivateRuntimeRetainsTurn(t *testing.T) {
 			}
 		}
 	})
+	return
+}
+
+func completeFixtureResponse(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	for _, event := range []string{
+		`{"type":"response.created","response":{"id":"test"}}`,
+		`{"type":"response.output_item.done","item":{"id":"answer","type":"message","role":"assistant","content":[{"type":"output_text","text":"fixture complete"}]}}`,
+		`{"type":"response.completed","response":{"id":"test","status":"completed","output":[]}}`,
+	} {
+		fmt.Fprintf(w, "data: %s\n\n", event)
+	}
+}
+
+// Exercises the installed transport with an isolated Codex home and a delayed
+// local model response. The wrapper records only the fixture server's own PID.
+func TestInstalledPrivateRuntimeRetainsTurn(t *testing.T) {
+	dir, wrapper, started, kill, stopped := installedRuntimeFixture(t)
 	accepted, release := make(chan struct{}, 1), make(chan struct{})
 	finish := sync.OnceFunc(func() { close(release) })
 	var requests atomic.Int32
@@ -76,14 +93,7 @@ func TestInstalledPrivateRuntimeRetainsTurn(t *testing.T) {
 		case <-r.Context().Done():
 			return
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		for _, event := range []string{
-			`{"type":"response.created","response":{"id":"test"}}`,
-			`{"type":"response.output_item.done","item":{"id":"answer","type":"message","role":"assistant","content":[{"type":"output_text","text":"fixture complete"}]}}`,
-			`{"type":"response.completed","response":{"id":"test","status":"completed","output":[]}}`,
-		} {
-			fmt.Fprintf(w, "data: %s\n\n", event)
-		}
+		completeFixtureResponse(w)
 	}))
 	defer model.Close()
 	defer finish()
@@ -189,5 +199,114 @@ func TestRestartRejectsUnrelatedSocket(t *testing.T) {
 	}
 	if err := stopPrivateListener(t.Context(), "codex", path, func() { t.Fatal("unrelated listener was detached") }); !errors.Is(err, errPrivateOwner) {
 		t.Fatalf("unexpected identity check: %v", err)
+	}
+}
+
+// Real app-server, synthetic credentials and loopback-only model. Checking
+// thread/fork's model fields alone misses the executor's cached authorization.
+func TestInstalledForkUsesCurrentLogin(t *testing.T) {
+	dir, wrapper, started, _, _ := installedRuntimeFixture(t)
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("CODEX_API_KEY", "")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	requests := make(chan bool, 12)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case requests <- r.Header.Get("Authorization") == "Bearer fixture-new":
+		default:
+			t.Error("unexpected requests")
+		}
+		completeFixtureResponse(w)
+	}))
+	defer model.Close()
+	settings := fmt.Sprintf(`model = "fixture"
+model_provider = "fixture"
+cli_auth_credentials_store = "file"
+[model_providers.fixture]
+name = "Fixture"
+wire_api = "responses"
+base_url = %q
+requires_openai_auth = true
+`, model.URL+"/v1")
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	login := func(name string) {
+		path := filepath.Join(dir, "auth.json")
+		if err := os.WriteFile(path+".tmp", []byte(`{"auth_mode":"apikey","OPENAI_API_KEY":"fixture-`+name+`"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".tmp", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	connect := func() *Provider {
+		p := New(config.Config{DataDir: filepath.Join(dir, "hub"), CodexCLI: wrapper}, "", events.New())
+		if err := p.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = p.Close() })
+		return p
+	}
+	send := func(p *Provider, id string, wantNew bool, turns int) {
+		t.Helper()
+		if err := p.Send(ctx, id, "fixture request"); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-requests:
+			if got != wantNew {
+				t.Fatal("request used the wrong login")
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		for {
+			history, err := p.Transcript(ctx, id, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(history.Turns) == turns && history.Turns[turns-1].Status == "completed" {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("inherited or completed turns missing")
+			case <-time.After(25 * time.Millisecond):
+			}
+		}
+	}
+	login("old")
+	p := connect()
+	source, err := p.Create(ctx, provider.CreateOptions{CWD: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(p, source.ID, false, 1)
+	login("new")
+	branch, err := p.ForkSession(ctx, source.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceDir, _ := filepath.EvalSymlinks(source.CWD)
+	branchDir, err := filepath.EvalSymlinks(branch.CWD)
+	if err != nil || branch.ID == source.ID || branchDir != sourceDir {
+		t.Fatalf("lost fork identity or cwd %q, %q", source.CWD, branch.CWD)
+	}
+	send(p, branch.ID, true, 2)
+	send(p, source.ID, false, 2)
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reconnected := connect()
+	send(reconnected, branch.ID, true, 3)
+	fresh, err := reconnected.Create(ctx, provider.CreateOptions{CWD: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(reconnected, fresh.ID, true, 1)
+	if len(started()) != 2 || len(requests) != 0 {
+		t.Fatal("unexpected executor or replay", len(started()), len(requests))
 	}
 }

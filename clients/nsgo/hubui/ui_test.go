@@ -48,6 +48,8 @@ func startDemo(t *testing.T, w, h core.Points) *nsgotest.App {
 }
 func showSessionDirectory(t *testing.T, app *nsgotest.App) {
 	t.Helper()
+	// A controller reads its local devices before mounting either layout.
+	app.WaitUntil(3*time.Second, func() bool { return app.Exists("id:mobile-menu") || app.Exists("id:session-sidebar") })
 	if app.Exists("id:mobile-menu") && !app.Find("id:mobile-menu").Props.Expanded {
 		app.WaitUntil(time.Second, func() bool { return !app.Exists("id:mobile-sidebar") })
 		app.Press("id:mobile-menu")
@@ -95,7 +97,7 @@ func TestDesktopNavigationAndDrafts(t *testing.T) {
 	app.Press("id:remote-devices")
 	app.Press("id:connect-device")
 	app.Find("id:dialog-connect")
-	app.Press("id:dialog-cancel")
+	app.Press("id:dialog-connect-close")
 }
 func TestPhoneNavigation(t *testing.T) {
 	app := startDemo(t, 390, 844)

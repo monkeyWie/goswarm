@@ -65,13 +65,16 @@ func connectOnce(ctx context.Context, p Pairing, opts Options) (*Client, error) 
 	w := c.wire
 	w.relayLink = &relayLink{}
 	w.relayLink.socket.Store(dataWS)
+	signalCtx, signalCancel := context.WithCancel(w.ctx)
+	w.signalCancel = signalCancel
 	go func() {
 		<-w.ctx.Done()
+		signalCancel()
 		_ = ws.CloseNow()
 		close(c.done)
 	}()
 	heartbeat := newSocketHeartbeat()
-	go heartbeat.run(w.ctx, ws, true, opts.Progress)
+	go heartbeat.run(signalCtx, ws, true, opts.Progress)
 	if allowRelay && !opts.directOnly {
 		// The pairing RPC's context ends after Connect returns. Optional relay
 		// setup belongs to the live wire and must not gate handshake or ICE.
@@ -79,11 +82,15 @@ func connectOnce(ctx context.Context, p Pairing, opts Options) (*Client, error) 
 		go w.relayLink.run(relayCtx, p, "client", peer, nil)
 	}
 	go func() {
+		defer signalCancel()
 		defer ws.CloseNow()
 		for {
-			_, raw, err := ws.Read(w.ctx)
+			_, raw, err := ws.Read(signalCtx)
 			if err != nil {
 				w.signalLost.Store(true)
+				if w.signalDetached.Load() {
+					return
+				}
 				w.progress("signal-lost", "signal", "信令连接已断开", err.Error(), "warning")
 				if strings.HasPrefix(w.path(), "P2P") {
 					w.progress("signal-independent", "signal", "信令暂不可用，保留现有直连", w.path()+" · 数据通信继续使用已建立的加密通道", "info")
@@ -270,6 +277,26 @@ func (c *Client) Close() error {
 		return nil
 	}
 	return c.wire.ws.CloseNow()
+}
+
+// Release the client's service signaling socket after a direct P2P peer settles
+// so an idle control socket is not kept open for the lifetime of the session.
+func (c *Client) detachServiceSignal() {
+	if c.wire == nil || !c.wire.hasDirectPath() {
+		return
+	}
+	c.wire.signalDetached.Store(true)
+	c.wire.signalLost.Store(true)
+	if c.wire.opts.group != nil {
+		c.wire.opts.group.release(c.wire.opts.channel)
+	} else {
+		if c.wire.signalCancel != nil {
+			c.wire.signalCancel()
+		}
+		if c.wire.ws != nil {
+			_ = c.wire.ws.CloseNow()
+		}
+	}
 }
 func (c *Client) Call(ctx context.Context, r control.Request, out any) (callErr error) {
 	if c.routes != nil {

@@ -341,3 +341,41 @@ func TestGalleryLoadingOverlay(t *testing.T) {
 		t.Fatal("loading indicator shifted image viewport")
 	}
 }
+
+func TestGalleryLongFilename(t *testing.T) {
+	const name = "be0cf64c0d98f0b5217ce5e113679d74.png"
+	photo := gridPhotoPNG(t, 271, 107)
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := newState(cx, newDemoAPI())
+		s.setAppearance("dark")
+		s.target = "local"
+		s.preview = []Object{{"id": "photo", "state": "ready", "name": name, "localData": photo}}
+		s.dialog.Set("preview")
+		return s.dialogView(cx, "preview")
+	}, nsgotest.Size(680, 430), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.WaitFor("id:preview-filename", 2*time.Second)
+	app.Advance(300 * time.Millisecond)
+	title := app.Find("id:preview-filename")
+	bar := globalBounds(app.Find("id:preview-toolbar"))
+	bounds := globalBounds(title)
+	first := "id:preview-download"
+	if app.Exists("id:preview-reveal") {
+		first = "id:preview-reveal"
+	}
+	button := globalBounds(app.Find(first))
+	if title.Text != name || bounds.Size.Height > 24 || bar.Size.Height > 44 || bounds.Origin.X+bounds.Size.Width > button.Origin.X {
+		t.Fatal("long name wrapped or displaced the controls", bar, bounds, button)
+	}
+	if bounds.Size.Width < 170 {
+		t.Fatal("unused leading space crowded out the name", bounds)
+	}
+	app.Screenshot("gallery-long-filename")
+	if nsgotest.Target() == "" || nsgotest.Target() == "web" {
+		app.Hover("id:preview-filename")
+		app.Advance(500 * time.Millisecond)
+		app.WaitFor("id:preview-full-name", time.Second)
+		if app.Find("id:preview-full-name").Text != name {
+			t.Fatal("tooltip lost the original filename")
+		}
+	}
+}

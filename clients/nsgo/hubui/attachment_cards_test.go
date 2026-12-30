@@ -30,7 +30,7 @@ func attachmentCardsRoleFixture(t *testing.T, dark bool, role string, options ..
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(core.DefaultTheme())
 		s = newState(cx, f)
-		s.downloads.pick = func(_ *core.Scope, done func(string, error)) { done("fixture", nil) }
+		s.downloads.usePicker(func(_ *core.Scope, done func(string, error)) { done("fixture", nil) })
 		s.applyColors()
 		s.target, s.selected = "fixture", Object{"id": "session", "providerId": "codex-app"}
 		attachments := []Object{}
@@ -156,6 +156,20 @@ func testAttachmentContextualDownload(t *testing.T, role string, dark bool) {
 		app.WaitUntil(time.Second, func() bool { return app.Find(actions).Style.Opacity > .5 })
 		colors := func() []core.Color {
 			var result []core.Color
+			// The browser backend does not expose canvas operations. Sample the
+			// rendered glyph at its actual device scale instead.
+			if nsgotest.Target() == "web" {
+				frame := app.Capture()
+				scale := float64(frame.Bounds().Dx()) / 820
+				b := globalBounds(app.Find(icon).Children[0])
+				for y := 0; y < 16; y++ {
+					for x := 0; x < 16; x++ {
+						r, g, b, _ := frame.At(int((float64(b.Origin.X)+float64(x))*scale), int((float64(b.Origin.Y)+float64(y))*scale)).RGBA()
+						result = append(result, core.RGB(uint32(r>>8)<<16|uint32(g>>8)<<8|uint32(b>>8)))
+					}
+				}
+				return result
+			}
 			for _, op := range app.Find(icon).Children[0].Ops {
 				if op.Color != 0 {
 					result = append(result, op.Color)
@@ -207,24 +221,32 @@ func TestAttachmentDownloadTouchMenu(t *testing.T) {
 	for _, role := range []string{"assistant", "user"} {
 		t.Run(role, func(t *testing.T) {
 			app, s, _ := attachmentCardsRoleFixture(t, false, role, nsgotest.Size(320, 800), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}))
+			downloads := func() int { return previewValue(app, func() int { return len(s.downloads.tasks.GetUntracked()) }) }
 			app.Press("id:attachment-2")
 			app.WaitFor("id:attachment-download-action", time.Second)
 			full := app.Find("id:attachment-full-name")
-			if full.Text != strings.Repeat("long-filename-", 12)+".apk" || full.Bounds().Size.Height < 2*18 || len(s.downloads.tasks.GetUntracked()) != 0 {
+			if full.Text != strings.Repeat("long-filename-", 12)+".apk" || full.Bounds().Size.Height < 2*18 || downloads() != 0 {
 				t.Fatal("file menu did not wrap the full name above its download action", full.Bounds(), full.Text)
 			}
 			app.Screenshot("phone-attachment-menu-" + role)
 			app.Press("id:attachment-download-action")
 			app.WaitUntil(time.Second, func() bool {
-				return len(s.downloads.tasks.GetUntracked()) == 1 && !app.Exists("id:attachment-download-action")
+				return downloads() == 1 && !app.Exists("id:attachment-download-action")
 			})
 			app.Press("id:attachment-1")
 			app.WaitFor("id:image-preview", time.Second)
 			fullImage := app.Find("id:preview-filename")
-			if fullImage.Text != strings.Repeat("原图文件名", 14)+".png" || fullImage.Bounds().Size.Height < 36 || app.Exists("id:attachment-download-action") {
-				t.Fatal("preview did not show the full selected image name", fullImage.Bounds(), fullImage.Text)
+			if fullImage.Text != strings.Repeat("原图文件名", 14)+".png" || fullImage.Bounds().Size.Height > 24 || app.Exists("id:attachment-download-action") {
+				t.Fatal("preview should keep the selected image name on one line", fullImage.Bounds(), fullImage.Text)
 			}
-			if s.previewIndex.GetUntracked() != 1 || len(s.downloads.tasks.GetUntracked()) != 1 {
+			app.Press("id:preview-name-details")
+			app.WaitFor("id:preview-full-name", time.Second)
+			if details := app.Find("id:preview-full-name"); details.Text != fullImage.Text || details.Bounds().Size.Height <= fullImage.Bounds().Size.Height {
+				t.Fatal("tap did not reveal the full filename", details.Text, details.Bounds())
+			}
+			app.Press("id:preview-name-details")
+			app.WaitForGone("id:preview-full-name", time.Second)
+			if previewValue(app, s.previewIndex.GetUntracked) != 1 || downloads() != 1 {
 				t.Fatal("preview selected the wrong image or started another transfer")
 			}
 			app.Press("id:preview-previous")

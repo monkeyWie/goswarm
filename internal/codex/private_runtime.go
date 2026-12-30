@@ -18,8 +18,12 @@ import (
 	"github.com/monkeyWie/goswarm/internal/system"
 )
 
-func privateSocketPath(dir string) (string, error) {
-	return filepath.Abs(filepath.Join(dir, "codex-runtime", "host.sock"))
+func privateSocketPath(dir string, slot int) (string, error) {
+	name := "host.sock"
+	if slot != 0 {
+		name = fmt.Sprintf("host-%d.sock", slot)
+	}
+	return filepath.Abs(filepath.Join(dir, "codex-runtime", name))
 }
 
 func privateServerArgs(path string) []string {
@@ -28,12 +32,11 @@ func privateServerArgs(path string) []string {
 
 // Codex owns the socket rendezvous, validates local peers and refuses to bind
 // over a live server. The stable location scopes it to a single Hub data directory.
-func privateRuntime(ctx context.Context, cli, dir string, observe rpc.Observer) (*rpc.Client, string, error) {
-	path, err := privateSocketPath(dir)
-	if err != nil {
-		return nil, "", err
-	}
-	if _, err = os.Lstat(path); err == nil {
+func privateRuntime(ctx context.Context, cli, path string, fresh bool, observe rpc.Observer) (*rpc.Client, string, error) {
+	if _, err := os.Lstat(path); err == nil {
+		if fresh {
+			return nil, "", os.ErrExist
+		}
 		attempt, stop := context.WithTimeout(ctx, 2*time.Second)
 		client, err := dialPrivateRuntime(attempt, cli, path, observe)
 		stop()
@@ -136,8 +139,8 @@ func (c *privateProxyConn) Close() error {
 	return err
 }
 
-func loadedRuntimeThreads(ctx context.Context, c *rpc.Client) (map[string]bool, error) {
-	loaded := make(map[string]bool)
+func loadedRuntimeThreads(ctx context.Context, c *rpc.Client) (map[string]*rpc.Client, error) {
+	loaded := make(map[string]*rpc.Client)
 	cursor := ""
 	seen := map[string]bool{}
 	for len(seen) < 256 {
@@ -153,7 +156,7 @@ func loadedRuntimeThreads(ctx context.Context, c *rpc.Client) (map[string]bool, 
 			return nil, err
 		}
 		for _, id := range page.Data {
-			loaded[id] = true
+			loaded[id] = c
 		}
 		cursor = page.NextCursor
 		if cursor == "" {

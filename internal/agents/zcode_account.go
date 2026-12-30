@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -146,6 +147,45 @@ func zcodeBuiltinTablePath(def config.Agent, v2 string) string {
 	return best
 }
 
+// The CLI locks and refreshes its table in place. Never direct those writes
+// into the installed application. An empty path selects the CLI's own cache.
+func zcodeRuntimeTable(bundled, dir string) string {
+	path := filepath.Join(dir, zcodeBuiltinFile)
+	raw, err := os.ReadFile(bundled)
+	if err != nil {
+		return ""
+	}
+	if existing, err := os.ReadFile(path); err == nil {
+		if bytes.Equal(existing, raw) || zcodeTableRevision(existing) > zcodeTableRevision(raw) {
+			return path
+		}
+	}
+	if os.MkdirAll(dir, 0700) != nil {
+		return ""
+	}
+	file, err := os.CreateTemp(dir, ".builtin-*")
+	if err != nil {
+		return ""
+	}
+	defer os.Remove(file.Name())
+	_, err = file.Write(raw)
+	closeErr := file.Close()
+	if err != nil || closeErr != nil || os.Rename(file.Name(), path) != nil {
+		return ""
+	}
+	return path
+}
+
+func zcodeTableRevision(raw []byte) int {
+	var table struct {
+		Revision int `json:"revision"`
+	}
+	if json.Unmarshal(raw, &table) != nil {
+		return -1
+	}
+	return table.Revision
+}
+
 // zcodeNewestTable prefers the release the desktop refreshed over the one
 // bundled with the application, so an original conversation keeps its models.
 func zcodeNewestTable(bundled, v2 string) string {
@@ -158,11 +198,7 @@ func zcodeNewestTable(bundled, v2 string) string {
 		if err != nil {
 			return -1
 		}
-		var table zcodeBuiltinTable
-		if json.Unmarshal(raw, &table) != nil {
-			return -1
-		}
-		return table.Revision
+		return zcodeTableRevision(raw)
 	}
 	if read(cached) > read(bundled) {
 		return cached

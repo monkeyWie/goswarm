@@ -10,8 +10,15 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-func (s *State) scanView(cx *core.Scope, close func()) core.Node {
+func scanView(cx *core.Scope, close func(), accept func(Object)) core.Node {
 	l := locales.For(cx)
+	mounted := true
+	cx.Cleanup(func() { mounted = false })
+	deliver := func(code Object) {
+		if mounted {
+			accept(code)
+		}
+	}
 	errorText := core.NewSignal(cx, "")
 	pending := core.NewSignal(cx, "")
 	start := func() {
@@ -21,13 +28,16 @@ func (s *State) scanView(cx *core.Scope, close func()) core.Node {
 		pending.Set("camera")
 		errorText.Set("")
 		cx.ScanCode(core.ScanOptions{Kinds: []core.CodeKind{core.CodeQR}}, func(code *core.ScannedCode, err error) {
+			if !mounted {
+				return
+			}
 			pending.Set("")
 			switch {
 			case errors.Is(err, core.ErrNoScanner):
 				errorText.Set(l.ScanCameraUnavailable())
 			case err != nil:
 				errorText.Set(userErrorText(l, err))
-			case code != nil && !s.acceptQR(code.Text):
+			case code != nil && !acceptQR(code.Text, deliver):
 				errorText.Set(l.ScanInvalidDevice())
 			}
 		})
@@ -45,7 +55,7 @@ func (s *State) scanView(cx *core.Scope, close func()) core.Node {
 		}
 		pending.Set("gallery")
 		errorText.Set("")
-		s.scanPhoto(cx, func(message string) {
+		scanPhoto(cx, deliver, func(message string) {
 			errorText.Set(message)
 			pending.Set("")
 		})
@@ -53,7 +63,7 @@ func (s *State) scanView(cx *core.Scope, close func()) core.Node {
 	busy := func() bool { return pending.Get() != "" }
 	camera.Disabled, gallery.Disabled = busy, busy
 	manual := button(cx, "scan-manual", l.ScanEnterID(), lucide.Keyboard, "ghost", func() {
-		s.dialog.Set("connect")
+		accept(nil)
 	})
 	return modalDialog(cx, ui.Dialog{
 		TestID: "dialog-scan", Title: l.ScanDeviceCode(), Open: func() bool { return true },

@@ -10,14 +10,15 @@ import (
 )
 
 type PathOps[T comparable] struct {
-	Standby func(context.Context, T)
-	Mapping func(T, string) Mapping
-	Name    func(T) string
-	Signal  func(T) string // Empty for peers established independently of the control server.
-	Probe   func(context.Context, T) error
-	Select  func(context.Context, T, uint64) error
-	Closed  func(T) bool
-	Close   func(T)
+	Standby   func(context.Context, T)
+	Mapping   func(T, string) Mapping
+	Name      func(T) string
+	Signal    func(T) string // Empty for peers established independently of the control server.
+	Probe     func(context.Context, T) error
+	Select    func(context.Context, T, uint64) error
+	Closed    func(T) bool
+	Close     func(T)
+	OnSettled func(T)
 	// Recover starts a bounded replacement or P2P upgrade race into this pool.
 	// When directOnly is true, the caller only tries direct/P2P routes while
 	// leaving the active relay undisturbed. Recover must return once every
@@ -32,6 +33,7 @@ const (
 	selectionWindow     = 30 * time.Second
 	initialUpgradeDelay = 30 * time.Second
 	maxUpgradeDelay     = 5 * time.Minute
+	maxUpgradeAttempts  = 2
 	networkCheckPeriod  = 3 * time.Second
 )
 
@@ -66,6 +68,7 @@ type PathPool[T comparable] struct {
 	settled         bool
 	recovering      bool
 	recoveryFails   int
+	upgradeAttempts int
 	upgradeDelay    time.Duration
 	nextUpgrade     time.Time
 	lastNetwork     string
@@ -181,16 +184,24 @@ func (p *PathPool[T]) finishSelectionGen(gen uint64) {
 			p.paths[peer] = s
 		}
 	}
-	if active, ok := p.paths[p.active]; ok && active.failures < 2 && pathClass(active.name) == 1 && p.ops.Recover != nil && !p.recovering && p.nextUpgrade.IsZero() {
-		if p.upgradeDelay == 0 {
-			p.upgradeDelay = initialUpgradeDelay
+	var settledActive T
+	if active, ok := p.paths[p.active]; ok && active.failures < 2 {
+		settledActive = p.active
+		if pathClass(active.name) == 1 && p.ops.Recover != nil && !p.recovering && p.nextUpgrade.IsZero() && p.upgradeAttempts < maxUpgradeAttempts {
+			if p.upgradeDelay == 0 {
+				p.upgradeDelay = initialUpgradeDelay
+			}
+			p.nextUpgrade = time.Now().Add(p.upgradeDelay)
 		}
-		p.nextUpgrade = time.Now().Add(p.upgradeDelay)
 	}
 	p.mu.Unlock()
 	p.selection.Unlock()
 	for _, peer := range idle {
 		p.ops.Close(peer)
+	}
+	var zero T
+	if p.ops.OnSettled != nil && settledActive != zero {
+		p.ops.OnSettled(settledActive)
 	}
 }
 
@@ -239,21 +250,28 @@ func (p *PathPool[T]) finishRecovery(directOnly bool, winGen uint64) {
 	settleNow := false
 	if directOnly {
 		if activeClass >= 2 {
+			p.upgradeAttempts = 0
 			p.upgradeDelay = initialUpgradeDelay
 			p.nextUpgrade = time.Time{}
 		} else if activeClass == 1 {
-			if p.upgradeDelay == 0 {
-				p.upgradeDelay = initialUpgradeDelay
+			p.upgradeAttempts++
+			if p.upgradeAttempts < maxUpgradeAttempts {
+				if p.upgradeDelay == 0 {
+					p.upgradeDelay = initialUpgradeDelay
+				} else {
+					p.upgradeDelay = min(maxUpgradeDelay, p.upgradeDelay*2)
+				}
+				p.nextUpgrade = time.Now().Add(p.upgradeDelay)
 			} else {
-				p.upgradeDelay = min(maxUpgradeDelay, p.upgradeDelay*2)
+				p.nextUpgrade = time.Time{}
 			}
-			p.nextUpgrade = time.Now().Add(p.upgradeDelay)
 			settleNow = len(p.paths) <= 1
 		}
 	} else {
 		if activeClass > 0 {
 			p.recoveryFails = 0
 			if activeClass == 1 {
+				p.upgradeAttempts = 0
 				p.upgradeDelay = initialUpgradeDelay
 				p.nextUpgrade = time.Time{}
 			}
@@ -361,8 +379,15 @@ func (p *PathPool[T]) Diagnostics() (T, map[string]any) {
 		if p.ops.Closed != nil && p.ops.Closed(peer) {
 			continue
 		}
-		if p.ops.Signal != nil && p.ops.Signal(peer) == "connected" {
-			signal = "connected"
+		if p.ops.Signal != nil {
+			switch p.ops.Signal(peer) {
+			case "connected":
+				signal = "connected"
+			case "stopped":
+				if signal != "connected" && signal != "connecting" {
+					signal = "stopped"
+				}
+			}
 		}
 		name := p.ops.Name(peer)
 		if pathClass(name) == 0 {
@@ -556,6 +581,7 @@ func (p *PathPool[T]) choose(ctx context.Context) {
 				p.recovered = nil
 			}
 			if pathClass(sample.name) >= 2 {
+				p.upgradeAttempts = 0
 				p.upgradeDelay = initialUpgradeDelay
 				p.nextUpgrade = time.Time{}
 			}
@@ -607,6 +633,7 @@ func (p *PathPool[T]) monitor() {
 				if p.lastNetwork != "" && cur != p.lastNetwork {
 					netChanged = true
 					p.recoveryFails = 0
+					p.upgradeAttempts = 0
 				}
 				p.lastNetwork = cur
 			}
@@ -658,6 +685,7 @@ func (p *PathPool[T]) monitor() {
 				p.startRecoveryLocked(false)
 			case p.settled && activeClass == 1 && (netChanged || (!p.nextUpgrade.IsZero() && !time.Now().Before(p.nextUpgrade))):
 				if netChanged {
+					p.upgradeAttempts = 0
 					p.upgradeDelay = initialUpgradeDelay
 				}
 				p.startRecoveryLocked(true)

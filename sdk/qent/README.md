@@ -139,11 +139,11 @@ store.close();
 
 Use `mode: "auto"` for immediate relay access with a background WebRTC upgrade. Existing streams finish on the original path. The `"direct"` and `"relay"` modes restrict application traffic. Set `security: "always"` to force the overlay. An empty provider array disables direct upgrades. Custom [browser providers](browser/providers.ts) receive an abort signal for the attempt and channel lifetime. Stop pending work on abort. A dial accepts an optional third `AbortSignal` parameter for setup only. Writes are limited to 1 MiB per call. Reads return arbitrary byte chunks. Application framing belongs to the caller. A custom asynchronous [store](browser/store.ts) must support atomic revision checks. Protect IndexedDB as private identity storage.
 
-The [Worker package](worker/index.ts) exports `createWorker()` and `QentRoom`. Bind `ROOMS` to its Durable Object class following [the local configuration](worker/wrangler.jsonc). Set `ALLOWED_ORIGINS` to comma-separated exact browser origins. Same-origin access is allowed. For optional service-side policy, override the Worker room’s protected `admit(host, peer)` hook or configure the Go server’s `Admit` callback. Device records live on endpoints. No D1 database is needed for the room service. Worker rooms support WebSocket signaling and relay. Deploy Go endpoints separately for STUN and native transports.
+The [Worker package](worker/index.ts) exports `createWorker()` and `QentRoom`. Bind `ROOMS` to its Durable Object class following [the local configuration](worker/cloudflare.config.ts). Set `ALLOWED_ORIGINS` to comma-separated exact browser origins. Same-origin access is allowed. For optional service-side policy, override the Worker room’s protected `admit(host, peer)` hook or configure the Go server’s `Admit` callback. Device records live on endpoints. No D1 database is needed for the room service. Worker rooms support WebSocket signaling and relay. Deploy Go endpoints separately for STUN and native transports.
 
 ## Verification
 
-The repository's pinned development tooling provides TypeScript and Wrangler. The Go SDK runs independently from this directory. Set `QENT_CHROME` to a local Chrome or Chromium binary to run the complete local suite.
+The repository's pinned development tooling provides TypeScript, cf and Wrangler. The Go SDK runs independently from this directory. Set `QENT_CHROME` to a local Chrome or Chromium binary to run the complete local suite.
 
 ```sh
 go test ./...

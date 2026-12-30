@@ -140,6 +140,8 @@ func displayRecords(t Object) (Object, int) {
 				items = append(items, item)
 			case str(item, "type") == "turnDiff":
 				process = append(process, item)
+			case thinkingSummary(item) != "":
+				process = append(process, Object{"id": item["id"], "role": "reasoning", "reasoningSummary": item["reasoningSummary"]})
 			case visibleTool(item):
 				tool := Object{"id": item["id"], "role": "tool", "type": item["type"], "status": item["status"], "activities": item["activities"], "fileChanges": item["fileChanges"]}
 				// Adjacent live tools also render as one activity row.

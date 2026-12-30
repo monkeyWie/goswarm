@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/monkeyWie/goswarm/clients/nsgo/hubui/locales"
@@ -88,10 +89,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, device string, cached relay.R
 		})
 	}
 	addNode := func(r relay.Routes) {
-		for _, n := range r.Nodes() {
-			if n == nil || n.WSS == "" || n.Host != p.Host || n.Device != device || n.Role != "client" {
-				continue
-			}
+		for _, n := range r.ClientNodes(p.Host, device, true) {
 			for _, direct := range []bool{false, true} {
 				if direct && p.RelayOnly {
 					continue
@@ -114,12 +112,44 @@ func ConnectRoutes(ctx context.Context, p Pairing, device string, cached relay.R
 	if p.RelayOnly {
 		path = "Relay · WebSocket"
 	}
-	if !connectivity.SkipService(ctx) {
-		start("signal", path, "service", p.Relay, func(ctx context.Context) (*Client, error) { return Connect(ctx, p) })
-	}
+	assigned := cached.ClientNodes(p.Host, device, true)
+	hasWSSNode := len(assigned) > 0
 	addNode(cached)
+	if !connectivity.SkipService(ctx) {
+		if hasWSSNode {
+			wg.Go(func() {
+				timer := time.NewTimer(800 * time.Millisecond)
+				select {
+				case <-race.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+				if pool.Active() != nil {
+					return
+				}
+				start("signal", path, "service", p.Relay, func(ctx context.Context) (*Client, error) {
+					return Connect(ctx, p)
+				})
+			})
+		} else {
+			start("signal", path, "service", p.Relay, func(ctx context.Context) (*Client, error) {
+				return Connect(ctx, p)
+			})
+		}
+	}
 	if fetch != nil && !connectivity.SkipService(ctx) {
 		wg.Go(func() {
+			if hasWSSNode {
+				select {
+				case <-race.Done():
+					return
+				case <-time.After(800 * time.Millisecond):
+				}
+				if c := pool.Active(); c != nil && (assigned[0].ControlURL == "" || c.Path() == "P2P · WebRTC") {
+					return
+				}
+			}
 			if r := creds.Bootstrap(race, fetch); r != nil {
 				if p.SaveRoutes != nil {
 					_ = p.SaveRoutes(race, *r)

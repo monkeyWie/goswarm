@@ -30,7 +30,7 @@ func (s *State) compactWorkspace(cx *core.Scope) core.Node {
 					return s.conversation(cx, true)
 				}
 				return core.View{Style: fill, Children: []core.Node{
-					core.View{TestID: "compact-home-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(8, 12), FlexShrink: core.Shrink(0)}, Children: []core.Node{s.mobileMenuButton(cx), s.compactHistoryButtons(cx), s.brand(cx, 16, false), spacer(), s.restorePreviewButton(cx), s.downloadButton(cx)}},
+					core.View{TestID: "compact-home-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(8, 12), FlexShrink: core.Shrink(0)}, Children: []core.Node{s.mobileMenuButton(cx), s.compactHistoryButtons(cx), s.brandHome(cx, brandName(cx, 16)), spacer(), s.restorePreviewButton(cx), s.downloadButton(cx)}},
 					s.home(cx),
 				}}
 			})
@@ -91,7 +91,8 @@ func (s *State) showHome() {
 	}
 	s.sessionGeneration++
 	s.selected, s.transcript = nil, nil
-	s.messageRows, s.approvals, s.uploads = nil, nil, nil
+	s.messageRows, s.uploads = nil, nil
+	s.resetApprovals()
 	s.transcriptSyncing, s.transcriptLoading = false, false
 	s.draft.Set("")
 	s.closeMobileSidebar()

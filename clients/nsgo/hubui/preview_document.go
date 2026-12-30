@@ -15,6 +15,7 @@ import (
 const inlinePreviewBytes = 256 << 10
 
 type previewDocument struct {
+	localDir string // Set only when the displayed bytes came from a local working file.
 	markdown bool
 	virtual  bool
 	text     []string
@@ -22,7 +23,9 @@ type previewDocument struct {
 }
 
 func preparePreviewDocument(source string, markdown bool) *previewDocument {
-	d := &previewDocument{markdown: markdown, virtual: len(source) > inlinePreviewBytes}
+	// A short file can still hold many full-size photos. Mount those by row too.
+	virtual := len(source) > inlinePreviewBytes || markdown && strings.Count(source, "![") > 16
+	d := &previewDocument{markdown: markdown, virtual: virtual}
 	d.text = []string{source}
 	if d.virtual {
 		d.text = previewTextChunks(source)

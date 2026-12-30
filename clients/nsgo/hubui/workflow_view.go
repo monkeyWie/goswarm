@@ -124,17 +124,22 @@ func (s *State) workflowPanel(cx *core.Scope, get func() workflowGroup) core.Nod
 	id := core.Untracked(cx, get).cards[0].workflow
 	key := sessionIdentity(s.selected) + "\x00" + id
 	open := core.NewSignal(cx, s.workflowOpen[key])
-	title := locales.For(cx).Workflow()
 	summary := core.NewMemo(cx, func() workflowStatus { return workflowSummary(cx, get().cards) })
+	title := core.NewMemo(cx, func() string {
+		return cmp.Or(strings.TrimSpace(get().cards[0].workflowTitle), locales.For(cx).Workflow())
+	})
 	agents := core.NewMemoFunc(cx, func() []string { return workflowAgents(get().cards) }, slices.Equal[[]string])
-	heading := activityTitle(
-		singleLine(cx, func() string { return title }, 13, false),
-		core.Dynamic(func(cx *core.Scope) core.Node { return workflowIcons(cx, agents.Get()) }),
-	)
+	heading := core.Dynamic(func(cx *core.Scope) core.Node {
+		text := singleLine(cx, title.Get, 13, false)
+		text.TestID = "workflow-title"
+		v := activityTitle(text, core.Dynamic(func(cx *core.Scope) core.Node { return workflowIcons(cx, agents.Get()) }))
+		v.Tooltip = taskTooltip(cx, title.Get())
+		return v
+	})
 	toggle := core.View{TestID: "delegation-toggle-" + id, Expanded: open.Get,
 		LabelFunc: func() string {
 			status := summary.Get()
-			out := title + " · " + status.progress
+			out := title.Get() + " · " + status.progress
 			if status.badge.status != "" {
 				out += " · " + status.badge.status
 			}

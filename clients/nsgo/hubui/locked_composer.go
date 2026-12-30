@@ -68,6 +68,13 @@ func (s *State) sessionWriteAccess() sessionWriteAccess {
 func (s *State) lockedComposer(cx *core.Scope) core.Node {
 	l := locales.For(cx)
 	target, providerID, id := s.target, str(s.selected, "providerId"), str(s.selected, "id")
+	cowork := providerID == "claude-code" && str(s.selected, "sourceKind") == "cowork"
+	hint := l.LockedChatHint()
+	if cowork {
+		hint = l.LockedCoworkHint()
+	} else if providerID == "claude-code" && s.agentCapability("send") {
+		hint = l.LockedClaudeCodeHint()
+	}
 	key, generation := s.key(), s.sessionGeneration
 	current := func() bool {
 		return s.key() == key && s.sessionGeneration == generation && s.sessionWriteAccess() == writeLocked
@@ -142,7 +149,7 @@ func (s *State) lockedComposer(cx *core.Scope) core.Node {
 	title.Style.FontWeight = core.FontWeightSemibold
 	info := core.View{Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 		glyph(cx, lucide.LockKeyhole, 17),
-		core.View{Style: core.Style{Gap: 4, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{title, label(cx, l.LockedChatHint(), 13, true)}},
+		core.View{Style: core.Style{Gap: 4, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{title, label(cx, hint, 13, true)}},
 	}}
 	compact := core.NewSignal(cx, cx.Env().Window().Width < compactBreakpoint)
 	actions := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.Shrink(0)}, Children: []core.Node{
@@ -150,6 +157,10 @@ func (s *State) lockedComposer(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(24), Margin: core.Edges{Right: 8}}, StyleFunc: func() core.Style { return core.Style{Background: palette(cx).border} }}
 		}}, retryButton, fork,
 	}}
+	content := []core.Node{info}
+	if !cowork {
+		content = append(content, actions)
+	}
 	card := core.View{TestID: "locked-composer", OnLayout: func(b core.Bounds) { compact.Set(b.Size.Width < compactBreakpoint) }, Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(composerMaxWidth), FlexShrink: core.NoShrink, Padding: core.Symmetric(14, 18), CornerRadius: 18, BorderWidth: 1, Gap: 8}, StyleFunc: func() core.Style {
 		c := palette(cx)
 		return core.Style{Background: c.elevated, BorderColor: c.border}
@@ -159,7 +170,7 @@ func (s *State) lockedComposer(cx *core.Scope) core.Node {
 				return core.Style{Direction: core.Column, AlignItems: core.AlignStretch}
 			}
 			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter}
-		}, Children: []core.Node{info, actions}},
+		}, Children: content},
 		core.Show{When: func() bool { return feedback.Get() != "" }, Then: func(cx *core.Scope) core.Node { return dynamicText(cx, feedback.Get, 12, true) }},
 	}}
 	return core.View{Style: core.Style{AlignItems: core.AlignCenter, MinHeight: core.Pt(0), Padding: core.Edges{Top: 6, Left: 18, Right: 18, Bottom: 18}}, Children: []core.Node{s.messageQueueView(cx), card}}

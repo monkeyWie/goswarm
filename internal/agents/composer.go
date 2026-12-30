@@ -19,7 +19,7 @@ func (p *Provider) ProjectPermissions(ctx context.Context, cwd string) ([]provid
 	}
 	switch r := rt.(type) {
 	case *zcodeRuntime:
-		settings, err := r.workspaceModels(ctx, cwd)
+		settings, err := r.workspaceModels(ctx, cwd, false)
 		if err != nil {
 			return nil, err
 		}
@@ -63,8 +63,24 @@ func (p *Provider) ProjectModels(ctx context.Context, cwd string) ([]provider.Mo
 	if p.standardAgyCLI() {
 		return p.agyModels(ctx, cwd)
 	}
-	if z, ok := rt.(*zcodeRuntime); ok {
-		settings, err := z.workspaceModels(ctx, cwd)
+	// A long-lived readiness probe may predate the current login. These
+	// providers read the model catalogue only when a process starts.
+	switch probe := rt.(type) {
+	case *claudeRuntime, *piRuntime:
+		current, err := p.newRuntime(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		defer current.Close()
+		if claude, ok := probe.(*claudeRuntime); ok {
+			models := current.Models()
+			claude.mu.Lock()
+			claude.models = models
+			claude.mu.Unlock()
+		}
+		rt = current
+	case *zcodeRuntime:
+		settings, err := probe.workspaceModels(ctx, cwd, true)
 		return settings.models(), err
 	}
 	models := rt.Models()
@@ -106,7 +122,7 @@ func (p *Provider) ComposerControls(ctx context.Context, id, model string) ([]pr
 	return rt.controls(ctx, model)
 }
 func (p *Provider) ConfigureComposer(ctx context.Context, id string, change provider.ComposerChange) error {
-	if p.def.Protocol == "zcode" {
+	if p.def.Protocol == "zcode" || p.def.Protocol == "claude" {
 		access, err := p.SessionWriteAccess(ctx, id)
 		if err != nil {
 			return err
@@ -164,6 +180,13 @@ func (p *Provider) ConfigureComposer(ctx context.Context, id string, change prov
 		p.log.Publish(provider.StreamEvent{Kind: "composerSettings", SessionID: id})
 		return p.persist(id)
 	}
+	if _, ok := rt.(*claudeRuntime); ok {
+		if err := rt.configure(ctx, change); err != nil {
+			return err
+		}
+		p.log.Publish(provider.StreamEvent{Kind: "composerSettings", SessionID: id})
+		return p.persist(id)
+	}
 	if err := rt.configure(ctx, change); err != nil {
 		return err
 	}
@@ -210,13 +233,13 @@ func acpPermissionMode(agent, category, value string) provider.PermissionMode {
 			return provider.PermissionFull
 		}
 	case "default":
-		if agent == "claude-code" || agent == "gemini" || agent == "antigravity" || category != "mode" {
+		if agent == "gemini" || agent == "antigravity" || category != "mode" {
 			return provider.PermissionAsk
 		}
 	case "auto-review", "auto_review", "autoReview":
 		return provider.PermissionAutoReview
 	case "auto":
-		if agent == "claude-code" || agent == "antigravity" {
+		if agent == "antigravity" {
 			return provider.PermissionAutoReview
 		}
 	}

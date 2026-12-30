@@ -1,0 +1,55 @@
+---
+title: Google 与 GitHub 登录
+description: 为原生客户端和网页账号页选择登录入口，了解 OAuth 凭据应配置在哪里。
+---
+
+使用 Goswarm 官方服务（SaaS）的用户可以直接选择客户端提供的登录方式，无需申请 OAuth 凭据。自己编译客户端并连接官方服务时，可以在构建时选择显示 Google、GitHub、两者或都不显示。
+
+[开源自部署](/zh-CN/docs/self-hosting)的 Go 服务和 Cloudflare Worker 通过设备码配对，均不提供账号服务。给它们设置 OAuth 环境变量，或在客户端打开登录按钮，都无法启用第三方登录。
+
+## 选择登录入口
+
+两个入口默认关闭。原生 App 的构建配置决定其登录入口。网站构建配置同时控制 Web 控制台与账号页的登录入口。打开原生登录面板时，App 无需请求服务器来决定是否显示这两个按钮。修改配置后，请重新构建对应的客户端或网站。
+
+### GitHub Actions
+
+在负责构建的仓库中打开 **Settings → Secrets and variables → Actions → Variables → New repository variable**。
+
+- 将 `GOSWARM_GOOGLE_LOGIN` 设为 `true`，显示 Google 登录入口。
+- 将 `GOSWARM_GITHUB_LOGIN` 设为 `true`，显示 GitHub 登录入口。
+
+设为 `false` 或不配置时，对应入口关闭。PR 构建始终关闭两个入口。构建时无需填写 OAuth 凭据。
+
+### 本地构建
+
+从[本地开发](/zh-CN/docs/contributing/development)环境的仓库根目录运行。第一条命令只给 Android 开启 Google 入口，第二条命令给网站账号页开启两个入口。
+
+```sh
+GOSWARM_GOOGLE_LOGIN=true ./scripts/build.sh android_arm64
+GOSWARM_GOOGLE_LOGIN=true GOSWARM_GITHUB_LOGIN=true pnpm build:site
+```
+
+本地构建只读取开关，无需提供 Client ID 或 Client Secret。`pnpm build:web` 构建的是自部署控制台，不包含网站账号页。
+
+## 配置 SaaS 账号服务
+
+此步骤仅适用于维护账号服务的人员。为每个启用的登录方式注册 OAuth 应用，在服务端配置该应用的 Client ID 和 Client Secret，并在对应平台登记回调地址。示例中的 `https://example.com` 应替换为账号服务的公开地址，和 `BETTER_AUTH_URL` 一致。
+
+### Google
+
+- 服务端变量为 `GOOGLE_CLIENT_ID` 和 `GOOGLE_CLIENT_SECRET`。
+- 在 Google Cloud 的 Web 应用 OAuth 客户端中，将 `https://example.com/api/auth/callback/google` 添加到已获授权的重定向 URI。
+
+### GitHub
+
+- 服务端变量为 `GITHUB_CLIENT_ID` 和 `GITHUB_CLIENT_SECRET`。
+- 在 GitHub OAuth App 的 **Authorization callback URL** 中填写 `https://example.com/api/auth/callback/github`。
+
+将 Client Secret 保存在服务端的密钥存储中。不要写入源码、客户端构建参数或 `VITE_*` 变量。
+
+## 验证登录
+
+在登录页选择 Google 或 GitHub，按系统浏览器提示授权即可完成登录。取消授权后返回原页面，无需输入配对码。也可以直接在第三方登录按钮上方输入邮箱地址，选择**发送验证码**。
+
+- **找不到按钮**时，检查对应构建的开关和安装的版本。只修改服务端凭据不会改变已安装的 App。
+- **有按钮但无法登录**时，先检查当前服务是否支持账号，再由服务维护者核对凭据和完整回调地址。首次登录需要第三方提供已验证的邮箱。

@@ -236,12 +236,19 @@ func UseZCodeLogin(p *Provider) bool {
 	}
 	// One private store per provider. Hash the configured ID to keep it a path component.
 	dir := filepath.Join(p.dir, "agent-logins", fmt.Sprintf("zcode-%x", sha256.Sum256([]byte(p.id))))
-	p.zcodeLogin = newZCodeDesktopAuth(p.def, dir)
-	p.zcodeAuth = p.zcodeLogin
 	p.def.Env = maps.Clone(p.def.Env)
 	if p.def.Env == nil {
 		p.def.Env = map[string]string{}
 	}
+	if zcodeBundledCLI(p.def) {
+		resources := filepath.Dir(filepath.Dir(p.def.Args[0]))
+		bundled := filepath.Join(resources, "config", "provider", zcodeBuiltinFile)
+		if filepath.Clean(p.def.Env[zcodeBuiltinEnv]) == bundled {
+			p.def.Env[zcodeBuiltinEnv] = zcodeRuntimeTable(bundled, filepath.Join(dir, "runtime"))
+		}
+	}
+	p.zcodeLogin = newZCodeDesktopAuth(p.def, dir)
+	p.zcodeAuth = p.zcodeLogin
 	p.def.Env["ZCODE_CREDENTIALS_FILE"] = p.zcodeLogin.store.path
 	p.def.Env["ZCODE_CREDENTIAL_SECRET_FILE"] = p.zcodeLogin.store.secretPath()
 	p.def.Env["ZCODE_CREDENTIAL_SECRET"] = ""

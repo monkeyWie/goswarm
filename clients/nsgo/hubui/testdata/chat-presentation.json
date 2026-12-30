@@ -37,6 +37,16 @@
     "live": [false,false,true,false,true,true], "thinking": false
   },
   {
+    "name": "a public summary replaces the initial thinking placeholder",
+    "transcript": {
+      "turns": [{"id":"live","status":"inProgress","items":[
+        {"id":"u","role":"user","text":"Hi"},
+        {"id":"r","role":"reasoning","reasoningSummary":"Checking the file list"}
+      ]}]
+    },
+    "ids": ["live|u","live|r"], "roles": ["user","thinking"], "live": [false,true], "thinking": false
+  },
+  {
     "name": "thinking only before visible text or tool activity",
     "transcript": {
       "session": {"id":"session","providerId":"codex-app","status":"running"},

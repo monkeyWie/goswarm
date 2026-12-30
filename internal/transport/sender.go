@@ -151,7 +151,7 @@ func PriorityFor(ctx context.Context, size int) Priority {
 		return Bulk
 	case "terminal.input", "terminal.resize", "terminal.detach", "terminal.close", "terminal.closeStatus", "terminal.profiles",
 		"send", "steer", "interrupt", "decide", "create", "session.createMatched",
-		"queue.add", "queue.remove", "queue.resume", "quota.schedule", "quota.cancel", "composer.configure",
+		"queue.add", "queue.edit", "queue.remove", "queue.resume", "quota.schedule", "quota.edit", "quota.cancel", "composer.configure",
 		"session.rename", "session.fork", "session.detach", "session.delete",
 		"project.save", "project.sync", "directory.create", "directory.workspace":
 		return Interactive

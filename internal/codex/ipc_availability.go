@@ -28,7 +28,7 @@ func (b *appIPC) clearOwnerUnreachable(id string) {
 func (b *appIPC) markOwnerUnreachable(id string, started time.Time, conn *codexipc.Client) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if conn != b.conn || b.owned[id] != nil && b.backendAlive() {
+	if conn != b.conn || b.owned[id] != nil && b.backendAlive(id) {
 		return false
 	}
 	if f := b.followed[id]; f != nil && f.lastOwnerContact.After(started) {

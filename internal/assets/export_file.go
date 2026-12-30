@@ -105,9 +105,8 @@ func (s *Store) indexFile(ctx context.Context, r *record, file *os.File, root, r
 		}
 	}
 	if r.Meta.Kind == "image" && r.Meta.Size <= MaxFileSize {
-		if cfg, ok := thumbnailConfig(io.NewSectionReader(file, 0, r.Meta.Size)); ok {
-			r.Meta.Width, r.Meta.Height, r.Meta.Thumbnail = cfg.Width, cfg.Height, true
-		}
+		cfg, ok := thumbnailConfig(io.NewSectionReader(file, 0, r.Meta.Size))
+		r.Meta.Width, r.Meta.Height, r.Meta.Thumbnail = cfg.Width, cfg.Height, ok
 	}
 	r.File = source
 	return nil

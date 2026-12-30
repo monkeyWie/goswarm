@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="goswarm-obsidian" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#18181b"/>
+      <stop offset="100%" stop-color="#09090b"/>
+    </linearGradient>
+    <linearGradient id="goswarm-graphite" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#52525b"/>
+      <stop offset="100%" stop-color="#2e2e36"/>
+    </linearGradient>
+  </defs>
+  <!-- Goswarm W1 A2-Pure origami pointer formation on a transparent 1024x1024 master canvas -->
+  <g transform="translate(512 512) scale(1.06) translate(-504 -524)">
+    <path d="M 346 354 L 176 428 L 244 442 L 244 504 L 254 442 Z" fill="url(#goswarm-obsidian)"/>
+    <path d="M 346 354 L 254 442 L 244 504 Z" fill="url(#goswarm-graphite)"/>
+    <path d="M 540 322 L 352 402 L 428 418 L 428 486 L 438 418 Z" fill="url(#goswarm-obsidian)"/>
+    <path d="M 540 322 L 438 418 L 428 486 Z" fill="url(#goswarm-graphite)"/>
+    <path d="M 822 250 L 292 662 L 535 572 L 558 804 L 580 564 Z" fill="url(#goswarm-obsidian)"/>
+    <path d="M 822 250 L 580 564 L 558 804 Z" fill="url(#goswarm-graphite)"/>
+  </g>
+</svg>

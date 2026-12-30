@@ -11,10 +11,10 @@ import (
 )
 
 var (
-	composerDropInstalled atomic.Bool
-	composerDropInstaller = sync.OnceValue(func() objc.ID {
-		class, err := objc.RegisterClass("GoswarmComposerDropInstaller", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{{
-			Cmd: objc.RegisterName("install:"), Fn: installComposerDrop,
+	composerEditorInstalled atomic.Bool
+	composerEditorInstaller = sync.OnceValue(func() objc.ID {
+		class, err := objc.RegisterClass("GoswarmComposerEditorInstaller", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{{
+			Cmd: objc.RegisterName("install:"), Fn: installComposerEditor,
 		}})
 		if err != nil {
 			panic(err)
@@ -23,21 +23,20 @@ var (
 	})
 )
 
-// ConfigureComposerDrop runs once a native editor is mounted. AppKit otherwise
-// lets NSTextView insert a Finder item's path before the surrounding drop area
-// gets a chance to import the file.
-func ConfigureComposerDrop() {
-	if composerDropInstalled.Load() || objc.GetClass("NSApplication") == 0 {
+// ConfigureComposerEditor installs the AppKit hooks once the first home
+// or conversation composer has mounted its native multiline editor.
+func ConfigureComposerEditor() {
+	if composerEditorInstalled.Load() || objc.GetClass("NSApplication") == 0 {
 		return
 	}
 	sel := objc.RegisterName
-	composerDropInstaller().Send(sel("performSelectorOnMainThread:withObject:waitUntilDone:"), sel("install:"), objc.ID(0), false)
+	composerEditorInstaller().Send(sel("performSelectorOnMainThread:withObject:waitUntilDone:"), sel("install:"), objc.ID(0), false)
 }
 
 var observingComposerWindow bool // AppKit main thread only
 
-func installComposerDrop(installer objc.ID, cmd objc.SEL, _ objc.ID) {
-	if composerDropInstalled.Load() {
+func installComposerEditor(installer objc.ID, cmd objc.SEL, _ objc.ID) {
+	if composerEditorInstalled.Load() {
 		return
 	}
 	sel := objc.RegisterName
@@ -52,10 +51,12 @@ func installComposerDrop(installer objc.ID, cmd objc.SEL, _ objc.ID) {
 		observingComposerWindow = true
 	}
 	fieldID := objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), "chat-input")
+	homeID := objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), "home-input")
 	textView := objc.GetClass("NSTextView")
 	var find func(objc.ID, bool) objc.ID
 	find = func(view objc.ID, inField bool) objc.ID {
-		inField = inField || objc.Send[bool](view.Send(sel("accessibilityIdentifier")), sel("isEqual:"), fieldID)
+		id := view.Send(sel("accessibilityIdentifier"))
+		inField = inField || objc.Send[bool](id, sel("isEqual:"), fieldID) || objc.Send[bool](id, sel("isEqual:"), homeID)
 		if inField && objc.Send[bool](view, sel("isKindOfClass:"), textView) {
 			return view
 		}
@@ -72,8 +73,10 @@ func installComposerDrop(installer objc.ID, cmd objc.SEL, _ objc.ID) {
 		if editor := find(root, false); editor != 0 && objc.Class(editor.Send(sel("class"))).SuperClass() == textView {
 			// Only extend the mounted control's subclass. Other editors of
 			// that class still use NSTextView's normal drag handling.
-			installComposerDragMethods(objc.Class(editor.Send(sel("class"))), fieldID)
-			composerDropInstalled.Store(true)
+			class := objc.Class(editor.Send(sel("class")))
+			installEditorUndo(class)
+			installComposerDragMethods(class, fieldID)
+			composerEditorInstalled.Store(true)
 			center.Send(sel("removeObserver:"), installer)
 			return
 		}

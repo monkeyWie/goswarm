@@ -233,6 +233,9 @@ func (f *feedbackAPI) Call(ctx context.Context, method string, p Object, target 
 		if _, hasDeadline := ctx.Deadline(); hasDeadline {
 			return nil, errors.New("UI action added a redundant timeout")
 		}
+		if method == "client.call" {
+			p = r
+		}
 		request := feedbackRequest{method: method, params: copyObject(p), result: make(chan error, 1)}
 		select {
 		case f.requests <- request:
@@ -343,21 +346,32 @@ func TestApprovalFeedbackPreventsConflictsWithoutBlockingOtherApprovals(t *testi
 	app, s, f := feedbackFixture(t)
 	app.Post(func() {
 		s.cx.Post(func() {
-			s.approvals = []Object{{"id": "first", "params": Object{"title": "First request"}}, {"id": "second", "params": Object{"title": "Second request"}}}
+			s.setApprovals([]Object{commandApproval("first"), commandApproval("second")})
 			s.changed()
 		})
 	})
 	app.WaitFor("id:approve-first", time.Second)
+	app.WaitFor("text:1/2", time.Second)
+	if app.Exists("id:approve-second") || !app.Find("id:approval-previous").Props.Disabled {
+		t.Fatal("only the first request should appear")
+	}
 	app.Press("id:approve-first")
 	first := awaitFeedback(t, f)
 	app.WaitFor("id:approval-loading-first", time.Second)
-	if !app.Find("id:deny-first").Props.Disabled || app.Find("id:approve-second").Props.Disabled {
+	if !app.Find("id:deny-first").Props.Disabled || !app.Find("id:approval-all").Props.Disabled {
 		t.Fatal("approval pending state is not scoped to its request")
 	}
 	app.PressAt("id:deny-first", core.Point{X: 8, Y: 8})
 	if len(f.requests) != 0 {
 		t.Fatal("conflicting approval was submitted")
 	}
+	app.Press("id:approval-next")
+	app.WaitFor("text:2/2", time.Second)
+	if app.Exists("id:approve-first") || app.Find("id:approve-second").Props.Disabled || !app.Find("id:approval-next").Props.Disabled {
+		t.Fatal("second request must be independently actionable")
+	}
+	app.Press("id:approval-previous")
+	app.WaitFor("id:approval-loading-first", time.Second)
 	first.result <- errors.New("Fixture approval failed")
 	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:approval-loading-first") })
 	app.WaitFor("id:approve-first", time.Second)
@@ -366,6 +380,9 @@ func TestApprovalFeedbackPreventsConflictsWithoutBlockingOtherApprovals(t *testi
 	retry.result <- nil
 	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:approve-first") })
 	app.WaitFor("id:approve-second", time.Second)
+	if app.Exists("id:approval-all") || app.Exists("id:approval-next") {
+		t.Fatal("single request retained pager")
+	}
 }
 
 func TestTouchRowsShowPressFeedbackAndIconNames(t *testing.T) {

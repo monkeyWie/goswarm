@@ -15,6 +15,7 @@ type modelBrowse struct {
 	source, agent, model, effort string
 	workspace                    string
 	models                       []Object
+	modelChosen                  bool
 	loading                      bool
 	err                          string
 }
@@ -33,9 +34,11 @@ func (b *modelBrowse) effortControl() Object {
 func catalogueView(b *modelBrowse, value any, err error) *modelBrowse {
 	next := *b
 	next.setCatalogue(value, err)
+	next.modelChosen = false
 	for _, m := range next.models {
 		if str(m, "id") == b.model {
 			next.model = b.model
+			next.modelChosen = b.modelChosen
 			for _, choice := range objects(next.effortControl()["choices"]) {
 				if str(choice, "id") == b.effort {
 					next.effort = b.effort
@@ -67,6 +70,7 @@ func (s *State) browseModels(cx *core.Scope, view *core.Signal[*modelBrowse], ag
 	pending := &modelBrowse{source: s.key(), agent: agent, loading: true}
 	if refresh {
 		pending.models, pending.model, pending.effort = previous.models, previous.model, previous.effort
+		pending.modelChosen = previous.modelChosen
 	}
 	view.Set(pending)
 	ctx, cancel := context.WithCancel(s.ctx)
@@ -74,10 +78,11 @@ func (s *State) browseModels(cx *core.Scope, view *core.Signal[*modelBrowse], ag
 		v, err := s.draftModels.read(ctx, s.api, composerDestination{target, agent, path}, refresh)
 		cx.Post(func() {
 			defer cancel()
-			if ctx.Err() == context.Canceled || view.GetUntracked() != pending || s.key() != pending.source {
+			current := view.GetUntracked()
+			if ctx.Err() != nil || current == nil || current.source != pending.source || current.agent != agent || s.key() != pending.source {
 				return
 			}
-			view.Set(catalogueView(pending, v, err))
+			view.Set(catalogueView(current, v, err))
 		})
 	}()
 	return cancel
@@ -112,6 +117,9 @@ func (b *modelBrowse) setCatalogue(value any, err error) {
 
 func (s *State) setDraftBrowseChoice(d *projectDraft, pick *modelBrowse) {
 	d.Model, d.Effort = pick.model, pick.effort
+	if d.History != nil && !pick.modelChosen && pick.effort == "" {
+		d.Model = ""
+	}
 	s.model, s.models = pick.model, pick.models
 	s.updateProjectEffort(d)
 	s.saveProjectDrafts()

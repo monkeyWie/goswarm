@@ -131,3 +131,66 @@ func TestSharedSkillAvoidsForeignLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeSkillDirectories(t *testing.T) {
+	home := t.TempDir()
+	external := filepath.Join(t.TempDir(), "configs", "Claude Work")
+	custom := filepath.Join(home, "profiles", "claude")
+	roots := []string{custom, external, custom, filepath.Join(home, ".claude"), filepath.Join(home, ".goswarm")}
+	source, err := reconcileSkills(home, managed([]byte("fixture")), roots...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := []string{custom, external, filepath.Join(home, ".claude"), filepath.Join(home, ".agents")}
+	for _, base := range links {
+		info, err := os.Stat(filepath.Join(base, "skills", "goswarm", "SKILL.md"))
+		if err != nil || !os.SameFile(original, info) {
+			t.Fatal("skill not shared", base, err)
+		}
+	}
+	if _, err := reconcileSkills(home, nil, roots...); err != nil {
+		t.Fatal(err)
+	}
+	for _, base := range links {
+		if _, err := os.Lstat(filepath.Join(base, "skills", "goswarm")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("entry survived cleanup", base, err)
+		}
+	}
+}
+
+func TestClaudeSkillPreservesUnmanagedRoots(t *testing.T) {
+	home := t.TempDir()
+	other := t.TempDir()
+	redirect := filepath.Join(home, "redirect")
+	if err := linkSkillDir(other, redirect); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(redirect)
+	custom := filepath.Join(home, "existing")
+	own := filepath.Join(custom, "skills", "goswarm", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(own), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(own, []byte("personal"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bases := []string{custom, filepath.Join(redirect, "profile"), "relative"}
+	_, err := reconcileSkills(home, managed([]byte("fixture")), bases...)
+	if !errors.Is(err, os.ErrInvalid) || !errors.Is(err, os.ErrExist) || !errors.Is(err, os.ErrPermission) {
+		t.Fatal("missing configuration conflict", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude", "skills", "goswarm", "SKILL.md")); err != nil {
+		t.Fatal("conflict blocked default install", err)
+	}
+	_, _ = reconcileSkills(home, nil, bases...)
+	if data, err := os.ReadFile(own); err != nil || string(data) != "personal" {
+		t.Fatal("overwrote user skill", err)
+	}
+	if entries, err := os.ReadDir(other); err != nil || len(entries) > 0 {
+		t.Fatal("wrote through a redirect", err)
+	}
+}

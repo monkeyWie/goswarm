@@ -164,12 +164,17 @@ func (s *State) settingsPage(cx *core.Scope, id string) core.Node {
 		linked := core.NewMemo(cx, func() bool { s.read(); return flag(s.accountStatus, "linked") })
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			if !linked.Get() {
-				return settingsAction(cx, "settings-account", l.SignInTitle(), lucide.LogIn, nil, func() { s.openSettingsDialog("account") })
+				login := button(cx, "settings-account", l.ConfirmLogin(), nil, "primary", func() {
+					s.openSettingsDialog("account")
+				}).(core.View)
+				login.Style.MinHeight = core.Pt(choose(ui.Touch(cx), core.Points(44), 36))
+				login.Style.Padding = core.Symmetric(8, 18)
+				return settingsLine(s.accountAvatar(cx, 44), label(cx, l.SignedOut(), 15, false), login)
 			}
 			logout := s.logoutButton(cx, func() {})
 			logout.Style.AlignSelf = core.AlignStart
 			logout.Style.MinHeight = core.Pt(44)
-			return core.View{Style: core.Style{Gap: 20, Padding: core.Symmetric(12, 0)}, Children: []core.Node{s.accountIdentity(cx), sectionDivider(cx), logout}}
+			return core.View{Style: core.Style{Gap: 20, Padding: core.Symmetric(12, 0)}, Children: []core.Node{s.accountIdentity(cx), s.billingEntry(cx, true), sectionDivider(cx), logout}}
 		})
 	case "about":
 		return s.aboutSettings(cx)
@@ -241,12 +246,19 @@ func (s *State) aboutSettings(cx *core.Scope) core.Node {
 		}(),
 		versionPill,
 	}}
-	return core.Group{
+	about := core.Group{
 		settingsLine(compactBrandMark(cx, 38), core.Group{heading, label(cx, l.SettingsTagline(), 13, true)}, nil),
 		sectionDivider(cx),
+	}
+	if s.supportsFeatureTour() {
+		about = append(about, settingsAction(cx, "settings-tour", l.TourReplay(), lucide.CirclePlay, nil, func() {
+			s.openSettingsDialog(featureTourID)
+		}))
+	}
+	return append(about,
 		link("settings-docs", l.SettingsDocs(), docsURL, lucide.BookOpen),
 		link("settings-source", l.SettingsSource(), "https://github.com/monkeyWie/goswarm", lucide.GitBranch),
-	}
+	)
 }
 
 func (s *State) connectionSettings(cx *core.Scope) core.Node {
@@ -530,10 +542,11 @@ func (s *State) appearanceSettings(cx *core.Scope) core.Node {
 	}
 
 	// Storage
-	storageNodes := []core.Node{
-		settingsGroupTitle(cx, l.SettingsStorage()),
-		s.cacheSettingsRow(cx),
+	storageNodes := []core.Node{settingsGroupTitle(cx, l.SettingsStorage())}
+	if !isWeb() {
+		storageNodes = append(storageNodes, s.downloadFolderSetting(cx))
 	}
+	storageNodes = append(storageNodes, s.cacheSettingsRow(cx))
 
 	children := append([]core.Node{}, appearanceNodes...)
 	children = append(children, sectionDivider(cx), settingsGroupTitle(cx, l.SettingsLanguageSection()), langRow)

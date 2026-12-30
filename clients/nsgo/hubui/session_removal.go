@@ -76,6 +76,22 @@ func (s *State) removalSummary(cx *core.Scope, ss Object) core.Node {
 		Children: []core.Node{icon, details}}
 }
 
+func (s *State) canDeleteOriginal(ss Object) bool {
+	if !flag(s.sessionMenuCapabilities(ss), "sessionDelete") || str(ss, "sourceKind") == "cowork" {
+		return false
+	}
+	if str(ss, "providerId") == "claude-code" {
+		for _, current := range s.sessions {
+			if sessionIdentity(current) == sessionIdentity(ss) {
+				ss = current
+				break
+			}
+		}
+		return reportedWriteAccess(ss) != writeLocked
+	}
+	return true
+}
+
 func (s *State) removeSessionDialog(cx *core.Scope) core.Node {
 	ss := copyObject(s.removalTarget)
 	key := sessionIdentity(ss)
@@ -97,13 +113,13 @@ func (s *State) removeSessionDialog(cx *core.Scope) core.Node {
 		if reason := s.removalBlocked(ss); reason != "" {
 			return reason
 		}
-		if deleteOriginal.Get() && !flag(s.sessionMenuCapabilities(ss), "sessionDelete") {
+		if deleteOriginal.Get() && !s.canDeleteOriginal(ss) {
 			return l.RemovalDeleteUnsupported()
 		}
 		return ""
 	}
 	body := []core.Node{s.removalSummary(cx, ss)}
-	if !draft && flag(s.sessionMenuCapabilities(ss), "sessionDelete") {
+	if !draft && s.canDeleteOriginal(ss) {
 		option := ui.Checkbox{TestID: "delete-original-session", Text: l.RemovalDeleteOriginal(), Checked: deleteOriginal.Get,
 			HintFunc: func() string { return choose(deleteOriginal.Get(), l.RemovalIrreversible(), "") },
 			Disabled: func() bool { return pending() || s.uncertainRemovals[key] },
@@ -120,6 +136,9 @@ func (s *State) removeSessionDialog(cx *core.Scope) core.Node {
 	body = append(body, core.Dynamic(func(cx *core.Scope) core.Node {
 		if reason := cmp.Or(blocked(), failure.Get()); reason != "" {
 			return label(cx, reason, 13, true)
+		}
+		if deleteOriginal.Get() && str(ss, "providerId") == "claude-code" {
+			return label(cx, l.RemovalClaudeHint(), 13, true)
 		}
 		if draft {
 			return label(cx, l.RemovalDraftHint(), 13, true)

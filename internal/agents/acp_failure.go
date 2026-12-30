@@ -13,7 +13,7 @@ import (
 
 // Only interpret the RPC rejection itself. Assistant responses, tool output
 // and transport diagnostics are not account or billing evidence.
-func (r *acpRuntime) mapRequestError(err error, account provider.Usage) error {
+func (r *acpRuntime) mapRequestError(err error) error {
 	var rejection *acp.RequestError
 	if !errors.As(err, &rejection) || rejection == nil {
 		return err
@@ -24,13 +24,6 @@ func (r *acpRuntime) mapRequestError(err error, account provider.Usage) error {
 	data, _ := rejection.Data.(map[string]any)
 	var code string
 	switch {
-	case r.host.id == "claude-code":
-		code = claudeFailureCode(data)
-		if code == provider.UsageLimitExceeded {
-			// A rejected first request can omit usage_update. Use the
-			// same account-bound observation as the Usage panel.
-			r.observeUsage(account, data["rateLimit"])
-		}
 	case r.host.standardAgyCLI() || r.host.id == "gemini":
 		code = googleFailureCode(data, rejection.Message)
 	}
@@ -63,41 +56,6 @@ func (r *acpRuntime) mapRequestError(err error, account provider.Usage) error {
 		}
 	}
 	return &turnFailure{code, provider.FailureMessage(code)}
-}
-
-// claude-agent-acp's turnErrorData includes rateLimit on rate_limit
-// failures. A burst 429 alone does not mean the plan was exhausted.
-func claudeFailureCode(data map[string]any) string {
-	if data["reason"] == "claude_subscription_not_supported" {
-		return provider.PlanUnavailable
-	}
-	switch data["errorKind"] {
-	case "rate_limit":
-		limit, _ := data["rateLimit"].(map[string]any)
-		if limit["errorCode"] == "credits_required" {
-			return provider.InsufficientBalance
-		}
-		if limit["status"] == "rejected" {
-			switch limit["rateLimitType"] {
-			case "five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_overage_included":
-				return provider.UsageLimitExceeded
-			}
-			if limit["overageDisabledReason"] == "out_of_credits" {
-				return provider.InsufficientBalance
-			}
-			return provider.BillingIssue
-		}
-		return provider.RateLimitExceeded
-	case "authentication_failed":
-		return provider.Unauthorized
-	case "oauth_org_not_allowed", "account_on_hold", "verification_required":
-		return provider.AccountRestricted
-	case "billing_error":
-		return provider.BillingIssue
-	case "overloaded":
-		return provider.ServerOverloaded
-	}
-	return ""
 }
 
 // Google Cloud Code distinguishes rate, account quota and model capacity

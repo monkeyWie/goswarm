@@ -110,17 +110,19 @@ func activityType(kind string) activityAppearance {
 
 // The mask travels across a stationary copy, counter-translated on the
 // same native clock. Only the original content is interactive and accessible.
-func sweepHighlight(cx *core.Scope, id string, width func() core.Points, radius core.Points, copyNode func(core.Style) core.Node) core.Node {
+func sweepHighlight(cx *core.Scope, id string, width func() core.Points, size core.Points, copyNode func(core.Style) core.Node) core.Node {
 	phase := core.NewAnimatedValue(cx, 0)
 	cx.StartAnimation(core.ValueKeyframes(phase, core.KeyframeTiming{Duration: 2 * time.Second, Easing: core.BezierEasing(core.Linear), Iterations: core.Forever}, core.Stops(0, 1)...), nil)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		w := width()
-		half := min(radius, w/2)
-		x := ui.Lerp(phase, float64(-3*half), float64(w+half))
+		band := min(w*0.4, 36)
+		// Keep the sweep speed independent of the visible band's width.
+		overscan := min(w, 8*size)
+		x := ui.Lerp(phase, float64(-overscan-band/2), float64(w+overscan-band/2))
 		mask := core.LinearGradient(90, ui.White(0), ui.White(.15), ui.White(.5), ui.White(.85), ui.White(1), ui.White(.85), ui.White(.5), ui.White(.15), ui.White(0))
 		style := core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Width: core.Pt(w), Animated: &core.AnimatedStyle{TranslateX: core.Mul(x, core.Constant(-1))}}
 		return core.View{TestID: id, PointerEvents: core.PointerEventsNone, ImportantForAccessibility: core.ImportantNoHideDescendants,
-			Style:    core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), Width: core.Pt(2 * half), Mask: &mask, Overflow: core.Hidden, Animated: &core.AnimatedStyle{TranslateX: x}},
+			Style:    core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), Width: core.Pt(band), Mask: &mask, Overflow: core.Hidden, Animated: &core.AnimatedStyle{TranslateX: x}},
 			Children: []core.Node{copyNode(style)}}
 	})
 }
@@ -133,7 +135,7 @@ func activityText(cx *core.Scope, title func() string, size core.Points, maxLine
 	base.OnLayout = func(b core.Bounds) { width.Set(b.Size.Width) }
 	return core.View{Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Overflow: core.Hidden}, Children: []core.Node{
 		base, core.Show{When: func() bool { return running() && !cx.Env().ReduceMotion() && width.Get() > 0 }, Then: func(cx *core.Scope) core.Node {
-			return sweepHighlight(cx, "activity-sweep", width.Get, 4*size, func(style core.Style) core.Node {
+			return sweepHighlight(cx, "activity-sweep", width.Get, size, func(style core.Style) core.Node {
 				ink := base
 				ink.OnLayout = nil
 				ink.Style = ink.Style.Merge(style)
@@ -187,4 +189,52 @@ func integrationSteps(cx *core.Scope, get func() Message) core.Node {
 			})
 		}}
 	}}}}
+}
+
+func (s *State) liveActivity(m Message) bool {
+	return m.Live && s.connected() && len(s.approvals) == 0 && s.reading == nil
+}
+
+// A nil open signal denotes a status without any details to disclose.
+func activityHeadingView(cx *core.Scope, id string, open *core.Signal[bool], summary func() activitySummary, active func() bool) core.Node {
+	hover := core.NewSignal(cx, false)
+	color := func() core.Color {
+		if hover.Get() {
+			return ui.Mix(palette(cx).mutedText, palette(cx).foreground, .65)
+		}
+		return palette(cx).mutedText
+	}
+	title := func() string { return summary().title }
+	kind := core.Untracked(cx, summary).kind
+	lines := choose(kind == "integration", 2, 1)
+	size := choose(kind == "think", core.Points(13), core.Points(12))
+	icon := core.Icon{SVGFunc: func() *core.SVG { return activityType(summary().kind).icon() },
+		Style:     core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.Shrink(0)},
+		StyleFunc: func() core.Style { return core.Style{Color: color()} }}
+	header := core.View{TestID: id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Padding: core.Symmetric(8, 0), CornerRadius: 8},
+		Children: []core.Node{icon, activityText(cx, title, size, lines, color, active)}}
+	if open == nil {
+		return header
+	}
+	header.Role, header.LabelFunc = core.RoleButton, title
+	header.ShowsExpanded, header.Expanded = true, open.Get
+	header.OnMouseEnter = func(core.MouseEvent) { hover.Set(true) }
+	header.OnMouseLeave = func(core.MouseEvent) { hover.Set(false) }
+	header.OnPress = func(core.PressEvent) { open.Set(!open.Get()) }
+	header.StyleFunc = func() core.Style {
+		return core.Style{Active: &core.Style{Opacity: core.Alpha(.65)}, FocusVisible: &core.Style{OutlineWidth: 2, OutlineColor: palette(cx).focus}}
+	}
+	disclosure := func() bool { return summary().kind == "integration" || summary().kind == "think" }
+	header.Children = append(header.Children, core.Show{When: func() bool { return disclosure() || open.Get() }, Then: func(*core.Scope) core.Node {
+		return core.Icon{SVGFunc: func() *core.SVG {
+			if !disclosure() {
+				return lucide.ChevronUp()
+			}
+			if open.Get() {
+				return lucide.ChevronDown()
+			}
+			return lucide.ChevronRight()
+		}, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.Shrink(0)}, StyleFunc: func() core.Style { return core.Style{Color: color()} }}
+	}})
+	return header
 }

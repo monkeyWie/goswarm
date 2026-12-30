@@ -33,6 +33,11 @@ func fetchUsage(ctx context.Context, api API, route usageRoute, options Object) 
 func readUsage(ctx context.Context, api API, sources []usageEntry, manual bool, publish func(int, provider.Usage, bool)) {
 	groups := map[string][]int{}
 	for i, source := range sources {
+		// An offline reading can be displayed but must never win discovery
+		// or be copied to another device during a live refresh.
+		if source.snapshotOnly {
+			continue
+		}
 		groups[source.id] = append(groups[source.id], i)
 	}
 	workers := make(chan struct{}, 6)

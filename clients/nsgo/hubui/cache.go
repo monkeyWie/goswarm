@@ -272,6 +272,13 @@ func (s *State) cataloguePending() bool {
 	if s.cacheLoading {
 		return true
 	}
+	// Cached providers alone cannot confirm that a connected device is empty.
+	for _, d := range s.devices {
+		id := str(d, "id")
+		if c := s.catalogues[id]; (c == nil || !c.loaded) && s.connectionReady(id) {
+			return true
+		}
+	}
 	if s.polling {
 		if len(s.catalogues) == 0 {
 			return true
@@ -283,7 +290,7 @@ func (s *State) cataloguePending() bool {
 		}
 	}
 	for _, h := range s.connections {
-		if h.reconnecting {
+		if h.reconnecting && (h.retryFailures == 0 || h.attempt != nil && !flag(h.attempt.params, "automatic")) && !s.anyConnected() {
 			return true
 		}
 	}

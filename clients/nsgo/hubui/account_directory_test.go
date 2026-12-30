@@ -399,3 +399,77 @@ func TestHealthyDirectoryUsesCombinedSnapshotsAndSkipsConnectedPresence(t *testi
 		t.Fatalf("snapshot=%d list=%d presence=%d", f.snapshots.Load(), f.lists.Load(), f.presence.Load())
 	}
 }
+
+type reloginFixture struct {
+	*mobileAccountFixture
+	cached atomic.Int32
+}
+
+func (f *reloginFixture) Call(ctx context.Context, method string, p Object, target string, r Object) (any, error) {
+	switch method {
+	case "client.reconnect":
+		f.cached.Add(1)
+		return nil, errors.New("PAIRING_REQUIRED")
+	case "client.list":
+		if list := f.list(); len(list) > 1 {
+			return list[1:], nil
+		}
+		return []Object{savedAccountHost()}, nil
+	}
+	return f.mobileAccountFixture.Call(ctx, method, p, target, r)
+}
+
+func savedAccountHost() Object {
+	return Object{"id": "first", "service": DefaultService, "connectionId": "first", "accountLinked": true, "hasConnected": true, "autoReconnect": true}
+}
+
+func TestAccountReconnectRefreshesRevokedGrant(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		login  bool
+		cached int32
+	}{
+		{"new-login", true, 0},
+		{"restored-login", false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gate := make(chan struct{})
+			f := &reloginFixture{mobileAccountFixture: &mobileAccountFixture{&accountDirectoryFixture{
+				environmentFixture: &environmentFixture{demoAPI: newDemoAPI()},
+				started:            make(chan string, 4), gates: map[string]chan struct{}{"first": gate},
+				connected: map[string]bool{}, hosts: []string{"first"},
+			}}}
+			var s *State
+			app := startRenderedView(t, func(cx *core.Scope) core.Node {
+				s = newState(cx, f)
+				s.deviceListReady = true
+				s.savedDevices = []Object{savedAccountHost()}
+				return core.View{}
+			}, nsgotest.Size(360, 740), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}))
+			app.Post(func() {
+				if tc.login {
+					s.didSignIn(DefaultService, "")
+				} else {
+					s.accountStatus = Object{"linked": true}
+					s.applyAccountDirectory(DefaultService, []Object{{"id": "first", "service": DefaultService, "connectionId": "first", "online": true}})
+				}
+			})
+			if !tc.login {
+				app.WaitUntil(time.Second, func() bool { return s.connection("first").retryFailures == 1 })
+				app.Post(func() {
+					delete(s.retrying, "first")
+					s.autoReconnect()
+				})
+			}
+			app.WaitUntil(time.Second, func() bool { return len(f.started) > 0 || f.cached.Load() > tc.cached })
+			if f.cached.Load() != tc.cached || len(f.started) != 1 {
+				t.Fatalf("cached attempts=%d, account authorization attempts=%d", f.cached.Load(), len(f.started))
+			}
+			close(gate)
+			app.WaitUntil(time.Second, func() bool { return s.connectionReady("first") })
+			if s.connection("first").retryFailures != 0 {
+				t.Fatal("verified recovery retained the failed retry state")
+			}
+		})
+	}
+}

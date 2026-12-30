@@ -21,6 +21,15 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+// Never use a real system downloads directory in a transfer fixture.
+func (m *downloadManager) usePicker(pick func(*core.Scope, func(string, error))) {
+	m.folder.Set(downloadFolder{})
+	m.restore = false
+	m.pick = func(cx *core.Scope, _ bool, done func(downloadFolder, error)) {
+		pick(cx, func(path string, err error) { done(downloadFolder{Path: path}, err) })
+	}
+}
+
 type downloadFixture struct {
 	*demoAPI
 	data                []byte
@@ -120,7 +129,7 @@ func TestAttachmentDownloadRetryAfterDirectoryGrantExpires(t *testing.T) {
 	var picked func(string, error)
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		state = newState(cx, newDemoAPI())
-		state.downloads.pick = func(_ *core.Scope, done func(string, error)) { picks++; picked = done }
+		state.downloads.usePicker(func(_ *core.Scope, done func(string, error)) { picks++; picked = done })
 		task = &attachmentDownload{name: "sample.txt", directory: "old", status: core.NewSignal(cx, downloadStatus{phase: "queued"})}
 		task.run = func(context.Context) {
 			runs++
@@ -148,7 +157,7 @@ func TestAttachmentDownloadRetryAfterDirectoryGrantExpires(t *testing.T) {
 	}
 }
 
-func TestAttachmentDownloadChoosesDirectoryBeforeReading(t *testing.T) {
+func TestAttachmentSaveAsChoosesDirectoryBeforeReading(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("uses isolated native directory service")
 	}
@@ -160,10 +169,10 @@ func TestAttachmentDownloadChoosesDirectoryBeforeReading(t *testing.T) {
 		s = newState(cx, f)
 		s.target, s.selected = "owner", Object{"providerId": "codex-app", "id": "original"}
 		s.devices = []Object{{"id": "owner", "connected": true}}
-		s.downloads.pick = func(_ *core.Scope, done func(string, error)) { pick = done }
+		s.downloads.usePicker(func(_ *core.Scope, done func(string, error)) { pick = done })
 		return core.View{Style: fill, Children: []core.Node{s.downloadButton(cx), s.fileTile(cx, f.attachment)}}
 	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "zh-CN"}))
-	click := func() { app.RightClick("id:attachment-apk"); app.Press("id:attachment-download-action") }
+	click := func() { app.RightClick("id:attachment-apk"); app.Press("id:attachment-save-as") }
 	answer := func(dir string) { app.Post(func() { s.cx.Post(func() { pick(dir, nil) }) }); app.Settle() }
 	click()
 	answer("")
@@ -279,9 +288,9 @@ func TestAttachmentDownloadAfterMenuDismissalAndTransferFailure(t *testing.T) {
 		s.target, s.selected = "owner", Object{"providerId": "codex-app", "id": "original"}
 		s.devices = []Object{{"id": "owner", "connected": true}}
 		s.transcript = Object{"turns": []Object{{"id": "live", "status": "inProgress"}}}
-		s.downloads.pick = func(cx *core.Scope, done func(string, error)) {
+		s.downloads.usePicker(func(cx *core.Scope, done func(string, error)) {
 			cx.CallHostTimeout("test.directory", nil, 0, func(v any, err error) { done(v.(string), err) })
-		}
+		})
 		rowGeneration = core.NewSignal(cx, 0)
 		return core.View{Style: fill, Children: []core.Node{
 			s.downloadButton(cx), core.Dynamic(func(cx *core.Scope) core.Node {
@@ -344,7 +353,7 @@ func testPhoneDownloadManager(t *testing.T, dark bool) {
 		}
 		failed := task("项目设计稿与交互说明（最终修订版）.zip", downloadStatus{phase: "error", received: 28, total: 100})
 		failed.run = func(context.Context) { runs++ }
-		s.downloads.pick = func(_ *core.Scope, done func(string, error)) { picked = done }
+		s.downloads.usePicker(func(_ *core.Scope, done func(string, error)) { picked = done })
 		s.downloads.tasks.Set([]*attachmentDownload{failed, task("交付清单.pdf", downloadStatus{phase: "downloading", received: 38, total: 100}), task("首页预览.png", downloadStatus{phase: "complete", saved: savedDownload{name: "首页预览.png", path: "saved"}})})
 		s.downloads.count.Set(1)
 		return core.View{Style: fill, StyleFunc: func() core.Style { return core.Style{Background: palette(cx).background} }, Children: []core.Node{row(spacer(), s.downloadButton(cx)), core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })}}
@@ -393,7 +402,7 @@ func TestDownloadFromCardAnimatesOnlyAfterDirectoryChoice(t *testing.T) {
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		s = newState(cx, f)
 		s.target, s.selected = "owner", Object{"id": "session", "providerId": "codex-app"}
-		s.downloads.pick = func(_ *core.Scope, done func(string, error)) { chooseDir = done }
+		s.downloads.usePicker(func(_ *core.Scope, done func(string, error)) { chooseDir = done })
 		return core.View{Style: fill, Children: []core.Node{
 			row(spacer(), s.downloadButton(cx)), spacer(), s.fileTile(cx, f.attachment), s.downloadFlights(cx),
 		}}
@@ -648,7 +657,7 @@ func TestAttachmentDownloadCancelCleansStage(t *testing.T) {
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		s = newState(cx, f)
 		s.target, s.selected = "fixture", Object{"id": "session", "providerId": "codex-app"}
-		s.downloads.pick = func(_ *core.Scope, done func(string, error)) { done(dir, nil) }
+		s.downloads.usePicker(func(_ *core.Scope, done func(string, error)) { done(dir, nil) })
 		return core.View{Style: fill, Children: []core.Node{s.downloadButton(cx)}}
 	})
 	app.Post(func() { s.download(f.attachment(), nil) })

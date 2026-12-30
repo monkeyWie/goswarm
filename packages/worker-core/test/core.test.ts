@@ -601,4 +601,34 @@ describe("device authorization and separated ingress", () => {
         r.webSocket.close();
       }
   });
+  it("uses edge RateLimit bindings when configured without calling Durable Objects", async () => {
+    let calls = 0;
+    const limiter: RateLimit = {
+      async limit() {
+        calls++;
+        return { success: calls <= 1 };
+      },
+    };
+    const envWithLimit: CoreEnv = {
+      ...bindings,
+      RATE_LIMIT_20: limiter,
+      RATE_LIMIT_60: limiter,
+    };
+    const req = () =>
+      new Request("https://goswarm.test" + routes.register, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "198.51.100.1",
+        },
+        body: JSON.stringify({
+          name: "Edge limit host",
+          isHost: false,
+          public: "ab".repeat(32),
+        }),
+      });
+    expect((await handleCore(req(), envWithLimit))!.status).toBe(200);
+    expect((await handleCore(req(), envWithLimit))!.status).toBe(429);
+    expect(calls).toBe(2);
+  });
 });

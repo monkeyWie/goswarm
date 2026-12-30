@@ -88,7 +88,7 @@ func (s *State) messageQueueView(cx *core.Scope) core.Node {
 			}, Children: []core.Node{count}}
 		}}
 		header := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Left: 8, Right: 8, Bottom: 2}, FlexShrink: core.NoShrink}, Children: []core.Node{headingText, countBadge}}
-		return core.View{TestID: "message-queue", Label: l.QueuePendingTitle(), Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(composerMaxWidth), MinWidth: core.Pt(0), MinHeight: core.Pt(0), FlexShrink: core.Shrink(1), Overflow: core.Hidden, Padding: core.Edges{Left: 6, Right: 6, Bottom: 6}, Gap: 2}, Children: []core.Node{
+		return core.View{TestID: "message-queue", Label: l.QueuePendingTitle(), Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(composerMaxWidth), MinWidth: core.Pt(0), MinHeight: core.Pt(0), FlexShrink: core.Shrink(1), Overflow: core.Hidden, Padding: core.Edges{Left: 6, Right: 2, Bottom: 6}, Gap: 2}, Children: []core.Node{
 			header,
 			core.Scroll{TestID: "message-queue-scroll", Style: core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0), FlexShrink: core.Shrink(1), Gap: 2}, StyleFunc: func() core.Style {
 				return core.Style{MaxHeight: core.Pt(min(144, max(72, cx.Env().Window().Height/4)))}
@@ -108,6 +108,17 @@ func (s *State) queuedMessageRow(cx *core.Scope, message func() Object) core.Nod
 	pending := func() bool { return s.actionPending(actionKey()) }
 	canManage := func() bool {
 		return !flag(message(), "readOnly") && s.agentCapability("queueInput") && s.canWriteSession() && str(message(), "status") != "preparing"
+	}
+	canEdit := func() bool {
+		s.read()
+		return canManage() && editableMessage(message()) && str(object(s.transcript["queue"]), "state") == "ready"
+	}
+	edit := func() {
+		if !canEdit() || pending() {
+			return
+		}
+		open.Set(false)
+		s.openQueuedEdit(message(), false)
 	}
 	isPausedHead := func() bool {
 		s.read()
@@ -178,7 +189,7 @@ func (s *State) queuedMessageRow(cx *core.Scope, message func() Object) core.Nod
 		}, Children: []core.Node{text}}
 	}}
 
-	detailsAffordance := core.Show{When: func() bool { return !desktop || !canManage() }, Then: func(cx *core.Scope) core.Node {
+	detailsAffordance := core.Show{When: func() bool { return !canManage() || !desktop && !canEdit() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 			return contextualAffordance(cx, "queued-message-"+id, true)
 		}, Children: []core.Node{
@@ -286,6 +297,12 @@ func (s *State) queuedMessageRow(cx *core.Scope, message func() Object) core.Nod
 				Disabled:     &core.Style{Opacity: core.Alpha(.5)},
 			}
 		}
+		editBtn := core.Show{When: canEdit, Then: func(cx *core.Scope) core.Node {
+			v := button(cx, "queue-edit-"+id, l.QueueEdit(), lucide.Pencil, "ghost", edit).(core.View)
+			v.Disabled = pending
+			v.Style.MinHeight, v.Style.Padding, v.Style.Gap = core.Pt(actionHeight), core.Symmetric(5, 8), 5
+			return v
+		}}
 		resumeBtn := core.Show{When: isPausedHead, Then: func(cx *core.Scope) core.Node {
 			v := busyButton(cx, "queue-resume-"+id, l.QueueContinue(), lucide.Play, "primary", pending, func() { act("queue.resume") }).(core.View)
 			v.Style.MinHeight, v.Style.Padding, v.Style.CornerRadius, v.Style.Gap = core.Pt(actionHeight), core.Symmetric(5, 12), 8, 6
@@ -293,11 +310,11 @@ func (s *State) queuedMessageRow(cx *core.Scope, message func() Object) core.Nod
 		}}
 		return core.View{Children: []core.Node{
 			sectionDivider(cx),
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10)}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(8, 10)}, Children: []core.Node{
 				core.Show{When: isPausedHead, Then: func(*core.Scope) core.Node {
-					return core.Group{removeBtn, spacer(), resumeBtn}
+					return core.Group{removeBtn, spacer(), editBtn, resumeBtn}
 				}, Else: func(*core.Scope) core.Node {
-					return core.Group{spacer(), removeBtn}
+					return core.Group{removeBtn, spacer(), editBtn}
 				}},
 			}},
 		}}
@@ -331,14 +348,14 @@ func (s *State) queuedMessageRow(cx *core.Scope, message func() Object) core.Nod
 		Children: []core.Node{popoverHeader, popoverBody, popoverFooter},
 	}
 
-	// Desktop quick actions sit beside the preview trigger so removing or resuming
-	// a queued entry takes one click without opening the popover.
-	inlineActions := core.Show{When: func() bool { return desktop && (canManage() || pending()) }, Then: func(cx *core.Scope) core.Node {
-		l := locales.For(cx)
-		quickResume := core.Show{When: isPausedHead, Then: func(cx *core.Scope) core.Node {
+	// Editing is directly available on touch and desktop. Keep the preview
+	// and its extra actions accessible through the message itself.
+	inlineActions := core.Show{When: func() bool { return desktop && (canManage() || pending()) || canEdit() }, Then: func(cx *core.Scope) core.Node {
+		size := queueActionSize(cx)
+		quickResume := core.Show{When: func() bool { return desktop && isPausedHead() }, Then: func(cx *core.Scope) core.Node {
 			v := contextualIconButton(cx, "queue-row-resume-"+id, l.QueueContinue(), lucide.Play, func() { act("queue.resume") })
 			v.Disabled = pending
-			v.Style.Width, v.Style.Height, v.Style.MinHeight, v.Style.Padding, v.Style.CornerRadius = core.Pt(26), core.Pt(26), core.Pt(26), core.All(5), 6
+			v.Style.Width, v.Style.Height, v.Style.MinHeight, v.Style.Padding, v.Style.CornerRadius = core.Pt(size), core.Pt(size), core.Pt(size), core.All((size-16)/2), 6
 			v.StyleFunc = func() core.Style {
 				c := palette(cx)
 				return core.Style{
@@ -351,14 +368,17 @@ func (s *State) queuedMessageRow(cx *core.Scope, message func() Object) core.Nod
 			}
 			return v
 		}}
+		quickEdit := core.Show{When: canEdit, Then: func(cx *core.Scope) core.Node {
+			return queueEditButton(cx, "queue-row-edit-"+id, pending, edit)
+		}}
 		quickRemove := core.Show{When: canManage, Then: func(cx *core.Scope) core.Node {
 			v := contextualIconButton(cx, "queue-row-remove-"+id, l.QueueDiscard(), lucide.Trash, func() { act("queue.remove") })
 			v.Disabled = pending
-			v.Style.Width, v.Style.Height, v.Style.MinHeight, v.Style.Padding, v.Style.CornerRadius = core.Pt(26), core.Pt(26), core.Pt(26), core.All(5), 6
+			v.Style.Width, v.Style.Height, v.Style.MinHeight, v.Style.Padding, v.Style.CornerRadius = core.Pt(size), core.Pt(size), core.Pt(size), core.All((size-16)/2), 6
 			v.StyleFunc = func() core.Style {
 				c := palette(cx)
 				danger := ui.ColorsOf(cx).Now().Danger
-				baseStyle := contextualAffordance(cx, "queued-message-"+id, false)
+				baseStyle := contextualAffordance(cx, "queued-message-"+id, true)
 				if open.Get() {
 					baseStyle = core.Style{Opacity: core.Alpha(1), PointerEvents: core.PointerEventsOn}
 				}
@@ -372,8 +392,8 @@ func (s *State) queuedMessageRow(cx *core.Scope, message func() Object) core.Nod
 			}
 			return v
 		}}
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Right: 4}, FlexShrink: core.NoShrink}, Children: []core.Node{
-			quickResume, quickRemove,
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink}, Children: []core.Node{
+			quickResume, quickEdit, quickRemove,
 		}}
 	}}
 

@@ -28,9 +28,10 @@ import (
 )
 
 type messageLink struct {
-	href string
-	path string
-	code bool
+	remoteFile bool
+	href       string
+	path       string
+	code       bool
 }
 
 func (s *State) localFileActions(cx *core.Scope) bool {
@@ -118,8 +119,29 @@ func (s *State) messageLinkSpan(label string, link messageLink, width func() cor
 				}
 				return style
 			}}
+		owner := s.key()
+		saveAs := contextMenuItem{TestID: "message-save-as", Text: l.SaveAs(), Icon: lucide.Save, OnSelect: func() {
+			if owner != s.key() {
+				return
+			}
+			m := get()
+			a := messageAttachment(m, link.href)
+			if link.remoteFile && (a == nil || str(a, "state") == "tooLarge" || unavailableImageLink(a)) {
+				s.clearLinkLookup()
+				if s.resolveMessageLink(m, link.href, nil, true) {
+					return
+				}
+			}
+			if detail := attachmentUnavailable(a); detail != "" {
+				s.showNotice(detail)
+				return
+			}
+			s.startDownload(a, nil, true)
+		}}
+		if link.remoteFile {
+			return contextMenu{Trigger: trigger, Open: menu, Children: []core.Node{saveAs}}
+		}
 		if link.path != "" {
-			owner := s.key()
 			return contextMenu{Trigger: trigger, Open: menu, Children: []core.Node{
 				contextMenuItem{TestID: "message-reveal-file", Text: openInFileManagerLabel(cx), Icon: lucide.FolderOpen, OnSelect: func() {
 					if owner == s.key() && s.localFileActions(cx) {
@@ -129,6 +151,7 @@ func (s *State) messageLinkSpan(label string, link messageLink, width func() cor
 				contextMenuItem{TestID: "message-copy-path", Text: l.CopyWorkingPath(), Icon: lucide.Copy, OnSelect: func() {
 					s.copy(link.path)
 				}},
+				core.Show{When: func() bool { return attachmentUnavailable(messageAttachment(get(), link.href)) == "" }, Then: func(*core.Scope) core.Node { return saveAs }},
 			}}
 		}
 		return contextMenu{Trigger: trigger, Open: menu, Children: s.webLinkItems(cx, link.href, open, func() { menu.Set(false) })}
@@ -215,6 +238,10 @@ func (s *State) openLinkFrom(cx *core.Scope, m Message, href string, origin *cor
 	path, location := filelink.Path(href)
 	markdown := filelink.IsMarkdown(path)
 	attachment := messageAttachment(m, href)
+	if str(attachment, "state") == "ready" && str(attachment, "kind") == "image" && !previewableImage(attachment) {
+		s.download(attachment, origin)
+		return
+	}
 	if s.target == control.LocalTarget && !isWeb() {
 		base, _, _ := strings.Cut(href, "?")
 		if file, _ := filelink.Path(base); filelink.IsHTML(file) || htmlAttachment(attachment) {
@@ -248,8 +275,8 @@ func (s *State) openLinkFrom(cx *core.Scope, m Message, href string, origin *cor
 	}
 	// New user links have no attachment until clicked. An older transcript can
 	// still carry a scoped export, which remains usable without another lookup.
-	if (attachment == nil || str(attachment, "state") == "tooLarge") && s.target != control.LocalTarget && path != "" && (m.Role == "assistant" || m.Role == "user" || filelink.IsRasterImage(path)) {
-		if s.resolveMessageLink(m, href, origin) {
+	if (attachment == nil || str(attachment, "state") == "tooLarge" || unavailableImageLink(attachment)) && s.target != control.LocalTarget && path != "" && (m.Role == "assistant" || m.Role == "user" || filelink.IsRasterImage(path)) {
+		if s.resolveMessageLink(m, href, origin, false) {
 			return
 		}
 	}
@@ -279,7 +306,7 @@ func (s *State) openLinkedAttachment(m Message, href string, attachment Object, 
 			s.showNotice(detail)
 			return
 		}
-		if str(attachment, "kind") == "image" && attachmentFileSize(attachment) <= maxPreviewBytes {
+		if previewableImage(attachment) {
 			s.previewAttachment(m, attachment)
 			return
 		}
@@ -383,7 +410,7 @@ func (l *messageLinkLookup) remember(key historyRowID, a Object) {
 	l.files[key] = a
 }
 
-func (s *State) resolveMessageLink(m Message, href string, origin *core.Point) bool {
+func (s *State) resolveMessageLink(m Message, href string, origin *core.Point, saveAs bool) bool {
 	item, ok := strings.CutPrefix(m.ID, m.Turn+"|")
 	target, p, session := s.target, str(s.selected, "providerId"), str(s.selected, "id")
 	if !ok || m.Turn == "" || item == "" || session == "" {
@@ -391,7 +418,11 @@ func (s *State) resolveMessageLink(m Message, href string, origin *core.Point) b
 	}
 	cacheKey := historyRowID{turn: m.ID, item: href}
 	open := func(a Object) {
-		m.Attachments = append(slices.Clone(m.Attachments), a)
+		if saveAs {
+			s.startDownload(a, origin, true)
+			return
+		}
+		m.Attachments = includeLinkedAttachment(slices.Clone(m.Attachments), a)
 		s.openLinkedAttachment(m, href, a, origin)
 	}
 	if a := s.linkLookup.files[cacheKey]; a != nil {

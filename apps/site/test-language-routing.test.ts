@@ -52,7 +52,10 @@ test("manual language selection wins over browser language and persists across v
     /goswarm_locale=en; Path=\/; Max-Age=31536000; SameSite=Lax; Secure/,
   );
   const next = await withSiteLanguage(
-    request("/docs", { "Accept-Language": "zh-CN", Cookie: "goswarm_locale=en" }),
+    request("/docs", {
+      "Accept-Language": "zh-CN",
+      Cookie: "goswarm_locale=en",
+    }),
     content,
   );
   assert.equal(next.status, 200);
@@ -82,7 +85,7 @@ test("explicit Chinese URLs stay available and language negotiation never touche
     "/admin",
     "/api/search",
     "/p2p/v1/config",
-    "/_next/static/a.js",
+    "/assets/a.js",
     "/og/en.png",
     "/unknown",
     "/en/docs",
@@ -95,8 +98,7 @@ test("explicit Chinese URLs stay available and language negotiation never touche
     assert.equal(response.headers.get("Set-Cookie"), null, path);
   }
   for (const header of [
-    { RSC: "1" },
-    { "Next-Router-Prefetch": "1" },
+    { "Sec-Purpose": "prefetch" },
     { Purpose: "prefetch" },
   ]) {
     const response = await withSiteLanguage(

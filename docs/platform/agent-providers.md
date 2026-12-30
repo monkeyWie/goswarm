@@ -1,19 +1,19 @@
 # Agent provider design
 
-Reference reviewed: [T3 Code](https://github.com/pingdotgg/t3code/tree/295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9), 2026-11-16. Launch entries for Cursor, Muse, Gemini and Claude were also checked against the [official ACP Registry](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json).
+Reference reviewed: [T3 Code](https://github.com/pingdotgg/t3code/tree/295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9), 2026-11-16. Launch entries for Cursor, Muse and Gemini were also checked against the [official ACP Registry](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json).
 
 ## What we adopt
 
-| T3 Code design                                     | Goswarm application                                                                                                                                  |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Driver metadata separate from provider instances   | Agent presets plus stable, configurable instance IDs. Each instance has an independent runtime map and event log.                                     |
-| Native adapters emit shared domain events          | Codex, ACP and Pi emit the existing Provider sessions, turns, items, approvals and streaming events. Native and Web controllers keep one NSGo UI.     |
-| ACP protocol layer shared across compatible agents | Use `coder/acp-go-sdk`, not separate JSON-RPC implementations per brand. Negotiate ACP v1; do not advertise v2 preview support.                       |
-| Models and capabilities belong to the live runtime | Read ACP prompt capabilities and per-session config; preserve Pi provider/model identity as a JSON pair. Unsupported steering is disabled.            |
-| Native session identity separate from app identity | Random Goswarm IDs for owned conversations; deterministic provider/native ID hashes for imported ACP sessions. Persist the native reference locally. |
-| Native discovery is distinct from message loading  | Discover ACP session metadata at most once a minute; only restore history when opened. Existing controller caches remain local-first.                 |
-| Long-running work belongs to the host              | Prompt goroutines use host lifetime, not the controller RPC context. A remote disconnect does not cancel the task.                                    |
-| Agent-owned permissions are surfaced explicitly    | Exact ACP option IDs; never reinterpret “always” as a one-time grant. Pi non-read-only tool hook uses its extension confirmation API.                 |
+| T3 Code design                                     | Goswarm application                                                                                                                                            |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Driver metadata separate from provider instances   | Agent presets plus stable, configurable instance IDs. Each instance has an independent runtime map and event log.                                              |
+| Native adapters emit shared domain events          | Codex, Claude Code, ACP and Pi emit the existing Provider sessions, turns, items, approvals and streaming events. Native and Web controllers keep one NSGo UI. |
+| ACP protocol layer shared across compatible agents | Use `coder/acp-go-sdk`, not separate JSON-RPC implementations per brand. Negotiate ACP v1; do not advertise v2 preview support.                                |
+| Models and capabilities belong to the live runtime | Read ACP prompt capabilities and per-session config; preserve Pi provider/model identity as a JSON pair. Unsupported steering is disabled.                     |
+| Native session identity separate from app identity | Random Goswarm IDs for owned conversations; deterministic provider/native ID hashes for imported ACP sessions. Persist the native reference locally.           |
+| Native discovery is distinct from message loading  | Discover ACP session metadata at most once a minute; only restore history when opened. Existing controller caches remain local-first.                          |
+| Long-running work belongs to the host              | Prompt goroutines use host lifetime, not the controller RPC context. A remote disconnect does not cancel the task.                                             |
+| Agent-owned permissions are surfaced explicitly    | Exact ACP option IDs; never reinterpret “always” as a one-time grant. Pi non-read-only tool hook uses its extension confirmation API.                          |
 
 Sources: [driver and instances](https://github.com/pingdotgg/t3code/blob/295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9/packages/provider-core/src/server/driver.ts), [provider boundary](https://github.com/pingdotgg/t3code/blob/295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9/packages/provider-core/src/server/ProviderAdapter.ts), [built-in drivers](https://github.com/pingdotgg/t3code/blob/295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9/apps/server/src/provider/builtInDrivers.ts), [ACP behavior](https://github.com/pingdotgg/t3code/blob/295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9/docs/user/providers-acp.md), [Pi RPC framing](https://github.com/pingdotgg/t3code/blob/295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9/packages/provider-pi/src/server/rpc.ts).
 
@@ -45,6 +45,7 @@ flowchart LR
   Local --> Providers[Provider API on host]
   RPC --> Providers
   Providers --> Codex[Codex IPC and private app-server]
+  Providers --> Claude[Claude Code CLI over stream JSON]
   Providers --> ACP[Go ACP SDK]
   Providers --> ZCode[ZCode Protocol and native CLI]
   Providers --> Pi[Pi native RPC]
@@ -57,7 +58,21 @@ No change to Worker signaling, pairing, relay or policy interfaces is needed. Th
 
 ## Transport coverage
 
-Codex uses one Provider for App, CLI and VS Code sessions, routing writes to the current IPC owner and using a private app-server for reads and new sessions. See the [Codex reference](../../internal/codex/README.md). Claude Code, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Muse Code, DeepSeek Harness and Gemini CLI use ACP launch presets. Pi uses native RPC and an injected local approval extension.
+Codex uses one Provider for App, CLI and VS Code sessions, routing writes to the current IPC owner and using a private app-server for reads and new sessions. See the [Codex reference](../../internal/codex/README.md). Cursor, OpenCode, Grok Build, Antigravity, Kiro, Muse Code, DeepSeek Harness and Gemini CLI use ACP launch presets. Pi uses native RPC and an injected local approval extension.
+
+[Claude Code](../../internal/agents/claude.go) runs the installed `claude` CLI directly from Go. The `claude` preset accepts an executable path and environment. The host owns the arguments. A non-persistent Stream JSON initialization reads the model catalogue and account without submitting a prompt. Each turn starts one process in the session directory with the CLI's own settings, a new UUID or `--resume`, and stdio permission requests. Only an explicit allow decision approves the requested input once. Never retry an uncertain write.
+
+[Local history](../../internal/agents/claude_history.go) indexes top-level project transcripts in `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`) at most once a minute. Opening an imported session follows the latest parent chain without launching Claude. A newer file timestamp invalidates imported history on discovery. Nested agent logs, hidden context and raw tool output stay out of the conversation. Enumeration is limited to 10,000 sessions. Replay rejects files over 256 MiB, records over 32 MiB and histories over 100,000 linked records. The provider does not attach to another live CLI or Desktop process.
+
+Claude Code titles prefer the user's name, then the generated title, then the first visible prompt. Local slash command envelopes and output do not form user turns. Native title changes refresh even when the file timestamp is unchanged. A Goswarm rename takes precedence.
+
+On Windows, use a native `claude.exe` on PATH, in the user's install directories or at the configured executable path. The host rejects batch shims. History and resume use the CLI project store, including local Code sessions saved there. The default provider also checks Desktop's versioned `claude-code` directories under `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc`, `%LOCALAPPDATA%\Claude-3p` and the Claude and Claude-3p roaming profiles. Require a valid Authenticode signature with Anthropic, PBC as the verified signer organization. The Desktop GUI executable is never a CLI candidate.
+
+On macOS and Windows the default Claude Code provider also indexes [Desktop local agent history](../../internal/agents/claude_desktop.go) from the Claude and Claude-3p user data directories. Match the local session descriptor to its nested transcript by local UUID and CLI session UUID. Only show the selected host folder, never the private workspace as a project. Keep Desktop IDs distinct from CLI IDs. A custom `CLAUDE_CONFIG_DIR` excludes Desktop stores.
+
+Cowork histories carry `sourceKind` set to `cowork` and remain read-only, even with a signed bundled CLI. Local Code tab sessions in the CLI project store use normal UUID resume. The default preset can use Desktop's signed Claude Code binary when the standalone CLI is absent. With only a Desktop store available the provider exposes history without sending or creation.
+
+On macOS and Windows, check the Claude process registry during discovery and again before delivery. When a live Desktop Code process for the same session reports a non-idle state, including waiting for confirmation, keep that session read-only. The check cannot prevent races with another writer. Only the process launched by Goswarm offers stdio tool approvals and cancellation to Goswarm. Permission mode selection applies to Goswarm turns. Desktop dialogs and runtime settings stay with Desktop.
 
 T3 Code uses dedicated SDKs for Cursor and Muse. We use their currently published official ACP entry points (`cursor-agent acp`, `muse acp` with `MUSE_EXPERIMENTAL_ACP=on`) to keep the host free of an additional JavaScript SDK runtime and reuse the same protocol and UI. This covers portable ACP features, not every SDK-specific T3 feature.
 
@@ -116,7 +131,11 @@ requires `ZCode.exe`, `resources/glm/zcode.cjs` and
 process runs and no disk is searched. The first complete location wins; without
 one the CLI definition stays as it was. Both platforms start the package
 executable with `ELECTRON_RUN_AS_NODE=1` in the child environment only. The preset names the provider table the runtime boots
-from, so a table refreshed by Desktop keeps its models.
+from, so a table refreshed by Desktop keeps its models. When the selected
+table ships inside the package, the host and CLI use a writable copy in the
+provider's private runtime directory. The CLI can lock and refresh this copy
+without modifying the installed application. A newer private revision survives
+relaunch. If the copy cannot be prepared, the CLI uses its own cache.
 
 ### Account models
 
@@ -182,7 +201,7 @@ attachment-only input for runtimes requiring text. Native history can omit
 attachment metadata. Restore only locally recorded references when the session,
 turn position and user text match, removing the marker for display.
 
-For managed Agents (`zcode`, `pi`, and `acp`) the host accepts up to 32 pending
+For managed Agents (`claude`, `zcode`, `pi`, and `acp`) the host accepts up to 32 pending
 inputs per session (512 KiB of text total, 64 attachments per entry) during
 Goswarm-owned turns. It persists the ordered inputs in managed session
 metadata, publishes queue previews and rechecks write access and upload scope
@@ -228,8 +247,13 @@ its existing no-replay semantics.
   codes, including nested provider attribution. Codes 1309 and 1314 identify
   expired plans, 1113 indicates insufficient balance and 1311 identifies a
   model outside the plan.
-- ACP uses structured request errors. Claude's rejected rate window can
-  supply the first account-bound Usage observation. Google adapters read
+- [Claude Code](../../internal/agents/claude_failure.go) classifies the terminal
+  result using the assistant API error and rejected subscription windows.
+  A failed result may have subtype `success` with `is_error` set. Recognize
+  the CLI's fixed limit lines only in error responses. Never infer a reset
+  from prose. A successful retry supersedes an earlier refusal. Imported
+  synthetic API errors retain a safe failure code without changing live Usage.
+- Google adapters read
   `ErrorInfo.reason` to distinguish quota, throttling and capacity. A bare
   HTTP 429 cannot establish a reset time or plan expiry.
 - [Pi](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md)
@@ -244,6 +268,13 @@ interruption. Idle status, tool activity or partial text alone cannot prove
 completion.
 
 ### Requests from the runtime
+
+Within a ZCode session and turn, repeated calls to the same permission or
+user-input method with the same nonempty `requestId` share one pending
+approval. Each waiting RPC receives the same decision. Calls without an ID
+remain independent. The adapter retains at most 256 keyed interactions per
+turn at once and 256 RPC replies per interaction. Excess calls receive an RPC
+error. No decision is cached for later turns.
 
 The runtime asks its client before it can proceed:
 
@@ -304,6 +335,11 @@ detached-HEAD object ID, and `repository` is a credential-free host/path display
 name. The shared workspace resolver reads bounded Git metadata files once per
 checkout per request, using a linked worktree's own HEAD and its common config.
 It performs no Git subprocess, network request, write or hover-triggered polling.
+On macOS, session enrichment skips filesystem probes when the recorded working
+directory or project root is in the user's Documents, Desktop or Downloads
+folder. It retains provider metadata and uses the recorded project directory
+or working directory so background sync does not prompt for folder access.
+Explicit project operations still use normal filesystem access.
 Missing/unreadable data is omitted; no default branch is invented. A later
 catalogue request picks up branch changes without changing conversation timing.
 First pages, deltas and transcript responses use the same host enrichment;
@@ -433,6 +469,8 @@ The optional `provider.SessionRemover` handles two explicit mutations on the exe
 
 Codex filters detached IDs on each page of `thread/list` while preserving the native cursor. It checks identity and activity with `thread/read`. Only a deletion request may issue `thread/delete` with the exact `threadId`, respecting the writer lock. Goswarm never takes ownership to delete a thread or edits the original history files directly.
 
+[Claude Code](../../internal/agents/claude_removal.go) follows the Agent SDK's local `deleteSession` scope for writable CLI project history, including shared Code transcripts. Verify a unique UUID, the recorded working directory, file identity and live process activity before removing the transcript and its same-UUID subagent directory. Reject ambiguous or changed files and report an incomplete cleanup as an unknown outcome. Leave Desktop's private catalogue, Cowork history, worktrees and cloud data alone. Cowork and history-only providers support detach only.
+
 ACP advertises deletion only when the initialized Agent supplies `sessionCapabilities.delete`. The host uses the saved native session ID for `session/delete`. After acknowledgment it excludes the managed entry and closes the idle runtime. Pi, ZCode and ACP Agents without deletion support offer directory removal only. Removing an unsent project draft is entirely controller-local.
 
 Removal uses normal mutation ordering and durable receipts. A lost deletion acknowledgment is `WRITE_OUTCOME_UNKNOWN`. Controller-local cache fences survive restart until a
@@ -473,6 +511,13 @@ updated to display newly normalized question metadata.
 ## Model discovery before the first message
 
 Controllers may request `models` with an empty session and `options.cwd` set to the selected host directory. Providers can return the default model and optional per-model `effort` control without starting a conversation. Missing defaults defer to the Agent. Existing sessions continue to report their current settings separately.
+
+Portable forks carry quoted conversation text into a new session. The destination
+Agent resolves its own login or API key and default model. Claude Code and Pi
+use fresh, nonpersistent probes for project model discovery. ZCode reads a new
+deferred workspace snapshot even when the directory and account entitlements
+have stayed the same. These reads send no prompt and leave existing sessions
+in place.
 
 The [Antigravity preset](../../internal/agents/antigravity_models.go) checks that
 the standard CLI advertises `models` before invoking `agy models`. The ACP
@@ -523,10 +568,12 @@ neither an unused nor an unlimited plan. Keep credentials on the execution host.
   forcing a token refresh, reads metered buckets from the app-server and
   checks the account again. Partial rate-limit notifications update their own
   windows. An account change invalidates the snapshot and pending reads.
-- [Claude Code](../../internal/agents/usage.go) observes the ACP adapter's
-  `_auth/status_update` and live `_claude/rateLimit` metadata. Refresh reads
-  this observation. A window disappears at reset until measured again.
-  ACP session token counts are independent of subscription usage.
+- [Claude Code](../../internal/agents/usage.go) reads the CLI initialization
+  account and live `rate_limit_event` windows. The CLI can also supply a window
+  in `api_error_params.rate_limit_info` or a retry's `usage_limit`. Only an
+  account-bound window with a valid reset can support timed sending. An
+  allowed overage clears that meter's refusal. Refresh reads this observation. A window disappears at reset until measured again.
+  CLI token counts are independent of subscription usage.
 - [ZCode](../../internal/agents/zcode_usage.go) reads the active individual
   Coding Plan through the host's existing Z.AI or BigModel authorization.
   Identity discovery stays local. The selected executor obtains the same

@@ -101,3 +101,39 @@ func TestCodexResumeOnlyCurrentQueueHead(t *testing.T) {
 		t.Fatal("wrong queue dispatch")
 	}
 }
+
+func TestCodexEditQueuePreservesContext(t *testing.T) {
+	p := New(config.Config{}, "", events.New())
+	input := []any{map[string]any{"type": "text", "text": "before", "text_elements": []any{}}, map[string]any{"type": "localImage", "path": "/fixture/test.png"}, map[string]any{"type": "skill", "name": "review", "path": "/fixture/skill"}}
+	entry := map[string]any{"id": "entry", "clientUserMessageId": "client", "input": input}
+	writes := make(chan bool, 2)
+	backendFixture(t, p, func(m rpc.Message) (any, *rpc.Error) {
+		params := decodeObject(m.Params)
+		switch m.Method {
+		case "thread/queue/list":
+			return map[string]any{"data": []any{entry}}, nil
+		case "thread/queue/update":
+			got := array(params["input"])
+			writes <- params["threadId"] == "selected" && params["queuedSubmissionId"] == "entry" && len(got) == 3 && object(got[0])["text"] == "after" && object(got[1])["path"] == "/fixture/test.png" && object(got[2])["name"] == "review"
+			return map[string]any{"queuedSubmission": map[string]any{"id": "entry", "clientUserMessageId": "client", "input": got}}, nil
+		default:
+			t.Errorf("unexpected method %s", m.Method)
+			return nil, nil
+		}
+	})
+	ctx := t.Context()
+	q := p.readServerQueue(ctx, "selected")
+	if len(q.queue.Messages) != 1 || q.queue.Messages[0].EditVersion == "" {
+		t.Fatal("no editable message")
+	}
+	version := q.queue.Messages[0].EditVersion
+	if err := p.EditQueued(ctx, "selected", "entry", "obsolete", "after"); !errors.Is(err, provider.ErrTurnChanged) {
+		t.Fatal(err)
+	}
+	if err := p.EditQueued(ctx, "selected", "entry", version, "after"); err != nil {
+		t.Fatal(err)
+	}
+	if len(writes) != 1 || !<-writes {
+		t.Fatal("queued update lost native context")
+	}
+}

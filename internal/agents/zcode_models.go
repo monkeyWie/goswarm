@@ -278,7 +278,7 @@ func (r *zcodeRuntime) applyModelSettings(ctx context.Context, method string, pa
 // ZCode Protocol exposes workspace availability on a session snapshot. A
 // deferred session stays out of native history. Its dedicated process owns
 // teardown even when the create reply is lost or the controller disconnects.
-func (r *zcodeRuntime) workspaceModels(ctx context.Context, cwd string) (zcodeSettings, error) {
+func (r *zcodeRuntime) workspaceModels(ctx context.Context, cwd string, refresh bool) (zcodeSettings, error) {
 	var empty zcodeSettings
 	if cwd == "" {
 		return empty, nil
@@ -300,7 +300,7 @@ func (r *zcodeRuntime) workspaceModels(ctx context.Context, cwd string) (zcodeSe
 	cached := cwd == r.catalogCWD && account == r.catalogAccount && time.Since(r.catalogAt) < 15*time.Second
 	catalog := r.catalog
 	r.mu.Unlock()
-	if cached {
+	if cached && !refresh {
 		return catalog, nil
 	}
 	rt, err := newZCode(ctx, r.host, "")
@@ -357,7 +357,7 @@ func (p *Provider) zcodeSessionModels(ctx context.Context, id string) (zcodeSett
 		return writer.modelSettings(), nil
 	}
 	if native == "" {
-		settings, err := probe.workspaceModels(ctx, cwd)
+		settings, err := probe.workspaceModels(ctx, cwd, false)
 		settings.sessionMode = settings.liveMode()
 		return settings, err
 	}
@@ -365,7 +365,7 @@ func (p *Provider) zcodeSessionModels(ctx context.Context, id string) (zcodeSett
 	if err != nil || row.writeAccess() != provider.WriteAllowed {
 		return empty, err
 	}
-	settings, err := probe.workspaceModels(ctx, cwd)
+	settings, err := probe.workspaceModels(ctx, cwd, false)
 	settings.Model.Current = row.Model
 	settings.ThoughtLevel = nil // the deferred workspace's effort belongs to a different session
 	// session/list omits persisted project permission mode and falls back to

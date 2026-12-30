@@ -73,12 +73,14 @@ func testSessionMenu(t *testing.T, phone bool) {
 	if app.Exists("id:session-edit-project") {
 		t.Fatal("Agent without project management offered directory lookup")
 	}
-	ids := []string{"session-pin-action", "session-rename-action", "session-fork-action", "session-remove-action", "session-open-folder", "session-copy-id", "session-copy-path", "session-copy-git"}
+	ids := []string{"session-pin-action", "session-rename-action", "session-fork-action", "session-remove-action", "session-open-folder", "session-copy-action"}
 	lastY := core.Points(-1)
+	// A narrow native desktop window still uses desktop menu dimensions.
+	desktop := previewValue(app, func() bool { return s.cx.Env().Desktop() })
 	for _, id := range ids {
 		node := app.Find("id:" + id)
 		b := globalBounds(node)
-		if len(node.Children) < 2 || node.Children[0].Text != "" || node.Children[1].Text == "" || b.Size.Height != choose(phone, core.Points(44), 32) {
+		if len(node.Children) < 2 || node.Children[0].Text != "" || node.Children[1].Text == "" || b.Size.Height != choose(desktop, core.Points(32), 44) {
 			t.Fatalf("expected a leading icon, text and a full-height target for %s: %v", id, b.Size)
 		}
 		if b.Origin.Y <= lastY {
@@ -86,8 +88,18 @@ func testSessionMenu(t *testing.T, phone bool) {
 		}
 		lastY = b.Origin.Y
 	}
-	if !app.Find("id:session-open-folder").Props.Disabled || app.Find("id:session-copy-git").Props.Disabled {
-		t.Fatal("remote folder or Git availability")
+	if !app.Find("id:session-open-folder").Props.Disabled || app.Exists("id:session-copy-id") || app.Exists("id:session-copy-path") || app.Exists("id:session-copy-git") {
+		t.Fatal("remote folder enabled or individual copy actions shown in the parent menu")
+	}
+	openCopy := func() {
+		t.Helper()
+		app.Press("id:session-copy-action")
+		app.WaitFor("id:session-copy-id", time.Second)
+		path := app.Find("id:session-copy-path")
+		id := app.Find("id:session-copy-id")
+		if path.Props.Label != "复制路径" || id.Props.Label != "复制会话 ID" || globalBounds(path).Origin.Y >= globalBounds(id).Origin.Y || app.Exists("id:session-copy-git") {
+			t.Fatal("unexpected copy submenu")
+		}
 	}
 	if !phone {
 		app.Hover("id:session-rename-action")
@@ -95,28 +107,26 @@ func testSessionMenu(t *testing.T, phone bool) {
 	app.Screenshot("session-menu-" + choose(phone, "phone-dark", "desktop-light"))
 	if !phone {
 		app.Post(func() { s.setAppearance("dark") })
-		app.Hover("id:session-copy-git")
-		app.Screenshot("session-menu-desktop-dark")
-		app.Post(func() { s.setAppearance("light") })
+		app.Settle()
 	}
+	openCopy()
+	app.Advance(300 * time.Millisecond)
+	app.Screenshot("session-copy-" + choose(phone, "phone-dark", "desktop-dark"))
 	app.Press("id:session-copy-id")
 	if nsgotest.Target() == "" && app.Clipboard != "review" {
 		t.Fatal("copied wrong session ID", app.Clipboard)
 	}
+	if !phone {
+		app.Post(func() { s.setAppearance("light") })
+	}
 	menu(row)
+	openCopy()
 	app.Press("id:session-copy-path")
 	if nsgotest.Target() == "" && app.Clipboard != "/srv/goswarm" {
 		t.Fatal("copied a different path", app.Clipboard)
 	}
-	menu(row)
-	app.Press("id:session-copy-git")
-	if nsgotest.Target() == "" && app.Clipboard != "git@host:team/goswarm.git" {
-		t.Fatal("wrong Git address", app.Clipboard)
-	}
 	menu("id:" + sessionRowID("pinned", local))
-	if !app.Find("id:session-copy-git").Props.Disabled {
-		t.Fatal("missing origin is actionable")
-	}
+	openCopy()
 	app.Press("id:session-copy-id")
 	if nsgotest.Target() == "" && app.Clipboard != "design" {
 		t.Fatal("copied wrong local session ID", app.Clipboard)

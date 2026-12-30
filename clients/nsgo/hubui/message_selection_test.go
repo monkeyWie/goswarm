@@ -99,3 +99,63 @@ func startSelectionFixture(t *testing.T, messages ...Object) *nsgotest.App {
 	app.WaitUntil(time.Second, func() bool { return app.Find("id:chat-input").Focused })
 	return app
 }
+
+func TestDesktopMessageCopyWithFocusedComposer(t *testing.T) {
+	if target := nsgotest.Target(); target != "windows" && target != "macos" && target != "linux" {
+		t.Skip("requires native desktop keyboard routing")
+	}
+	const field = "id:chat-input"
+	const question, reply = "用户问题", "助手回复"
+	app := startSelectionFixture(t,
+		Object{"id": "question", "role": "user", "text": "开头\n\n" + question + "\n\n结尾"},
+		Object{"id": "reply", "role": "assistant", "text": "开头\n\n" + reply + "\n\n结尾"},
+	)
+	app.Type(field, "draft")
+	for _, line := range []string{question, reply} {
+		app.Key("mod+a")
+		selector := "text:" + line
+		app.DragAt(selector, core.Point{X: 1, Y: app.Find(selector).Bounds().Size.Height / 2}, core.Point{X: 30}, core.Point{X: 100})
+		app.Key("mod+c")
+		if nsgotest.Target() == "linux" {
+			// GTK handles Ctrl+C before NSGo and writes the system clipboard.
+			// Check focus and read the same range through the test clipboard.
+			if app.Find(field).Focused {
+				t.Fatal("GTK left the composer focused during message selection")
+			}
+			app.RightClick(selector)
+			app.ChoosePopup("Copy")
+		}
+		if app.Clipboard != line || app.Find(field).Text != "draft" {
+			t.Fatalf("expected only %q on the clipboard (composer focused=%t, clipboard length=%d)", line, app.Find(field).Focused, len(app.Clipboard))
+		}
+		app.Press(field)
+		app.Key("mod+a")
+		app.Type(field, "draft")
+		if app.Find(field).Text != "draft" {
+			t.Fatal("Select All did not return to the composer")
+		}
+	}
+}
+
+func TestTouchMessageCopyWithFocusedComposer(t *testing.T) {
+	if target := nsgotest.Target(); target != "ios_simulator" && target != "android" {
+		t.Skip("requires native long press selection and keyboard shortcuts")
+	}
+	const field = "id:chat-input"
+	app, _ := markdownSelectionFixture(t, outgoingTranscript(
+		Object{"id": "question", "role": "user", "text": "Question first"},
+		Object{"id": "reply", "role": "assistant", "text": "Response second"},
+	))
+	app.Type(field, "draft")
+	for _, sample := range []struct{ line, word string }{{"Question first", "Question"}, {"Response second", "Response"}} {
+		app.Key("mod+a")
+		selector := "text:" + sample.line
+		app.ScrollIntoView(selector)
+		app.LongPressAt(selector, core.Point{X: 16, Y: app.Find(selector).Bounds().Size.Height / 2})
+		app.Key("mod+c")
+		if app.Clipboard != sample.word || app.Find(field).Text != "draft" {
+			t.Fatalf("expected only %q on the clipboard (composer focused=%t, clipboard length=%d)", sample.word, app.Find(field).Focused, len(app.Clipboard))
+		}
+		app.Press(field)
+	}
+}

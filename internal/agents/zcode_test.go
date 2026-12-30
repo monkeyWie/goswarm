@@ -775,6 +775,21 @@ func (f *zcodeFixture) settled(id, status string) provider.Turn {
 	return turns[len(turns)-1]
 }
 
+func TestZCodeProjectModelsRefreshSameDirectory(t *testing.T) {
+	f := startZCodeFixture(t)
+	ctx, cwd := f.ctx(), t.TempDir()
+	models, err := f.p.ProjectModels(ctx, cwd)
+	if err != nil || len(models) != 2 || models[1].Default {
+		t.Fatalf("initial workspace models: %v %v", models, err)
+	}
+	// The current provider can change without changing account entitlement.
+	f.write(filepath.Join(f.dir, "external-effort"), "")
+	models, err = f.p.ProjectModels(ctx, cwd)
+	if err != nil || len(models) != 2 || !models[1].Default || models[1].Name != "GLM-X" {
+		t.Fatalf("current workspace models: %v %v", models, err)
+	}
+}
+
 func TestZCodeAccountOverlay(t *testing.T) {
 	f := startZCodeFixture(t)
 	type rule struct {
@@ -1836,6 +1851,14 @@ func TestZCodeInputQueue(t *testing.T) {
 	if err != nil || tr.Queue == nil || len(tr.Queue.Messages) != 3 || tr.Queue.Messages[0].Text != "#Studio" || len(tr.Queue.Messages[0].Attachments) != 1 || f.count("send-count") != 1 {
 		t.Fatal(err, tr.Queue)
 	}
+	head := tr.Queue.Messages[0]
+	if err = f.p.EditQueued(ctx, id, head.ID, head.EditVersion, "现在 #Studio"); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.p.EditQueued(ctx, id, head.ID, head.EditVersion, "过时 #Studio"); !errors.Is(err, provider.ErrTurnChanged) {
+		t.Fatal("stale edit accepted", err)
+	}
+	first = "现在 " + first
 	if err = f.p.RemoveQueued(ctx, id, tr.Queue.Messages[1].ID); err != nil {
 		t.Fatal(err)
 	}
@@ -2047,4 +2070,65 @@ func TestZCodePermissionPersistsAfterTurnAndColdRead(t *testing.T) {
 	f.approve(ctx)
 	f.settled(id, "completed")
 	checkMode("yolo")
+}
+
+func TestZCodeRepeatedInteraction(t *testing.T) {
+	for _, tc := range []struct {
+		method, body, want, cancelled string
+	}{
+		{"requestUserInput", `"toolName":"ExitPlanMode","schema":{"interaction":"plan_approval"},"questions":[{"question":"Review?","options":[{"label":"Approve","value":"approve"}]}]`, `{"action":"accept","content":{"answer_0":"approve"}}`, `{"action":"cancel"}`},
+		{"requestPermission", `"toolName":"Edit","options":[{"optionId":"once","kind":"allow_once","name":"Allow once"}]`, `{"decision":"allow"}`, `{"decision":"deny"}`},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			f := newZCodeFixture(t)
+			ctx, cancel := context.WithCancel(f.ctx())
+			defer cancel()
+			r := &zcodeRuntime{host: f.p, localID: "local", native: "native", turnCtx: ctx}
+			const repeats = 48
+			replies := make(chan string, repeats+2)
+			ask := func(id string) {
+				raw := fmt.Sprintf(`{"sessionId":"native","requestId":%q,%s}`, id, tc.body)
+				r.serve("interaction/"+tc.method, json.RawMessage(raw), func(_ context.Context, result any) error {
+					data, err := json.Marshal(result)
+					replies <- string(data)
+					return err
+				})
+			}
+			ask("first")
+			eventually(t, func() bool { return len(f.p.Approvals()) == 1 })
+			first := f.p.Approvals()[0]
+			for range repeats {
+				ask("first")
+			}
+			ask("other")
+			eventually(t, func() bool { return len(f.p.Approvals()) >= 2 })
+			if got := len(f.p.Approvals()); got != 2 {
+				t.Fatalf("two distinct requests produced %d approvals", got)
+			}
+			decision := provider.Decision{Decision: "once"}
+			if len(first.Questions) > 0 {
+				decision.Decision = "input"
+				decision.Answers = map[string]struct {
+					Answers []string `json:"answers"`
+				}{"q0": {Answers: []string{"Approve"}}}
+			}
+			if err := f.p.Decide(ctx, first.ID, decision); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, func() bool { return len(replies) == repeats+1 })
+			for range repeats + 1 {
+				if got := <-replies; got != tc.want {
+					t.Fatalf("reply %s", got)
+				}
+			}
+			if remaining := f.p.Approvals(); len(remaining) != 1 || remaining[0].ID == first.ID {
+				t.Fatal("independent request should still be pending")
+			}
+			cancel()
+			eventually(t, func() bool { return len(replies) == 1 && len(f.p.Approvals()) == 0 })
+			if got := <-replies; got != tc.cancelled {
+				t.Fatalf("cancel reply %s", got)
+			}
+		})
+	}
 }

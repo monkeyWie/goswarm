@@ -3,25 +3,30 @@
   "private": true,
   "packageManager": "pnpm@10.34.5",
   "scripts": {
-    "check": "pnpm -r --if-present check",
+    "check": "tsc -p tsconfig.cloudflare.json && pnpm -r --if-present check",
     "test": "pnpm -r --if-present test",
     "build:web": "node scripts/platform/build-console.mjs --self-hosted",
-    "build:worker": "pnpm build:web",
-    "dev": "pnpm build:web && wrangler dev",
-    "build": "pnpm build:web",
-    "deploy": "wrangler deploy && wrangler d1 execute DB --remote --file=packages/worker-core/schema.sql --yes",
-    "build:site": "pnpm --filter @goswarm/site build:worker",
-    "dev:site": "pnpm --filter @goswarm/site dev"
+    "build:worker": "pnpm build:web && pnpm bundle:worker",
+    "dev": "pnpm build:web && pnpm dev:worker",
+    "build": "pnpm build:worker",
+    "deploy": "pnpm bundle:worker && cf deploy --prebuilt && node scripts/platform/init-worker-db.mjs packages/worker-core/schema.sql --remote",
+    "build:site": "pnpm --filter @goswarm/site build",
+    "dev:site": "pnpm --filter @goswarm/site dev",
+    "bundle:worker": "wrangler build --experimental-new-config --experimental-cf-build-output",
+    "dev:worker": "wrangler dev --experimental-new-config --persist-to .cloudflare/state",
+    "db:local": "node scripts/platform/init-worker-db.mjs packages/worker-core/schema.sql --local"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261110.1",
+    "cf": "1.4.0",
+    "@cloudflare/workers-types": "5.20261223.1",
     "@journeyapps/wa-sqlite": "2.0.11",
     "@types/node": "^24.10.0",
     "esbuild": "0.27.0",
     "prettier": "^3.10.1",
+    "sharp": "0.34.5",
     "tsx": "4.21.0",
     "typescript": "5.9.3",
-    "wrangler": "4.160.0"
+    "wrangler": "4.177.0"
   },
   "cloudflare": {
     "bindings": {
@@ -32,5 +37,6 @@
         "description": "设备房间，提供可休眠的信令与加密中继。"
       }
     }
-  }
+  },
+  "type": "module"
 }

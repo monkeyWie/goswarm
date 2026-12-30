@@ -33,10 +33,12 @@ jobs:
       - run: pnpm build:site
         env:
           SITE_URL: https://goswarm.ai
+          GOSWARM_GOOGLE_LOGIN: ${{ github.event_name != 'pull_request' && vars.GOSWARM_GOOGLE_LOGIN == 'true' }}
+          GOSWARM_GITHUB_LOGIN: ${{ github.event_name != 'pull_request' && vars.GOSWARM_GITHUB_LOGIN == 'true' }}
       - name: Verify website routes, docs and console
         run: |
-          pnpm exec wrangler d1 execute DB --local --file=packages/worker-core/schema.sql --yes --config apps/site/wrangler.jsonc
-          pnpm exec wrangler dev --config apps/site/wrangler.jsonc --port 8787 > /tmp/goswarm-site.log 2>&1 &
+          pnpm --filter @goswarm/site db:local
+          pnpm --filter @goswarm/site preview --port 8787 > /tmp/goswarm-site.log 2>&1 &
           site_pid=$!
           trap 'kill "$site_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 60); do
@@ -45,7 +47,7 @@ jobs:
           done
           pnpm exec tsx scripts/platform/smoke-site.mts http://127.0.0.1:8787
       - name: Bundle official deployment
-        run: pnpm exec wrangler deploy --config apps/site/wrangler.jsonc --dry-run --outdir build/site-worker
+        run: pnpm --filter @goswarm/site exec cf deploy --prebuilt --dry-run
       - name: Publish official website
         if: >-
           github.repository == 'monkeyWie/goswarm' &&

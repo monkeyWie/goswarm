@@ -13,7 +13,7 @@ type removalOutcomeUnknown struct{ error }
 func (*removalOutcomeUnknown) OutcomeUnknown() bool { return true }
 
 type nativeSessionDeleter interface {
-	deleteSession(context.Context, string) error
+	deleteSession(ctx context.Context, native, cwd string) error
 }
 
 func (p *Provider) RemoveSession(ctx context.Context, id string, opts provider.RemovalOptions) error {
@@ -35,7 +35,7 @@ func (p *Provider) RemoveSession(ctx context.Context, id string, opts provider.R
 		return errors.New("会话正在执行或恢复，请结束后再移除")
 	}
 	deleter, ok := p.probe.(nativeSessionDeleter)
-	native := s.NativeID
+	native, cwd := s.NativeID, s.Session.CWD
 	if opts.DeleteOriginal && (!ok || !p.caps.SessionDelete || native == "" || !p.probe.Alive()) {
 		p.mu.Unlock()
 		return errors.New("此 Agent 不支持删除原会话")
@@ -46,7 +46,7 @@ func (p *Provider) RemoveSession(ctx context.Context, id string, opts provider.R
 
 	var err error
 	if opts.DeleteOriginal {
-		err = deleter.deleteSession(ctx, native)
+		err = deleter.deleteSession(ctx, native, cwd)
 	}
 	if err == nil {
 		err = appdb.DetachSession(ctx, p.path(), p.id, id)

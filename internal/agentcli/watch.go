@@ -14,6 +14,7 @@ import (
 // Link is local controller metadata. Never include task text or answers here.
 type Link struct {
 	Workflow      string   `json:"workflow,omitempty"`
+	WorkflowTitle string   `json:"workflowTitle,omitempty"`
 	Node          string   `json:"node,omitempty"`
 	DependsOn     []string `json:"dependsOn,omitempty"`
 	Title         string   `json:"title,omitempty"`
@@ -127,7 +128,8 @@ func (s *Server) watch(ctx context.Context, revision string, local bool) (Snapsh
 			State: t.state, Active: active(t.state), Created: t.created.UnixMilli(), Model: t.settings.Model, ModelName: t.settings.ModelName, Effort: t.settings.Effort,
 		}
 		if n := t.node; n != nil {
-			link.Workflow, link.Node, link.Title, link.Order, link.DependsOn = n.Workflow, n.Key, n.Title, n.Order, slices.Clone(n.DependsOn)
+			link.Workflow, link.WorkflowTitle = n.Workflow, n.WorkflowTitle
+			link.Node, link.Title, link.Order, link.DependsOn = n.Key, n.Title, n.Order, slices.Clone(n.DependsOn)
 		}
 		out.Links = append(out.Links, link)
 	}

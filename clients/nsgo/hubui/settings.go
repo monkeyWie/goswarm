@@ -13,7 +13,7 @@ import (
 const settingsSplitWidth = 760
 
 func (s *State) openSettings(section string) {
-	s.dialogReturn = ""
+	s.dialogReturn = choose(s.dialog.GetUntracked() == "devices", "devices", "")
 	if (section == "agents" || section == "swarm") && !s.api.CanHost() {
 		section = "general"
 	}
@@ -62,6 +62,9 @@ func settingsSections(cx *core.Scope) []settingsSection {
 		l.SettingsBehavior(), l.SettingsDefaultDevice(), l.SettingsSendKey(), l.SettingsLaunchAtLogin(), l.SettingsCloseBehavior(), l.SettingsKeepAwake(),
 		l.SettingsStorage(), l.SettingsCacheTitle(), l.ManageCache(),
 	}
+	if !isWeb() {
+		generalKeywords = append(generalKeywords, l.DefaultDownloadFolder(), l.ChooseDownloadDir())
+	}
 	for _, lang := range locales.Catalog.LanguagesFor(cx) {
 		if name := locales.In(lang).LanguageName(); name != "" {
 			generalKeywords = append(generalKeywords, name)
@@ -77,7 +80,7 @@ func settingsSections(cx *core.Scope) []settingsSection {
 	if cx.Env().Desktop() || isWeb() {
 		items = append(items, settingsSection{"shortcuts", l.ShortcutSettings(), l.ShortcutPalette(), lucide.Keyboard})
 	}
-	return append(items, settingsSection{"about", l.SettingsAbout(), strings.Join([]string{l.SettingsDocs(), l.SettingsSource(), appVersionLabel(), "Goswarm"}, " "), lucide.Info})
+	return append(items, settingsSection{"about", l.SettingsAbout(), strings.Join([]string{l.SettingsDocs(), l.SettingsSource(), l.TourReplay(), appVersionLabel(), "Goswarm"}, " "), lucide.Info})
 }
 
 func (s *State) preferences(cx *core.Scope, initial string) core.Node {
@@ -91,6 +94,11 @@ func (s *State) preferences(cx *core.Scope, initial string) core.Node {
 		initial = "general"
 	}
 	section := core.NewSignal(cx, initial)
+	cx.Effect(func() {
+		if section.Get() == "account" {
+			s.refreshAccountOnOpen()
+		}
+	})
 	child := core.NewSignal(cx, "")
 	s.settingsChild = child
 	cx.Cleanup(func() {
@@ -106,9 +114,8 @@ func (s *State) preferences(cx *core.Scope, initial string) core.Node {
 	narrow := core.NewMemo(cx, func() bool { return s.width.Get() < settingsSplitWidth })
 	close := func() {
 		if child.GetUntracked() == "" {
-			s.dialogReturn = ""
 			s.settingsSection = ""
-			s.dialog.Set("")
+			s.closeDialog()
 		}
 	}
 	l := locales.For(cx)
@@ -214,7 +221,7 @@ func (s *State) preferences(cx *core.Scope, initial string) core.Node {
 			}
 		}
 		if id == "account" {
-			header = append(header, core.Show{When: func() bool { s.read(); return flag(s.accountStatus, "linked") }, Then: func(cx *core.Scope) core.Node { return s.accountRefreshButton(cx) }})
+			header = append(header, s.accountPlanBadge(cx))
 		}
 		header = append(header, dialogCloseButton(cx, "settings-close", close))
 		scroll := core.Scroll{TestID: "settings-scroll", Style: fill}

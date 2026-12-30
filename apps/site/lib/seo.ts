@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
 import { localizeHref, locales, type Locale } from "./i18n";
 
 // Set at build time. A self-hosted instance must never canonicalize to the SaaS site.
-const configured = process.env.SITE_URL;
+const configured = import.meta.env.VITE_SITE_URL;
 export const siteOrigin = configured ? new URL(configured).origin : undefined;
 export function languageAlternates(path: string) {
   if (!siteOrigin) return undefined;
@@ -18,43 +17,52 @@ export function pageMetadata(
   path: string,
   title: string,
   description: string,
-): Metadata {
+) {
   const url = siteOrigin && siteOrigin + localizeHref(path, locale);
-  const image = siteOrigin && `${siteOrigin}/og/${locale}.png`;
+  const image = siteOrigin && siteOrigin + "/og/" + locale + ".png";
   return {
-    title,
-    description,
-    alternates: siteOrigin
-      ? { canonical: url, languages: languageAlternates(path) }
-      : undefined,
-    openGraph: {
-      title,
-      description,
-      siteName: "Goswarm",
-      type: "website",
-      url,
-      locale: locale === "en" ? "en_US" : "zh_CN",
-      alternateLocale: [locale === "en" ? "zh_CN" : "en_US"],
-      ...(image
-        ? {
-            images: [
-              {
-                url: image,
-                width: 1200,
-                height: 630,
-                alt: "Goswarm — Your agents. Anywhere.",
-              },
-            ],
-          }
-        : {}),
-    },
-    twitter: {
-      card: "summary_large_image",
-      title,
-      description,
-      ...(image ? { images: [image] } : {}),
-    },
+    meta: [
+      { title },
+      { name: "description", content: description },
+      { property: "og:title", content: title },
+      { property: "og:description", content: description },
+      { property: "og:site_name", content: "Goswarm" },
+      { property: "og:type", content: "website" },
+      { property: "og:locale", content: locale === "en" ? "en_US" : "zh_CN" },
+      {
+        property: "og:locale:alternate",
+        content: locale === "en" ? "zh_CN" : "en_US",
+      },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: title },
+      { name: "twitter:description", content: description },
+      ...(url && image
+        ? [
+            { property: "og:url", content: url },
+            { property: "og:image", content: image },
+            { property: "og:image:width", content: "1200" },
+            { property: "og:image:height", content: "630" },
+            {
+              property: "og:image:alt",
+              content: "Goswarm — Your agents. Anywhere.",
+            },
+            { name: "twitter:image", content: image },
+          ]
+        : []),
+    ],
+    links: url
+      ? [
+          { rel: "canonical", href: url },
+          ...Object.entries(languageAlternates(path)!).map(
+            ([hrefLang, href]) => ({ rel: "alternate", hrefLang, href }),
+          ),
+        ]
+      : [],
   };
+}
+export function marketingHead(lang: Locale, path: keyof typeof marketingMeta) {
+  const [title, desc] = marketingMeta[path][lang];
+  return pageMetadata(lang, path, title, desc);
 }
 export const marketingMeta = {
   "/": {

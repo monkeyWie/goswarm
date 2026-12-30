@@ -1,4 +1,4 @@
-// The console is a standalone NSGo app. It has no Next/React hydration bundle.
+// The console is a standalone NSGo app. It loads its own WASM runtime.
 export async function handleConsole(
   request: Request,
   env: { ASSETS?: { fetch(request: Request): Promise<Response> } },

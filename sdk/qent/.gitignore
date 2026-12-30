@@ -1,4 +1,5 @@
 .wrangler/
+.cloudflare/
 node_modules/
 dist/
 *.wasm

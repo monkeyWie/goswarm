@@ -226,6 +226,7 @@ type Attachment struct {
 }
 
 type AttachmentParams struct {
+	Source    string `json:"source,omitempty"`
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Size      int64  `json:"size"`
@@ -291,6 +292,7 @@ type MessageQueue struct {
 }
 
 type QueuedMessage struct {
+	EditVersion string             `json:"editVersion,omitempty"`
 	ReadOnly    bool               `json:"readOnly,omitempty"`
 	ID          string             `json:"id"`
 	Text        string             `json:"text"`
@@ -306,9 +308,10 @@ type QueuedAttachment struct {
 }
 
 type CreateOptions struct {
-	ProjectID string `json:"projectId,omitempty"`
-	CWD       string `json:"cwd"`
-	Model     string `json:"model,omitempty"`
+	ProjectID    string `json:"projectId,omitempty"`
+	CWD          string `json:"cwd"`
+	Model        string `json:"model,omitempty"`
+	PortableFork bool   `json:"portableFork,omitempty"`
 }
 
 // ProjectModelProvider returns the host defaults and editable choices for a new

@@ -18,9 +18,14 @@ import (
 type serverQueue struct {
 	queue     *provider.MessageQueue
 	clientIDs map[string]string
+	edit      *queueInputEdit // only retained by a targeted read before an edit
 }
 
 func (p *Provider) readServerQueue(ctx context.Context, id string) *serverQueue {
+	return p.readQueueForEdit(ctx, id, "")
+}
+
+func (p *Provider) readQueueForEdit(ctx context.Context, id, wanted string) *serverQueue {
 	ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer cancel()
 	unknown := &serverQueue{queue: &provider.MessageQueue{State: "unknown"}}
@@ -46,9 +51,12 @@ func (p *Provider) readServerQueue(ctx context.Context, id string) *serverQueue 
 		if size > maxQueueBytes || json.Unmarshal(raw, &out) != nil {
 			return unknown
 		}
-		messages, err := normalizeServerQueue(out.Data)
+		messages, err := serverQueuePage(out.Data, wanted)
 		if err != nil || len(result.queue.Messages)+len(messages.queue.Messages) > 100 {
 			return unknown
+		}
+		if messages.edit != nil {
+			result.edit = messages.edit
 		}
 		for _, message := range messages.queue.Messages {
 			if _, exists := result.clientIDs[message.ID]; exists {
@@ -73,6 +81,10 @@ func (p *Provider) readServerQueue(ctx context.Context, id string) *serverQueue 
 }
 
 func normalizeServerQueue(raw json.RawMessage) (*serverQueue, error) {
+	return serverQueuePage(raw, "")
+}
+
+func serverQueuePage(raw json.RawMessage, wanted string) (*serverQueue, error) {
 	var entries []struct {
 		ID, ClientUserMessageID string
 		Input                   []map[string]any
@@ -141,7 +153,30 @@ func normalizeServerQueue(raw json.RawMessage) (*serverQueue, error) {
 		messages = append(messages, map[string]any{"id": entry.ID, "text": strings.Join(text, "\n"), "context": map[string]any{"attachments": attachments}})
 	}
 	q, err := normalizeQueue(rawJSON(messages))
-	return &serverQueue{queue: q, clientIDs: clients}, err
+	if err != nil {
+		return nil, err
+	}
+	page := &serverQueue{queue: q, clientIDs: clients}
+	for i, entry := range entries {
+		edit, ok := editableQueueInput(entry.Input)
+		if !ok || entry.ClientUserMessageID == "" {
+			continue
+		}
+		message := &q.Messages[i]
+		edit.hasAttachments = len(message.Attachments) != 0
+		if edit.index < 0 && !edit.hasAttachments {
+			continue
+		}
+		message.EditVersion = provider.QueueVersion(rawJSON(entry))
+		if edit.index >= 0 {
+			message.Text = edit.spans.PlainText(edit.text)
+		}
+		if entry.ID == wanted {
+			edit.version = message.EditVersion
+			page.edit = edit
+		}
+	}
+	return page, nil
 }
 
 func retainServerQueue(old, next *serverQueue) *serverQueue {

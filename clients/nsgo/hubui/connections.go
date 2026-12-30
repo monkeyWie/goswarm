@@ -3,32 +3,30 @@ package hubui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/monkeyWie/goswarm/internal/connectivity"
 	"github.com/monkeyWie/goswarm/internal/control"
-	qroute "github.com/monkeyWie/qent/route"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// Transport readiness is independent of provider read failures. Keep those
-// failures for diagnostics without declaring a healthy socket disconnected.
+// Transport readiness is independent of provider read failures. A read
+// error alone cannot declare a healthy socket disconnected.
 type connectionHealth struct {
 	attempt        *connectAttempt
 	issues         map[string]string
 	retryFailures  int
+	refreshAccount bool
 	reconnecting   bool
 	waitingOnline  bool
 	established    bool
 	startupResumed bool
-	diagnostics    []connectionStep
-	observed       bool
 	lastTransport  string
+	wasConnected   bool
 	lastCheck      time.Time
 }
 
@@ -41,6 +39,19 @@ func (s *State) connection(id string) *connectionHealth {
 	}
 	return s.connections[id]
 }
+func hostOfflineError(err error) bool {
+	if err == nil {
+		return false
+	}
+	raw := strings.ToLower(err.Error())
+	for _, text := range []string{"被控设备离线", "host device is offline", "host_offline", "host offline", "device offline"} {
+		if strings.Contains(raw, text) {
+			return true
+		}
+	}
+	return false
+}
+
 func transportError(err error) bool {
 	if err == nil {
 		return false
@@ -58,16 +69,9 @@ func transportError(err error) bool {
 }
 func (s *State) setConnectionIssue(id, source string, err error) {
 	h := s.connection(id)
-	l := s.messages()
 	if err == nil {
-		if h.issues[source] != "" {
-			s.logConnection(id, "read:"+source, l.ConnStepReadRecovered(), source, "success")
-		}
 		delete(h.issues, source)
 	} else if !errors.Is(err, context.Canceled) {
-		if h.issues[source] != err.Error() {
-			s.logConnection(id, "read:"+source, l.ConnStepReadError(), source+": "+err.Error(), "warning")
-		}
 		h.issues[source] = err.Error()
 		if (source == "watch" || source == "transcript") && transportError(err) {
 			s.checkDeviceConnection(id)
@@ -192,7 +196,9 @@ func (s *State) connectionIndicator(cx *core.Scope, target func() string, namesp
 		node.Label = value[1]
 		node.Style.Padding = core.All(8)
 		if prefix == "sidebar-" {
-			node.Style.Width, node.Style.Height, node.Style.MinHeight = core.Pt(40), core.Pt(36), core.Pt(36)
+			size := core.Pt(choose(ui.Touch(cx), core.Points(44), 40))
+			node.Style.Width, node.Style.Height, node.Style.MinHeight = size, size, size
+			node.Style.Padding = core.All(0)
 		} else if prefix == "" && (isMobile(cx) || s.narrowLayout()) {
 			node.Style.Width, node.Style.Height, node.Style.MinHeight = core.Pt(44), core.Pt(44), core.Pt(44)
 		}
@@ -222,17 +228,20 @@ var connectionWaves = []*core.SVG{
 }
 
 func reconnectingGlyph(cx *core.Scope) core.Node {
-	layers := []core.Node{core.Icon{SVG: core.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20h.01"/></svg>`)), Style: core.Style{Position: core.Absolute, Width: core.Pt(18), Height: core.Pt(18)}}}
+	frame := buttonIconStyle()
+	layer := frame
+	layer.Position = core.Absolute
+	layers := []core.Node{core.Icon{SVG: lucide.WifiZero(), Style: layer}}
 	for i, svg := range connectionWaves {
 		opacity := core.NewAnimatedValue(cx, 1)
 		if !ui.ReduceMotion(cx) {
 			cx.StartAnimation(core.ValueKeyframes(opacity, core.KeyframeTiming{Duration: 1400 * time.Millisecond, Delay: time.Duration(i) * 180 * time.Millisecond, Iterations: core.Forever}, core.StopAt(0, .25), core.StopAt(.3, 1), core.StopAt(.65, .25), core.StopAt(1, .25)), nil)
 		}
-		layers = append(layers, core.Icon{SVG: svg, Style: core.Style{Position: core.Absolute, Width: core.Pt(18), Height: core.Pt(18)}, StyleFunc: func() core.Style {
+		layers = append(layers, core.Icon{SVG: svg, Style: layer, StyleFunc: func() core.Style {
 			return core.Style{Color: palette(cx).foreground, Animated: &core.AnimatedStyle{Opacity: opacity}}
 		}})
 	}
-	return core.View{TestID: "connection-retrying", Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}, Children: layers}
+	return core.View{TestID: "connection-retrying", Style: frame, Children: layers}
 }
 func (s *State) connectionDetails(id string) string {
 	h := s.connection(id)
@@ -261,13 +270,30 @@ func (s *State) connectionDetails(id string) string {
 	return strings.Join(lines, "\n\n")
 }
 
+// Resume transfers once on each connection or path change.
+func (s *State) observeTransports() {
+	for _, d := range s.devices {
+		id := str(d, "id")
+		h := s.connection(id)
+		connected, path := flag(d, "connected"), str(d, "path")
+		if connected == h.wasConnected && path == h.lastTransport {
+			continue
+		}
+		h.wasConnected, h.lastTransport = connected, path
+		if connected {
+			s.resumeTransfers(id, "")
+		}
+	}
+}
+
 // A verified handshake starts a fresh state epoch. Late local-state/catalogue
 // results from the previous transport must not overwrite the successful result.
 func (s *State) acceptConnection(id string, devices []Object) {
 	s.presenceGeneration++
 	s.presencePolling = false
 	s.cancelTargetCatalogue(id)
-	s.catalogue(id).writeAccess = nil
+	catalogue := s.catalogue(id)
+	catalogue.loaded, catalogue.writeAccess = false, nil
 	// Concurrent handshakes can deliver their full snapshots out of order.
 	// Only this peer is authoritative until the next presence poll.
 	if s.deviceListReady {
@@ -296,6 +322,7 @@ func (s *State) acceptConnection(id string, devices []Object) {
 	h := s.connection(id)
 	h.established = true
 	h.retryFailures = 0
+	h.refreshAccount = false
 	delete(s.retrying, id)
 	h.waitingOnline = false
 	h.issues = map[string]string{}
@@ -316,10 +343,10 @@ func (s *State) reconnect(id string, automatic bool) {
 
 // Stop the task and its UI state together. Late progress/completion callbacks
 // are fenced by the attempt identity and cannot finish a replacement attempt.
-func (s *State) cancelDeviceAttempt(id, reason string) {
+func (s *State) cancelDeviceAttempt(id string) {
 	h := s.connection(id)
 	if a := h.attempt; a != nil && a.active {
-		a.stop(reason)
+		a.stop()
 	}
 	h.reconnecting = false
 }
@@ -335,12 +362,11 @@ func (s *State) connectDevice(id string, automatic, pair bool) {
 	if s.ctx.Err() != nil {
 		return
 	}
-	l := s.messages()
 	if h.attempt != nil && h.attempt.active {
 		if automatic {
 			return
 		}
-		s.cancelDeviceAttempt(id, l.ConnStepManualCancelPrev())
+		s.cancelDeviceAttempt(id)
 	}
 	// A stale reconnecting flag must never swallow an explicit user retry.
 	h.reconnecting = true
@@ -351,47 +377,29 @@ func (s *State) connectDevice(id string, automatic, pair bool) {
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	params := Object{}
+	var cachedAccount bool
 	for _, device := range s.devices {
 		if str(device, "id") == id {
 			if online, known := s.presenceFor(device)["online"].(bool); automatic && !pair && known && !online {
 				ctx = connectivity.IndependentOnly(ctx)
 			}
+			cachedAccount = flag(device, "accountLinked")
 			params = Object{"code": str(device, "connectionId"), "service": str(device, "service"), "public": device["public"], "name": s.clientName, "relayOnly": device["relayOnly"], "accountMember": device["accountMember"], "automatic": automatic}
 		}
 	}
+	// A saved account grant can outlive its server-side binding. Only the
+	// current account directory can authorize a fresh lookup. Offline paths
+	// and manual pairings continue to use their own cached credentials.
+	refresh := h.refreshAccount && cachedAccount && flag(params, "accountMember") &&
+		str(params, "service") == s.accountOrigin && !connectivity.SkipService(ctx)
 	ctx, mode := connectivity.WithRouteMode(ctx, s.preferredRelayOnly(id))
 	a := &connectAttempt{mode: mode, params: params, target: id, savedPairing: pair, cancel: cancel, active: true, started: time.Now()}
-	a.inherit(h.attempt)
-	reason := l.ConnStepManualReconnect()
-	detail := l.ConnStepManualReconnectDetail()
-	if automatic {
-		reason = l.ConnStepAutoReconnect()
-		detail = l.ConnStepAutoReconnectDetail()
-	}
-	a.record(qroute.Progress{ID: "retry", Stage: "retry", Message: reason, Detail: detail, State: "info"})
-	a.record(qroute.Progress{ID: "service", Stage: "service", Message: l.ConnStepReconnectingService(), State: "running"})
 	h.attempt = a
-	ctx = qroute.WithProgress(ctx, func(p qroute.Progress) {
-		s.cx.Post(func() {
-			if s.ctx.Err() == nil && (a.active || a.complete) {
-				if h.attempt != a {
-					// Resume can reuse a wire whose observer belongs to the
-					// preceding successful attempt. Preserve its live events.
-					if a.complete {
-						s.logConnection(id, p.Stage, p.Message, p.Detail, p.State)
-						s.changed()
-					}
-					return
-				}
-				a.record(p)
-				s.changed()
-			}
-		})
-	})
+	ctx = s.observeConnection(ctx, a, func() bool { return h.attempt == a })
 	s.changed()
 	go func() {
 		method, request := "client.reconnect", Object{"id": id}
-		if pair {
+		if pair || refresh {
 			method, request = "client.connect", params
 			if flag(params, "accountMember") {
 				method = "client.accountConnect"
@@ -410,13 +418,18 @@ func (s *State) connectDevice(id string, automatic, pair bool) {
 				if !h.established {
 					h.startupResumed = false
 				}
+				// Keep independent reconnects available if the directory itself
+				// is down. An unsuccessful refresh cannot replace the stored grant.
+				if cachedAccount && !connectivity.SkipService(ctx) {
+					h.refreshAccount = method == "client.reconnect"
+				}
 				h.retryFailures++
 				s.retrying[id] = time.Now().Add(connectivity.RetryJitter(min(5*time.Minute, time.Second<<min(h.retryFailures, 9))))
+				if flag(params, "accountMember") && hostOfflineError(err) {
+					s.markAccountHostOffline(id)
+				}
 			}
 			s.setConnectionIssue(id, "reconnect", err)
-			if err != nil {
-				s.logConnection(id, "retry-result", l.ConnStepRetryResult(), err.Error(), "warning")
-			}
 			if err == nil {
 				if pair && !automatic {
 					s.devicePairingVersion++
@@ -451,10 +464,6 @@ func (s *State) setBackground(background bool) {
 	}
 	s.backgrounded = background
 	s.changed()
-	l := s.messages()
-	for _, d := range s.devices {
-		s.logConnection(str(d, "id"), "lifecycle", l.ConnStepLifecycle(), fmt.Sprintf("background=%t keepAlive=%t", background, s.keepAlive), "info")
-	}
 	if background {
 		s.clearRootBack()
 		// Visibility does not own synchronization on any platform. Retain
@@ -469,6 +478,7 @@ func (s *State) setBackground(background bool) {
 	}
 	// The OS may have frozen execution or dropped a transport. Fence stale
 	// directory responses and reconcile once without replacing a healthy watch.
+	wasChecking := s.directoryChecking
 	if s.directoryCancel != nil {
 		s.directoryCancel()
 		s.directoryCancel = nil
@@ -484,10 +494,12 @@ func (s *State) setBackground(background bool) {
 		delete(s.retrying, id)
 	}
 	s.refreshTimezone()
-	if s.ready {
+	if s.ready && (isWeb() || !s.accountWatchReady || time.Since(s.accountChecked) >= 5*time.Minute) {
 		s.refreshAccountStatus()
 	}
-	s.directoryChecked = time.Time{}
+	if wasChecking || time.Since(s.directoryChecked) >= 2*time.Minute {
+		s.directoryChecked = time.Time{}
+	}
 	s.checkConnectedDevices()
 	if s.stream == nil || !s.stream.current() {
 		s.startSessionWatch()

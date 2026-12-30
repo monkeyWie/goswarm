@@ -203,7 +203,7 @@ func asyncQuestionInput(questions []provider.Question, result any) []any {
 // get their requests from their existing IPC follower or server notifications.
 func (p *Provider) SessionApprovals(ctx context.Context, id string) ([]provider.Approval, error) {
 	p.mu.Lock()
-	client := p.client
+	client := p.threadBackendLocked(id)
 	owned := client != nil && p.created[id] == client
 	p.mu.Unlock()
 	if owned && client.Alive() {
@@ -271,7 +271,7 @@ func readServerQuestionTurn(ctx context.Context, client *rpc.Client, id string) 
 func (p *Provider) syncServerQuestions(client *rpc.Client, id string, turns []map[string]any) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.client != client || p.created[id] != client || !client.Alive() {
+	if !p.attachedLocked(client) || p.created[id] != client {
 		return
 	}
 	latest := ""
@@ -315,7 +315,7 @@ func (p *Provider) answerServerQuestions(ctx context.Context, client *rpc.Client
 		return err
 	}
 	p.mu.Lock()
-	current := p.client == client && p.created[a.SessionID] == client
+	current := p.attachedLocked(client) && p.created[a.SessionID] == client
 	dismissed := p.dismissedQuestionsLocked(a.SessionID, serverQuestionRoute, a.TurnID, key)
 	p.mu.Unlock()
 	if !current {

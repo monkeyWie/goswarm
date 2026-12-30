@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	qroute "github.com/monkeyWie/qent/route"
 )
 
 func TestWebSocketUpgradeWithHTTP2EnabledServer(t *testing.T) {
@@ -79,5 +80,19 @@ func TestWebSocketUpgradeWithHTTP2EnabledServer(t *testing.T) {
 		if err != nil || string(message) != "connected" {
 			t.Fatalf("WebSocket data: %s, %v", message, err)
 		}
+	}
+}
+
+func TestServiceTimeoutAndIndependentUpgradePool(t *testing.T) {
+	if ServiceRequestTimeout != time.Minute || ServiceHTTPClient.Timeout != ServiceRequestTimeout {
+		t.Fatal("ordinary API calls must use the shared one-minute limit")
+	}
+	if ServiceHTTPClient.Transport == ConnectionWebSocketClient.Transport || ConnectionWebSocketClient.Timeout != qroute.StageTimeout {
+		t.Fatal("API requests must not alter the WebSocket pool or its setup deadline")
+	}
+	client := NewServiceHTTPClient()
+	defer client.CloseIdleConnections()
+	if client.Transport == ServiceHTTPClient.Transport || client.Timeout != ServiceRequestTimeout {
+		t.Fatal("rotating lookups require an independent pool with the same request policy")
 	}
 }

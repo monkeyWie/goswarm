@@ -22,7 +22,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-const maxTextPreviewBytes = 8 << 20
+const maxTextPreviewBytes = filelink.MaxDocumentBytes
 
 func validPreviewText(b []byte) bool { return utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 }
 
@@ -123,17 +123,18 @@ func textPreviewErrorText(l locales.Messages, err error) string {
 	}
 }
 
-func (s *State) readTextPreview(ctx context.Context, target, provider, session string, f textFilePreview) ([]byte, error) {
-	if f.localPath != "" {
+func (s *State) readTextPreview(ctx context.Context, target, provider, session string, f textFilePreview) ([]byte, string, error) {
+	if target == control.LocalTarget && !isWeb() && f.localPath != "" {
 		b, err := readLocalPreview(f.localPath)
 		if !errors.Is(err, os.ErrNotExist) || f.attachment == nil {
-			return b, err
+			return b, filepath.Dir(f.localPath), err
 		}
 	}
 	if !previewableText(f.attachment) {
-		return nil, errTextPreviewSize
+		return nil, "", errTextPreviewSize
 	}
-	return s.attachmentBytes(ctx, target, provider, session, f.attachment, false)
+	b, err := s.attachmentBytes(ctx, target, provider, session, f.attachment, false)
+	return b, "", err
 }
 
 func (s *State) textFileDialog(cx *core.Scope, f textFilePreview, close func()) core.Node {
@@ -157,7 +158,8 @@ func (s *State) textFileDialog(cx *core.Scope, f textFilePreview, close func()) 
 	if downloadFile != nil {
 		ref := new(core.Ref)
 		actions = append(actions, textPreviewAction{id: "text-preview-download", title: l.DownloadFile(), icon: lucide.Download, ref: ref,
-			run: func() { s.download(downloadFile, downloadOrigin(ref)) }})
+			run:    func() { s.download(downloadFile, downloadOrigin(ref)) },
+			saveAs: func() { s.startDownload(downloadFile, downloadOrigin(ref), true) }})
 	}
 	expand := func() textPreviewAction {
 		if full.Get() {
@@ -179,12 +181,20 @@ func (s *State) textFileDialog(cx *core.Scope, f textFilePreview, close func()) 
 				var items []core.Node
 				for _, action := range actions {
 					items = append(items, action.item(cx))
+					if action.saveAs != nil && s.canSaveAs(cx) {
+						save := textPreviewAction{id: "download-save-as", title: l.SaveAs(), icon: lucide.Save, run: action.saveAs}
+						items = append(items, save.item(cx))
+					}
 				}
 				items = append(items, core.Dynamic(func(cx *core.Scope) core.Node { return expand().item(cx) }))
 				return core.Group(append(controls, textPreviewMenu(cx, "text-preview-more", l.TextPreviewMoreActions(), glyph(cx, lucide.Ellipsis, 18), items)))
 			}
 			for _, action := range actions {
-				controls = append(controls, action.button(cx))
+				var control core.Node = action.button(cx)
+				if action.saveAs != nil {
+					control = s.downloadButtonMenu(cx, control, action.saveAs)
+				}
+				controls = append(controls, control)
 			}
 			return core.Group(append(controls, core.Dynamic(func(cx *core.Scope) core.Node { return expand().button(cx) })))
 		}),
@@ -251,6 +261,7 @@ type textPreviewAction struct {
 	id, title string
 	icon      func() *core.SVG
 	run       func()
+	saveAs    func()
 	ref       *core.Ref
 }
 
@@ -345,10 +356,11 @@ func (s *State) attachmentTextPreview(cx *core.Scope, f textFilePreview, markdow
 		pending.Set(true)
 		failure.Set("")
 		go func() {
-			b, err := s.readTextPreview(ctx, target, provider, session, f)
+			b, dir, err := s.readTextPreview(ctx, target, provider, session, f)
 			var doc *previewDocument
 			if err == nil && ctx.Err() == nil {
 				doc = preparePreviewDocument(string(b), markdown)
+				doc.localDir = dir
 			}
 			cx.Post(func() {
 				if ctx.Err() != nil {
@@ -393,10 +405,7 @@ func (s *State) attachmentTextPreview(cx *core.Scope, f textFilePreview, markdow
 				}
 			},
 			RenderImage: func(cx *core.Scope, im textview.Image) core.Node {
-				if u, err := url.Parse(im.Src); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-					return core.Image{Source: core.Src(u.String()), Label: im.Alt, ResizeMode: core.Contain, Style: core.Style{MaxWidth: core.Pct(100)}}
-				}
-				return label(cx, choose(im.Alt != "", im.Alt, locales.For(cx).ImageUnavailable()), 13, true)
+				return s.documentImage(cx, im, doc.localDir, target, provider, session, str(f.attachment, "id"))
 			},
 		}
 		if !markdown {

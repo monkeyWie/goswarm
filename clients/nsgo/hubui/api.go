@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 type Object = map[string]any
@@ -15,7 +16,19 @@ type API interface {
 	Close()
 }
 
-var DefaultService = "https://goswarm.ai"
+const officialServiceOrigin = "https://goswarm.ai"
+
+// DefaultService can be set at link time. It only selects the initial server.
+var DefaultService = officialServiceOrigin
+
+func isOfficialService(origin string) bool {
+	return strings.TrimRight(origin, "/") == officialServiceOrigin
+}
+
+func (s *State) hasOfficialAccount() bool {
+	s.read()
+	return isOfficialService(s.accountOrigin) && flag(s.accountStatus, "linked")
+}
 
 func object(v any) Object {
 	if m, ok := v.(map[string]any); ok && m != nil {

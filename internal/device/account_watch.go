@@ -20,6 +20,12 @@ func WithAccountChange(ctx context.Context, changed func(string)) context.Contex
 	return context.WithValue(ctx, accountObserverKey{}, changed)
 }
 
+// AccountChangeObserver returns the observer registered with WithAccountChange, if any.
+func AccountChangeObserver(ctx context.Context) func(string) {
+	changed, _ := ctx.Value(accountObserverKey{}).(func(string))
+	return changed
+}
+
 func watchAccount(ctx context.Context, service, token string) error {
 	return watchEvents(ctx, service, token, "/api/account/device-watch")
 }
@@ -90,7 +96,9 @@ func watchEvents(ctx context.Context, service, token, path string) error {
 		}
 		event := string(msg)
 		switch {
-		case event == "ready", event == "changed", strings.HasPrefix(event, "online:") && len(event) == 39:
+		case event == "ready", event == "changed",
+			strings.HasPrefix(event, "online:") && len(event) == 39,
+			strings.HasPrefix(event, "offline:") && len(event) == 40:
 			changed(event)
 		case event == "goswarm:pong":
 		default:

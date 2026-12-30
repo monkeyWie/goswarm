@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monkeyWie/goswarm/pkg/persistence"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -38,6 +39,27 @@ func TestNavigationPreviewMatchesReplyInConversationOrder(t *testing.T) {
 	}
 	if got := navigationSnippet("  首行\n 第二行\t第三行末尾", 8); got != "首行 第二行 第三行…" {
 		t.Fatalf("unexpected bounded snippet: %q", got)
+	}
+}
+
+func TestNavigationPreviewAtPageBoundary(t *testing.T) {
+	target := messageNavigationTarget{id: "t|u", row: -1, stored: persistence.Landmark{ID: "t|u", Preview: "问题：保留草稿吗？\n回答：保留", Response: "已保留。"}}
+	p := navigationPreview(nil, target)
+	if p.instruction != "问题：保留草稿吗？ 回答：保留" || p.response != "已保留。" {
+		t.Fatal("unloaded preview", p)
+	}
+	target.row = 0
+	rows := []Message{{ID: target.id, Role: "user", Turn: "t", Text: "Current prompt"}}
+	if got := navigationPreview(rows, target); got.instruction != "Current prompt" || got.response != p.response {
+		t.Fatal("page boundary lost answer", got)
+	}
+	rows = append(rows, Message{ID: "t|a", Turn: "t", Role: "assistant", Text: "Updated answer"})
+	if got := navigationPreview(rows, target); got.response != "Updated answer" {
+		t.Fatal("cached reply hid live response", got)
+	}
+	rows[1].Role = "user"
+	if got := navigationPreview(rows, target); got.response != "" {
+		t.Fatal("reply crossed an instruction", got)
 	}
 }
 
@@ -95,6 +117,9 @@ func testMessageNavigationPreviewAndWave(t *testing.T, dark bool) {
 			Message{ID: fmt.Sprintf("u%d", i), Turn: fmt.Sprint(i), Role: "user", Text: fmt.Sprintf("Instruction %d: ", i) + strings.Repeat("A long instruction. ", 20)},
 			Message{ID: fmt.Sprintf("a%d", i), Turn: fmt.Sprint(i), Role: "assistant", Text: "Agent reply begins here. " + strings.Repeat("Long content to truncate. ", 1000)})
 	}
+	messages[9].Text = ""
+	messages[10].Text = "帮我看一下这个页面在手机上的布局。"
+	messages[11].Text = "已调整输入框位置，窄屏下也能看到发送按钮。"
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		owner = cx
 		s := &State{cx: cx}
@@ -106,6 +131,10 @@ func testMessageNavigationPreviewAndWave(t *testing.T, dark bool) {
 	}, nsgotest.Size(800, 600), nsgotest.Environment(core.Environment{Dark: dark, OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	id := "id:message-tick-u3"
 	tickID := app.Find(id).ID
+	if nsgotest.Target() == "macos" {
+		// The native host only activates the test window on keyboard input.
+		app.Key("escape")
+	}
 	app.HoverAt(id, core.Point{X: 16, Y: 6})
 	app.Advance(80 * time.Millisecond)
 	app.WaitFor("id:message-navigation-preview", time.Second)
@@ -136,6 +165,21 @@ func testMessageNavigationPreviewAndWave(t *testing.T, dark bool) {
 	if !app.Exists("id:message-navigation-preview") {
 		t.Fatal("preview closed during sustained hover")
 	}
+	// Crossing a tick boundary must update the open view in the same frame,
+	// including the transitions to and from a prompt with no answer.
+	for _, i := range []int{4, 5, 6, 5} {
+		app.HoverAt(fmt.Sprintf("id:message-tick-u%d", i), core.Point{X: 16, Y: 6})
+		if !app.Exists("id:message-navigation-preview") || app.Find("id:message-navigation-preview").ID != previewID {
+			t.Fatalf("moving to tick %d closed or replaced the preview", i)
+		}
+		if got := app.Find("id:navigation-instruction").Text; got != navigationSnippet(messages[i*2].Text, 180) {
+			t.Fatalf("stale preview at %d: %q", i, got)
+		}
+		if app.Exists("id:navigation-response") != (i != 4) {
+			t.Fatal("response visibility did not follow the target")
+		}
+	}
+	app.Screenshot(fmt.Sprintf("message-navigation-move-dark-%t", dark))
 	app.Key("tab")
 	app.WaitFor("id:message-navigation-preview", time.Second)
 	app.Screenshot(fmt.Sprintf("message-navigation-preview-dark-%t", dark))

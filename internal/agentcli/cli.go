@@ -130,7 +130,7 @@ func execute(args []string, in io.Reader) response {
 			"run --child DEVICE AGENT (PROJECT|auto|@current|@device|SELECTOR) [--model ID_OR_NAME] [--effort LEVEL] < prompt.txt (create a delegated child task)",
 			"run --child --profile PROFILE_REF [--workspace WORKSPACE] < prompt.txt (create a delegated child task from a profile)",
 			"plan --child ROUTE ROUTE ... < plan.json (2-12 child routes: DEVICE AGENT WORKSPACE or --profile PROFILE_REF WORKSPACE)",
-			`plan.json = {"nodes":[{"id":"design","title":"Design","prompt":"Design a patch"},{"id":"code","title":"Implement","dependsOn":["design"],"prompt":"Implement the design"}]}`,
+			`plan.json = {"title":"Design and implement a patch","nodes":[{"id":"design","title":"Design","prompt":"Design a patch"},{"id":"code","title":"Implement","dependsOn":["design"],"prompt":"Implement the design"}]}`,
 			"session create DEVICE AGENT (PROJECT|--cwd ABS|auto|@current|@device|SELECTOR) [--model ID_OR_NAME] [--effort LEVEL] (create an empty standalone session)",
 			"session status [--device DEVICE] [--agent AGENT] SESSION_ID",
 			"session read [--device DEVICE] [--agent AGENT] SESSION_ID [--turns N]",

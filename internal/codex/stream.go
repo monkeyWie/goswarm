@@ -15,11 +15,11 @@ import (
 )
 
 type liveItem struct {
-	route    delegation.Route
-	offset   int
-	summary  string
-	part     int
-	lastSync time.Time
+	route        delegation.Route
+	offset       int
+	summary      []string
+	summaryBytes int
+	lastSync     time.Time
 }
 
 type liveStream struct {
@@ -208,7 +208,18 @@ func (p *Provider) observeStream(m rpc.Message) {
 			s.items = map[string]*liveItem{}
 		}
 		if m.Method == "item/started" {
-			s.items[key] = &liveItem{offset: utf16Length(item.Text), summary: item.ReasoningSummary, route: delegation.ActiveRoute(item)}
+			live := &liveItem{offset: utf16Length(item.Text), route: delegation.ActiveRoute(item)}
+			if item.ReasoningSummary != "" {
+				// Preserve native indices, including empty parts, for later deltas.
+				var initial struct{ Summary []string }
+				if json.Unmarshal(params.Item, &initial) == nil {
+					live.summary = initial.Summary
+					for _, part := range live.summary {
+						live.summaryBytes += len(part)
+					}
+				}
+			}
+			s.items[key] = live
 		} else {
 			delete(s.items, key)
 		}
@@ -232,18 +243,29 @@ func (p *Provider) observeStream(m rpc.Message) {
 	key := params.ThreadID + "/" + params.TurnID + "/" + params.ItemID
 	item := s.items[key]
 	if m.Method == "item/reasoning/summaryTextDelta" {
+		index := params.SummaryIndex
+		if index < 0 || index > 1024 {
+			return
+		}
 		if item == nil {
+			if len(s.items) >= 256 {
+				return
+			}
 			item = &liveItem{}
 			s.items[key] = item
 		}
-		if item.part != params.SummaryIndex {
-			item.part, item.summary = params.SummaryIndex, ""
-		}
-		if len(item.summary)+len(params.Delta) > 8192 {
+		// Stop at the live budget until the authoritative item arrives. Do
+		// not join a later suffix to a prefix with a missing delta.
+		if item.summaryBytes+len(params.Delta) > 8192 {
+			item.summaryBytes = 8192
 			return
 		}
-		item.summary += params.Delta
-		event.Kind, event.Summary = "summary", item.summary
+		for len(item.summary) <= index {
+			item.summary = append(item.summary, "")
+		}
+		item.summary[index] += params.Delta
+		item.summaryBytes += len(params.Delta)
+		event.Kind, event.Summary = "summary", displaySummary(item.summary)
 		s.log.Publish(event)
 		return
 	}

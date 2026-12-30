@@ -60,10 +60,7 @@ func (n *nativeAPI) Call(ctx context.Context, method string, params Object, targ
 	return answer.Result, ctx.Err()
 }
 func serviceOrigin() string {
-	if service := strings.TrimSpace(os.Getenv("GOSWARM_SERVER_URL")); service != "" {
-		return strings.TrimRight(service, "/")
-	}
-	return DefaultService
+	return strings.TrimRight(strings.TrimSpace(DefaultService), "/")
 }
 func demoRequested() bool { return os.Getenv("GOSWARM_NSGO_DEMO") == "1" }
 func isWeb() bool         { return false }

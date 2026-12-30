@@ -14,6 +14,18 @@ import (
 
 const codeLength = 6
 
+// Set by scripts/build.sh. An unconfigured build has no third-party buttons.
+var socialLoginProviders string
+
+func socialEnabled(provider string) bool {
+	for _, enabled := range strings.Split(socialLoginProviders, ",") {
+		if enabled == provider {
+			return true
+		}
+	}
+	return false
+}
+
 var loginEmailPattern = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 
 func completeCode(value string) bool {
@@ -22,10 +34,6 @@ func completeCode(value string) bool {
 
 func formField(cx *core.Scope, title string, input core.Node) core.Node {
 	return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{label(cx, title, 13, false), input}}
-}
-
-func codeField(cx *core.Scope, id, title string, code *core.Signal[string], disabled func() bool, ref *base.OtpInputRef, complete func(string)) core.Node {
-	return formField(cx, title, codeCells(id, title, code.Get, code.Set, disabled, ref, complete))
 }
 
 func codeCells(id, title string, value func() string, change func(string), disabled func() bool, ref *base.OtpInputRef, complete func(string)) core.Node {
@@ -46,17 +54,15 @@ func codeCells(id, title string, value func() string, change func(string), disab
 }
 
 func (s *State) loginPending() bool {
-	return s.actionPending("account-start") || s.actionPending("account-verify") || s.actionPending("account-social-github") || s.actionPending("account-social-google")
+	return s.actionPending("account-start") || s.actionPending("account-verify") || s.socialLoginPending()
 }
 
-func (s *State) emailSignIn(cx *core.Scope, service, prefix string, close func(), challenge *core.Signal[int], approval *core.Signal[Object]) core.Node {
-	msg := locales.For(cx)
-	email, code := core.NewSignal(cx, ""), core.NewSignal(cx, "")
-	failure := core.NewSignal(cx, "")
-	methods := loginServiceMethods(s, cx, service, prefix)
-	passwordMode := core.NewSignal(cx, false)
-	passwordOnly := core.NewMemo(cx, func() bool { opts := methods.Get(); return opts["password"] && !opts["email"] })
-	errorMessage := core.Show{When: func() bool { return failure.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+func (s *State) socialLoginPending() bool {
+	return s.actionPending("account-social-github") || s.actionPending("account-social-google")
+}
+
+func loginFailure(cx *core.Scope, failure *core.Signal[string]) core.Node {
+	return core.Show{When: func() bool { return failure.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 		detail := dynamicText(cx, failure.Get, 13, false)
 		detail.Style.WhiteSpace = core.WhiteSpaceNormal
 		detail.Style.LineHeight = 19
@@ -65,6 +71,15 @@ func (s *State) emailSignIn(cx *core.Scope, service, prefix string, close func()
 		detail.Role = core.RoleStatus
 		return detail
 	}}
+}
+
+func (s *State) signInForm(cx *core.Scope, close func(), challenge *core.Signal[int]) core.Node {
+	prefix, service := s.accountEndpoint()
+	generation := s.accountGeneration
+	msg := locales.For(cx)
+	email, code := core.NewSignal(cx, ""), core.NewSignal(cx, "")
+	failure := core.NewSignal(cx, "")
+	errorMessage := loginFailure(cx, failure)
 	ref := new(base.OtpInputRef)
 	open := true
 	cx.Cleanup(func() { open = false })
@@ -75,6 +90,9 @@ func (s *State) emailSignIn(cx *core.Scope, service, prefix string, close func()
 		s.runActionResult(s.ctx, key, false, func(ctx context.Context) (any, error) {
 			return s.api.Call(ctx, prefix+method, params, "", nil)
 		}, func(v any, err error) {
+			if generation != s.accountGeneration {
+				return
+			}
 			if err != nil {
 				if open {
 					failure.Set(accountErrorText(s.messages(), method, err))
@@ -130,9 +148,6 @@ func (s *State) emailSignIn(cx *core.Scope, service, prefix string, close func()
 		call("account-verify", "verify", Object{"service": service, "name": s.clientName, "email": address(), "otp": value}, finish)
 	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		if login := approval.Get(); login != nil {
-			return s.browserApproval(cx, service, prefix, login, close, func() { approval.Set(nil) })
-		}
 		if challenge.Get() != 0 {
 			edit := button(cx, "account-edit-email", msg.EditLoginEmail(), nil, "ghost", func() {
 				code.Set("")
@@ -169,73 +184,31 @@ func (s *State) emailSignIn(cx *core.Scope, service, prefix string, close func()
 				errorMessage, actions,
 			}}
 		}
-		password := core.NewSignal(cx, "")
-		usePassword := passwordOnly.Get() || (passwordMode.Get() && methods.Get()["password"])
-		submit := func() {
-			if usePassword {
-				if canSend() && password.Get() != "" {
-					call("account-verify", "password", Object{"service": service, "name": s.clientName, "email": address(), "password": password.Get()}, finish)
-				}
-			} else {
-				send()
-			}
-		}
 		emailLabel := label(cx, msg.LoginEmail(), 13, true)
 		emailLabel.Style.FlexGrow = 1
-		var existing core.Node
-		if !usePassword {
-			b := button(cx, "account-have-code", msg.HaveLoginCode(), nil, "ghost", showCode).(core.View)
-			b.Style.MinHeight = core.Pt(46)
-			b.Style.Margin.Right = -10
-			b.Disabled = func() bool { return !canSend() }
-			existing = b
+		existing := button(cx, "account-have-code", msg.HaveLoginCode(), nil, "ghost", showCode).(core.View)
+		existing.Style.MinHeight = core.Pt(44)
+		existing.Style.Margin.Right = -10
+		existing.Disabled = func() bool { return !canSend() }
+		start := s.actionButton(cx, "account-start", msg.SendLoginCode(), nil, "primary", send).(core.View)
+		start.Disabled = func() bool { return !canSend() }
+		children := []core.Node{
+			core.View{Children: []core.Node{
+				row(emailLabel, existing),
+				loginEmailField(cx, email.Get, change(email), msg.LoginEmail(), pending, send),
+			}},
+			errorMessage,
+			welcomeButton(start),
 		}
-		children := []core.Node{core.View{Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(46)}, Children: []core.Node{emailLabel, existing}},
-			loginEmailField(cx, email.Get, change(email), msg.LoginEmail(), pending, submit),
-		}}}
-		if usePassword {
-			children = append(children, loginField(formInput{TestID: "account-password", Label: msg.LoginPassword(), Placeholder: msg.LoginPassword(), Masked: true, AutoComplete: core.AutoCompletePassword, Value: password.Get, OnChange: change(password), Disabled: pending, OnSubmit: func(string) { submit() }}))
-		}
-		start := s.actionButton(cx, choose(usePassword, "account-verify", "account-start"), choose(usePassword, msg.ConfirmLogin(), msg.SendLoginCode()), nil, "primary", submit).(core.View)
-		start.Style.MinHeight = core.Pt(46)
-		start.Style.CornerRadius = 11
-		start.Disabled = func() bool { return !canSend() || (usePassword && password.Get() == "") }
-		children = append(children, errorMessage, start)
-		children = append(children, core.Dynamic(func(cx *core.Scope) core.Node {
-			opts := methods.Get()
-			var alternatives []core.Node
-			if opts["password"] && opts["email"] {
-				toggle := button(cx, "account-password-toggle", choose(usePassword, msg.UseEmailCode(), msg.UsePassword()), choose(usePassword, lucide.Mail, lucide.KeyRound), "outline", func() { failure.Set(""); passwordMode.Set(!usePassword) }).(core.View)
-				toggle.Disabled = pending
-				alternatives = append(alternatives, toggle)
-			}
-			for _, p := range []string{"github", "google"} {
-				if !opts[p] {
-					continue
+		if providers := s.socialButtons(cx, failure, close); len(providers) > 0 {
+			// Keep the address suggestions and send button above the phone keyboard.
+			children = append(children, core.View{Children: providers, StyleFunc: func() core.Style {
+				if ui.Touch(cx) && cx.Env().KeyboardHeight() > 0 && !s.socialLoginPending() {
+					return core.Style{Display: core.DisplayNone}
 				}
-				btn := s.actionButton(cx, "account-social-"+p, choose(p == "github", "GitHub", "Google"), func() *core.SVG { return brandLogos[p] }, "outline", func() {
-					args := Object{"service": service, "name": s.clientName, "provider": p}
-					call("account-social-"+p, "start", args, func(result any) {
-						if open {
-							approval.Set(object(result))
-						}
-					})
-				}).(core.View)
-				btn.Disabled = pending
-				alternatives = append(alternatives, btn)
-			}
-			if len(alternatives) == 0 {
-				return nil
-			}
-			for i, action := range alternatives {
-				v := action.(core.View)
-				v.Style.FlexGrow, v.Style.FlexBasis = 1, core.Pt(0)
-				v.Style.MinHeight, v.Style.Padding = core.Pt(46), core.Symmetric(8, 6)
-				alternatives[i] = v
-			}
-			return core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: alternatives}
-		}))
+				return core.Style{Gap: 12}
+			}})
+		}
 		return core.View{Style: core.Style{Gap: 12}, Children: children}
 	})
 }

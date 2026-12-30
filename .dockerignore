@@ -9,6 +9,7 @@ build
 
 .wrangler
 **/.wrangler
+**/.cloudflare
 **/.nsgo
 dist
 **/dist

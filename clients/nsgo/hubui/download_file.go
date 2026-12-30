@@ -14,14 +14,14 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-func pickDownloadDirectory(cx *core.Scope, done func(string, error)) {
+func pickDownloadDirectory(cx *core.Scope, persist bool, done func(downloadFolder, error)) {
 	l := locales.For(cx)
-	cx.PickDirectories(core.PickDirectoriesOptions{Title: l.ChooseDownloadDir(), Button: l.ChooseDownloadDirButton()}, func(dirs []core.Directory, err error) {
+	cx.PickDirectories(core.PickDirectoriesOptions{Persist: persist, Write: true, Title: l.ChooseDownloadDir(), Button: l.ChooseDownloadDirButton()}, func(dirs []core.Directory, err error) {
 		if err != nil || len(dirs) == 0 {
-			done("", err)
+			done(downloadFolder{}, err)
 			return
 		}
-		done(dirs[0].Path, nil)
+		done(downloadFolder{Path: dirs[0].Path, Token: dirs[0].Token}, nil)
 	})
 }
 
@@ -34,6 +34,8 @@ func saveDownloadFile(cx *core.Scope, dir, name, mime string, tmp *downloadTemp,
 		var file savedDownload
 		if err == nil {
 			file = savedDownload{name: filepath.Base(saved), path: saved, folderLabel: filepath.Dir(saved)}
+		} else if errors.Is(err, os.ErrPermission) || errors.Is(err, os.ErrNotExist) {
+			err = errDownloadDirectoryExpired
 		}
 		cx.Post(func() { done(file, err) })
 	}()

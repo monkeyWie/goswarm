@@ -23,7 +23,7 @@ func TestAccountWatchReconcilesWelcomeChangesAndCancellation(t *testing.T) {
 			return
 		}
 		defer ws.CloseNow()
-		for _, msg := range []string{"ready", "goswarm:pong", "changed", "online:0123456789abcdef0123456789abcdef"} {
+		for _, msg := range []string{"ready", "goswarm:pong", "changed", "online:0123456789abcdef0123456789abcdef", "offline:0123456789abcdef0123456789abcdef"} {
 			if ws.Write(r.Context(), websocket.MessageText, []byte(msg)) != nil {
 				return
 			}
@@ -39,7 +39,7 @@ func TestAccountWatchReconcilesWelcomeChangesAndCancellation(t *testing.T) {
 		_, err := AccountAction(WithAccountChange(ctx, func(event string) { events <- event }), server.URL, "fixture", "watch", AccountRequest{})
 		finished <- err
 	}()
-	for _, want := range []string{"ready", "changed", "online:0123456789abcdef0123456789abcdef"} {
+	for _, want := range []string{"ready", "changed", "online:0123456789abcdef0123456789abcdef", "offline:0123456789abcdef0123456789abcdef"} {
 		select {
 		case event := <-events:
 			if event != want {

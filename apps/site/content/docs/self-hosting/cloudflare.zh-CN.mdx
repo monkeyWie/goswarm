@@ -20,7 +20,7 @@ git clone https://github.com/monkeyWie/goswarm.git
 cd goswarm
 corepack enable
 pnpm install --frozen-lockfile
-pnpm exec wrangler login
+pnpm exec cf auth login
 pnpm build:web
 pnpm run deploy
 ```
@@ -29,7 +29,7 @@ pnpm run deploy
 
 ## 保存资源绑定
 
-检查 Wrangler 输出，在 `wrangler.jsonc` 中保留这次分配的 D1 数据库 ID。后续发布继续使用同一个数据库，避免重复创建后丢失设备目录和服务身份。
+在 `cloudflare.config.ts` 中将分配的 D1 数据库 ID 写入 `DB: bindings.d1({ id: "DATABASE_UUID" })`。后续发布继续使用同一个数据库，避免重复创建后丢失设备目录和服务身份。
 
 部署后检查：
 
@@ -48,13 +48,13 @@ curl https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/p2p/v1/config
 
 ## 仅部署控制台
 
-根地址统一跳转 `/chat/`。自部署包只包含 NSGo Web 控制台、连接 API 和加密中继，不构建或打包 Next.js、官网、文档与搜索索引。官网内容只通过独立的官方 CI 发布，无需配置 `SITE_URL` 等官网构建变量。
+根地址统一跳转 `/chat/`。自部署包只包含 NSGo Web 控制台、连接 API 和加密中继，不构建或打包 TanStack Start、官网、文档与搜索索引。官网内容只通过独立的官方 CI 发布，无需配置 `SITE_URL` 等官网构建变量。
 
 ## 本地验证
 
 ```sh
-pnpm exec wrangler d1 execute DB --local --file=packages/worker-core/schema.sql --yes
-pnpm exec wrangler dev --port 8787
+pnpm db:local
+pnpm dev:worker --port 8787
 ```
 
 访问 `http://localhost:8787/chat`。本地资源与生产 D1 分开，开发时不要指向真实用户的设备状态目录。

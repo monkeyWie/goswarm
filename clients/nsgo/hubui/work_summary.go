@@ -29,10 +29,22 @@ func (s *State) workSummary(cx *core.Scope, get func() Message) core.Node {
 	}, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13)}})
 	return core.View{TestID: "message-" + id, Style: core.Style{Padding: core.Edges{Top: 8, Bottom: 4}, MinWidth: core.Pt(0)}, Children: []core.Node{toggle,
 		core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
+			// A single summary can grow from one line to several paragraphs.
+			// Follow measured content while keeping long histories scrollable.
+			const estimated, maxHeight = 84, 420
+			heights := core.NewSignal(cx, [maxHeight / estimated]core.Points{})
 			return core.List{TestID: "work-details-" + id, Count: func() int { return len(get().Details) },
-				Key: func(i int) any { return get().Details[i].ID }, EstimatedSize: 84,
+				Key: func(i int) any { return get().Details[i].ID }, EstimatedSize: estimated,
 				StyleFunc: func() core.Style {
-					return core.Style{Height: core.Pt(min(420, core.Points(len(get().Details)*84))), MinWidth: core.Pt(0)}
+					measured := heights.Get()
+					h := core.Points(maxHeight)
+					if count := len(get().Details); count <= len(measured) {
+						h = 0
+						for _, size := range measured[:count] {
+							h += choose(size > 0, size, core.Points(estimated))
+						}
+					}
+					return core.Style{Height: core.Pt(min(maxHeight, h)), MinWidth: core.Pt(0)}
 				},
 				Row: func(cx *core.Scope, row core.ListRow) core.Node {
 					key := core.NewMemo(cx, func() string {
@@ -46,13 +58,20 @@ func (s *State) workSummary(cx *core.Scope, get func() Message) core.Node {
 						if key.Get() == "" {
 							return nil
 						}
-						return s.message(cx, func() Message {
+						content := s.message(cx, func() Message {
 							v := get().Details
 							if row.Index() >= 0 && row.Index() < len(v) {
 								return v[row.Index()]
 							}
 							return Message{}
 						})
+						return core.View{Children: []core.Node{content}, OnLayout: func(bounds core.Bounds) {
+							known := heights.GetUntracked()
+							if i := row.Index(); i >= 0 && i < len(known) {
+								known[i] = bounds.Size.Height
+								heights.Set(known)
+							}
+						}}
 					})
 				}}
 		}},

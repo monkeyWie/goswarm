@@ -5,6 +5,9 @@ These are required interaction and review criteria, not a claim that every platf
 ## Composer references
 
 Home, project drafts and conversations share the [reference editor](../../clients/nsgo/hubui/reference_editor.go).
+On macOS each mounted multiline editor owns its undo and redo history.
+A session switch restores draft contents only. Replacing the draft from the
+controller, including clearing it after send, discards earlier edit ranges.
 Typing `@` searches the current working directory, `#` finds collaboration
 targets and `$` lists available skills, MCP servers and tools. The add menu
 also opens each picker and offers attachments when supported. Keep the
@@ -57,7 +60,13 @@ Model labels in the picker and session details show the model name, or the model
 
 On session entry, restore the last confirmed model name and thinking effort for the same device, Agent and session while refreshing them asynchronously. Keep the closed caption stable across unchanged replies and failed reads. Never apply a cached effort to another model or use the caption to authorize edits or configure a send.
 
-Home, project drafts and Agent previews share a [workspace model cache](../../clients/nsgo/hubui/draft_models.go) across all Agents. Coalesce concurrent reads for the same device, Agent and working directory. A discovered list is never loaded again: show it at once, refresh it in the background once it is two minutes old, and replace a composer's rows in place when that refresh changes them, without disturbing its selection. Discovery is bounded by the API, so a controller only cancels it when its view goes. Keep the list when a refresh fails and wait 30 seconds before retrying; a manual refresh reports the failure and otherwise bypasses the cache. Persist nonempty successful lists in the controller's storage, restore them as stale, keep at most 32 and remove them with their device. Invalidate on disconnection or local backend restart by marking the list stale and discarding a discovery that was already running. Keep selections and permissions outside this cache. A first discovery that fails shows a refresh hint in the model list. Reserve “Agent default” for a successful discovery without a reported default.
+Home, project drafts, Agent previews and member settings share a [model cache](../../clients/nsgo/hubui/draft_models.go) per device and Agent. Project discovery still sends the actual working directory. Codex and ZCode can return directory-specific defaults or availability. Prefer a confirmed result for that directory. On a miss, show the device catalogue immediately and verify the directory in the background. If only project snapshots exist, use the most recently discovered list on that device for that Agent. Share model identities, capabilities and offered effort levels without another directory's default model or selected effort. Keep user selections, session controls and permissions separate.
+
+Home can display cached choices before it knows the device's default folder. A remembered folder can identify a previous list for display. Always resolve the actual destination before sending.
+
+Cached lists have no time-based expiry. Show them immediately, including after a relaunch or reconnect. Reading a list or reopening the picker can start a silent background refresh after 30 minutes. Coalesce concurrent requests. A disconnect or local backend restart detaches pending discovery and makes the next read eligible to refresh. Keep the last nonempty list on failure or an empty response and wait 30 seconds before retrying automatically. Apply changed results in place and preserve any model and effort the Agent still offers, including choices made while the read was pending. A manual refresh requests fresh data and reports failures. Persist successful nonempty lists, restore up to 32 on launch and remove the lists and remembered folder when removing the device. A first discovery that fails shows a refresh hint in the model list. Reserve “Agent default” for a successful discovery without a reported default.
+
+Opening a portable fork or switching its Agent refreshes project models in the background even when the visible cached list is recent. A preview default can refer to a previous account or provider. Leave the model unset on both creation and first send unless the user chose a model or a model-specific effort in the destination.
 
 On session entry, show the last synchronized permission for that device, Agent and session from local storage while refreshing it from the owner. A failed refresh keeps the last synchronized value.
 
@@ -113,7 +122,7 @@ See [terminal ownership and verification](../../internal/terminal/README.md).
 
 ## Shared system and visual language
 
-Controller UI lives in `clients/nsgo/hubui`; native and Web APIs provide platform access. The official website lives in `apps/site`. Reuse the pinned NSGo components and existing semantic tokens instead of creating another chat UI. Follow the site's directory instructions for Next.js changes.
+Controller UI lives in `clients/nsgo/hubui`; native and Web APIs provide platform access. The official website lives in `apps/site`. Reuse the pinned NSGo components and existing semantic tokens instead of creating another chat UI.
 
 Avoid unnecessary secondary labels and descriptions. Let the layout do the
 explaining. Use labels for choices, meaningful status and next steps; do not
@@ -142,6 +151,50 @@ such as Codex sessions originating from App, CLI or VS Code. Missing artwork use
 infer a brand from a user's title, an arbitrary name substring or the model.
 
 Support multiple languages without assuming a fixed language set or pair. Locale configuration defines the supported languages; keep product content, navigation and interactions consistent across them. Layouts must accommodate translated text and locale-aware formatting.
+
+The website renders prices and downloads in the initial HTML for each locale.
+The account page retries the initial account read after a timeout, connection
+failure or transient server error. Double the delay from one second up to
+30 seconds and cancel pending work on navigation. Only an explicit self-hosted
+response identifies an account-free installation. Never replay a sign-in,
+checkout or other mutation as part of loading the account.
+
+The site, account page, Admin preview and native catalog share one compact purchase type and interval selector above the tier names. Keep both choices when the buyer switches tiers. Filter out unsupported paid combinations and keep Free visible. Across the website, Admin preview, native clients and Web console, keep Free as a plain comparison option. Omit the Free icon, account badge and membership summary. For paid plans, select the bundled monochrome mark in `internal/brandicons/tiers.json` by level and render it next to the editable plan name. Free and Pro have fixed IDs and levels. An unknown level leaves the label usable without a mark. Tier artwork requires no network request.
+
+The hosted pricing page, account page and subscription dialog default to
+monthly auto-renewal when available. Keep purchase type and interval together through browser handoff. Omit unavailable choices. A pass shows its duration and no automatic renewal. Each published tier defines its prices and periods for
+everyone. Resolve ordered benefits with the same purchase type and interval key as the selected offer. Keep interval
+selection independent for multiple paid tiers. Keep the selected tier and
+billing choice through the shared sign-in dialog and checkout. The pricing page
+opens sign-in in place. Eligible purchases and pass extensions go directly to
+checkout after a click or successful in-page sign-in when the offer is unchanged.
+Never replace a pricing action with an account link. Show an active subscription
+as a status and prevent duplicate subscriptions. A provider return restores the selection for confirmation
+and never creates an order. Website account management uses the same dialog.
+Keep native billing tickets isolated from website sign-in. Omit the interval selector
+and annual savings when only a monthly price is published. Carry the selected
+interval through browser handoff and resolve a withdrawn interval to an available option
+before showing the confirmation action. Native and Web console purchases, fixed-term extensions and upgrades open the provider through the shared wave mark. Show no text during the handoff. For an upgrade, confirm timing, price and how credit is applied in the original panel. Cancel returns to the selected offer. Never require the buyer to select it again in the browser. Show the amount due, the renewal amount when applicable and the interval, and whole
+percentage savings. Compare annual list price to twelve regular months and
+each campaign price to its own regular interval. Use the selected offer's banner.
+For a limited subscription discount, show the per-period price, number of
+discounted periods and automatic renewal price after those periods. Render ordered localized
+benefits as plain text, independently of enforced entitlements.
+Label recurring purchases “Subscribe” and one-time purchases “Buy”. Omit external-link icons in the subscription dialog. Web opens account management and redemption under the existing website session. Native opens it with the [single-use billing ticket](../platform/protocol.md) and displays the destination email with the current offer. Limit this view to billing. Only a purchase-bound ticket can launch checkout on arrival. Never repeat a ticket exchange.
+The hosted subscription dialog targets the account page’s `#redeem` section. Keep redemption codes out of URLs,
+confirm the destination account before claiming and never retry a claim automatically.
+Existing fixed-term members can extend the same plan using its one-time products.
+Keep the current membership and its renewal or expiration date distinct from the selected public offer. Show the paid tier’s built-in mark and display name without payment or grant provenance. Active subscriptions show expected renewal at their own billing boundary. Fixed terms and canceled renewals show the effective access end in local time. Explicitly identify undated paid access and omit dates for Free. Give tier names primary emphasis, including Free. Keep payment type and interval selectors compact with full touch targets. Never present Free as a checkout or immediate downgrade.
+Members can browse all published tiers. Compare the server-provided level against the effective membership,
+including a withdrawn membership. Offer upgrades to higher levels only. An active subscription
+requires an authenticated provider change, with explicit confirmation of when it takes effect.
+A scheduled change does not grant the new level or permit a second checkout.
+The official Worker supplies the shared catalog and current plan to the
+pricing route loader. Only the server selects the payment environment
+when creating an order. Keep personalized responses private and exclude
+device information, payment mode and identity details. Self-hosted installations show the account-free
+deployment message. The download page reads the shared release cache and
+retains a GitHub Releases link when the catalogue is unavailable.
 
 ## Neutral interaction colors and selective emphasis
 
@@ -233,7 +286,7 @@ frequency, not by available space alone.
   Restore the status indicator when both leave the row. Reserve space to keep the title stable. Use transparent icon buttons with
   foreground emphasis on hover, visible keyboard focus and individual tooltips;
   avoid adding separate filled tiles inside the row's hover surface.
-- A session reported read-only by any Provider keeps its ordinary sidebar row. While writer access is unconfirmed, keep its editor and draft available with submission disabled. Enable submission as soon as the selected session confirms its writer, even during a slow directory sync. A confirmed lock takes precedence. Only a current host confirmation may replace its message editor with a lock icon, a short explanation that messages still sync, and a read-only retry. Offer a chat branch when the host advertises forking. Keep the source draft and switch back to the editor when writing becomes available. Stack the actions below the text in narrow panes.
+- A session reported read-only by any Provider keeps its ordinary sidebar row. While writer access is unconfirmed, keep its editor and draft available with submission disabled. Enable submission as soon as the selected session confirms its writer, even during a slow directory sync. A confirmed lock takes precedence. Only a current host confirmation may replace its message editor with a lock icon, a short explanation that messages still sync, and a read-only retry. For local Claude Code sessions, use a single read-only hint directing the user to check Claude Desktop for prompts. Keep the retry button separate. Cowork history points to Desktop without offering a retry. Offer a chat branch when the host advertises forking. Keep the source draft and switch back to the editor when writing becomes available. Stack the actions below the text in narrow panes.
 - Align the visible glyphs of content actions with the content's text edge,
   not just their padded button bounds. Keep comfortable hit areas by extending
   them into available gutters rather than shrinking the controls.
@@ -271,7 +324,8 @@ session/project details), but action hints keep the same top/bottom policy.
 
 Only show hover previews and tooltips while their window is active. Dismiss
 them on deactivation and ignore delayed opens in the background. On macOS,
-ordering an anchored child panel can also raise its parent window.
+require the owning window to be the key window even when the app stays active.
+Ordering a child panel on the workspace can otherwise raise it over a WebView.
 
 Terminal tab hints show the shell type and full path as separate icon-and-text
 rows. Keep the last path reported in the terminal title and fall back to the
@@ -332,8 +386,12 @@ navigation tab:
   Keep internal database and data directory paths out of General settings.
 
 About displays the current application version with click-to-copy feedback and
-locale-aware documentation links. A linked account exposes its identity, device
-refresh and sign-out directly in Settings.
+locale-aware documentation links. When signed out, Account settings show the
+status and a Sign in button that opens the same dialog as the sidebar and
+Remote access. A linked account exposes its identity and sign-out directly
+in Settings. Refresh the signed-in account in the background when entering
+Account settings or opening the account dialog. Reuse any in-flight read,
+keep cached details visible and omit manual refresh buttons in both headers.
 
 Settings follow the runtime capability. Controller-only clients such as Android,
 iOS and Web omit local Agent management. Their Connection page keeps only the
@@ -373,12 +431,8 @@ Every clickable control, including icon buttons, list actions, toolbar controls 
 - When a failure replaces a page or panel, center the message and recovery controls as a group on both axes within the remaining viewport. Exclude toolbars, tabs and resize handles. Use short localized text that wraps on narrow screens. Keep field validation beside the affected input.
 - Keep form values and the initiating dialog available after failure. Prevent conflicting edits while submitting. Dismissing a submitted write does not cancel or replay it; a late result must not close a newer dialog, change a newer selection or erase a different request.
 - Center text-only labels and icon-label groups within their buttons. Loading must not introduce asymmetric empty slots. Keep button bounds and component identity stable while pending; do not restart its animation on unrelated updates. Respect reduced motion. Do not add fake delays or fabricated progress to make feedback visible.
-- Repeated indeterminate rings in one workspace share a single animation phase.
-  A newly mounted or recycled indicator joins the current angle; adding, removing
-  or refreshing another indicator must not restart the others. Use a shared
-  platform animation, not per-row timers or UI refreshes. Release the animation
-  when no indicators remain mounted and show a static indicator under reduced
-  motion. This synchronization communicates activity, not equal task progress.
+- Use the shared [loading ring](../../clients/nsgo/hubui/loading.go) for indeterminate spinners in lists, buttons, pickers and previews. Keep the ring neutral on standard surfaces and use contrasting ink on filled controls and overlays. Give every ring an accessible progress label. Preserve progress bars for measurable work.
+  Rings in one workspace share a single platform animation. Newly mounted or recycled indicators join the current angle without restarting other indicators. Stop the animation when the last indicator unmounts and use a static ring under reduced motion.
 - Manual refresh shows local pending feedback until its request finishes, even when the response contains no changes. Automatic refresh stays visually quiet: it does not animate or disable the manual refresh button or repeatedly announce loading. Preserve existing list content and reading position. A manual refresh supersedes an older background read; stale background results cannot overwrite it.
 
 Use the controller's shared [action controls](../../clients/nsgo/hubui/actions.go) and the website/account [Button](../../packages/account-ui/src/ui.tsx) instead of duplicating pending-state handling. Async button handlers return their operation promise so feedback covers the full request and follow-up refresh. Custom clickable rows also need pressed and focus states; selected appearance does not replace press feedback.
@@ -394,7 +448,60 @@ and disposing the workspace cancels its pending timer.
 - Preserve hover, keyboard focus, scroll position and pending feedback during background refresh. Verify those behaviors with repeated equivalent snapshots in different orders and a metadata change, then verify that real membership or action changes still appear.
 - Open the session list at the top after a user pairs a device. While the list is at the top, show new leading rows as device catalogues arrive. Once the user scrolls down, keep the visible session in place through subsequent pages and background reconnections.
 
+## Controller startup
+
+[The controller entry screen](../../clients/nsgo/hubui/welcome.go) follows the
+merged device inventory. Wait for the first local read. Keep a failed read
+recoverable and preserve the workspace for offline, disabled and restricted
+computers. Signed-in controllers enter the workspace even with no computers.
+Show the session list on entry when the directory is empty, opening the drawer
+on narrow screens. Keep it dismissed across background updates. Return to the
+entry screen only when signed out without any devices. Manual pairings survive
+account changes. Host-capable clients open the workspace directly.
+
+On the native desktop, offer the [feature tour](../../clients/nsgo/hubui/feature_tour.go)
+over the workspace until it has been dismissed on this installation. Skipping,
+closing, pressing Escape or finishing all remember the same local preference.
+Settings → About can replay it without resetting that preference. Keep the
+illustrations independent of sessions, connections and permissions. Each page
+loops its own native animation while visible and advances only on request.
+Reduced motion shows a completed scene. The tour does not change the phone,
+browser or demo entry paths.
+
+Use a split illustration and action column from 760 points. On narrow native
+phones and narrow Web consoles put manual pairing beside server settings and
+keep sign-in actions near the bottom. On desktop and in split layouts keep
+manual pairing below sign-in with a separator. The website console and official
+service offer the build's sign-in methods directly. Self-hosted services lead with pairing.
+
+Native clients use the saved service address first. The build scripts pass
+`GOSWARM_SERVER_URL` to the Go linker to set [DefaultService](../../clients/nsgo/hubui/api.go).
+The app ignores that environment variable at runtime. Web defaults to the page origin.
+Only a linked account on the official HTTPS origin can show plan and upgrade
+actions. Changing the build default leaves the official origin fixed. Relay
+offers also require an account-owned device on that origin.
+
+Use the configured server for manual pairing. Put the native scan action
+immediately before Close. Cancelling a scan preserves the form. A new scan
+clears the password and binds the scanned server and key to its connection code.
+Keep a single explicit Connect action and a keyboard-accessible dismiss control.
+
 ## Dialogs and notification layers
+
+The sign-in and registration form uses the same entry for new and returning
+users. Show the email field and Send code action directly on the welcome screen,
+and in the controller account dialog. Website sign-in offers one row per method.
+Its email step defaults to verification codes and offers a password switch when
+both methods are enabled. Manual pairing still supports an access password.
+Show Google and GitHub independently according to the client build, with one
+full-width row per provider. Make room for email suggestions
+while the phone keyboard is open. Keep the address and verification step across
+layout changes and keep the choices stable across account refreshes. Use the four-color Google
+mark and the dark or white GitHub mark. During provider authorization replace
+only that mark with a spinner through the device exchange. Cancellation
+restores the same choices without a code prompt. Manual pairing is independent.
+The website checks its browser session separately.
+Keep OAuth credentials out of client bundles. See [build configuration](../ci-and-releases.md).
 
 Email sign-in takes an address first, then a six-digit code. Keep the dialog
 free of decorative icons. Pair alternate sign-in methods with their recognizable
@@ -493,18 +600,24 @@ full-screen windows provide the equivalent toolbar. Remember the wide-layout
 preference without hiding the compact navigation menu. Toggling must preserve
 the conversation/editor identity, draft, sidebar filters and reading position.
 
-Desktop layouts show the app icon at the leading edge of the sidebar toolbar. On
-macOS the native traffic lights precede the icon. A mobile sidebar displays the Goswarm name in its heading, including at tablet widths. Both themes use the same cat silhouette, padding and
-image size. On Windows, tint one solid vector cat and R silhouette with the
-reading text color to keep its contours distinct at 1×. Other clients darken the silver tones in
-the light theme. The icon
-retains the workspace home action.
-Windows taskbar icons, Linux launcher icons and website favicons carry their
-rounded silhouette in the image's alpha channel. macOS uses the padded icon
-in its app bundle. iOS masks the full-bleed artwork. The Android host packages
-an adaptive launcher icon with the cat inside the central 72 dp of its 108 dp
-layer so the user's launcher can apply its own shape.
-Android connection and session notifications share a monochrome cat and R
+Every sidebar starts with a 20-point vector mark tinted with the reading text
+color. The native macOS app shows the mark alone at all widths, including full
+screen, with “Goswarm” in a hover tooltip. Reserve the native traffic light
+inset when present. Windows, Linux, web, phones and tablets show “Goswarm”
+beside the mark and omit the redundant tooltip. Keep the mark and any name
+together in one accessible home button, 32 points tall or 44 points for touch.
+
+[Generate platform icons](../../internal/brandicons/README.md#regenerating-goswarm-icons)
+from the shared SVG artwork. Windows, Linux and web icons have a rounded white
+tile with a subtle border and transparent corners. Windows uses the full canvas
+for the taskbar and a heavier monochrome mark on the notification area tile.
+The macOS app bundle uses
+an 824 × 824 white tile on a transparent 1024 × 1024 canvas. The menu bar
+uses a monochrome template mask. iOS masks the opaque full-bleed RGB artwork.
+The Android host centers the padded mobile artwork at 84 dp on a 108 dp
+adaptive icon layer over white. Keep the visible mark inside the central
+66 dp safe circle so launcher masks preserve the pointer tips.
+Android connection and session notifications share a monochrome three-pointer
 mask for system tinting. Keep device connectivity in the foreground service
 notification. Each device, Provider and session combination owns one separate
 notification. A new run replaces its previous result. Only the observed run
@@ -538,7 +651,7 @@ host's service connectivity in the device overview instead.
 
 Use shared breakpoints; do not introduce per-page alternatives without updating affected layouts and tests. Check just below, at and above each threshold, resizing and orientation changes. Preserve selected device/session, drafts, focus and reading position when switching layouts. Avoid horizontal page overflow, clipped actions and dialogs wider than the viewport. Content may shrink or wrap; primary actions and back navigation remain reachable.
 
-Card collections such as network metrics use container-driven grids: a preferred minimum card width, automatic column repetition and equal flexible tracks, equivalent to `repeat(auto-fill, minmax(minimum, 1fr))`. Column count follows the collection's available width rather than OS or page breakpoints. Choose the minimum and gap for the content using shared spacing; example dimensions are not universal tokens. Clamp the minimum to the container width on very narrow surfaces, set card/text minimum widths to zero and truncate long labels without hiding actions. Preserve source order and stable resource keys as columns change; resizing must not remount cards, restart images or reset pending actions. Use `auto-fill` to retain empty column slots; choose `auto-fit` only when sparse collections should stretch into them. Verify column transitions, sparse and dense lists, long labels and containers narrower than the preferred minimum. Compact inline chips do not need to become full card grids.
+Card collections use container-driven grids: a preferred minimum card width, automatic column repetition and equal flexible tracks, equivalent to `repeat(auto-fill, minmax(minimum, 1fr))`. Column count follows the collection's available width rather than OS or page breakpoints. Choose the minimum and gap for the content using shared spacing; example dimensions are not universal tokens. Clamp the minimum to the container width on very narrow surfaces, set card/text minimum widths to zero and truncate long labels without hiding actions. Preserve source order and stable resource keys as columns change; resizing must not remount cards, restart images or reset pending actions. Use `auto-fill` to retain empty column slots; choose `auto-fit` only when sparse collections should stretch into them. Verify column transitions, sparse and dense lists, long labels and containers narrower than the preferred minimum. Compact inline chips do not need to become full card grids.
 
 Respect safe areas, text scaling and the soft keyboard. Touch targets need enough hit area even when their icon is small. Check keyboard navigation, contrast, accessible names and non-color status cues. Platform window controls keep their platform style inside the custom title bar. Desktop close hides to tray. When delegated work, result delivery or a waiting client is still active, show the workspace and ask before an explicit quit. Dismissing the warning keeps the app running. On macOS, opening a minimized workspace from the application icon or menu bar uses the native Dock restore animation and returns keyboard focus to the workspace. At the mobile root, back requires the existing second-action confirmation.
 
@@ -609,8 +722,13 @@ Combine nodes with the same workflow ID into one collapsed disclosure after
 their parent turn. Show completion progress and prioritize pending approvals
 and failures in its summary. Keep the collapsed card compact. On expansion,
 widen the card to the available row and center the diagram when it fits.
-Align the completed count and status at the trailing edge. Stack up to four
-distinct Agent icons in stage and plan order and count any overflow.
+Align the completed count and status at the trailing edge. Show the plan’s
+public `workflowTitle` on one line with trailing ellipsis. Expose the full
+description on hover and in the accessible label. Use the localized group
+label when no description is available. Keep individual task titles in the
+expanded graph and never derive the summary from prompts. Stack up to four
+distinct Agent icons below the description in stage and plan order and
+count any overflow.
 Preserve the disclosure across updates and navigation to and from a child.
 An individual assignment keeps the compact
 card. Only explicit dependencies supply edges. Keep unrelated work separate.
@@ -681,7 +799,7 @@ pairing dialog describes access allowed by the host. Sending a request
 does not prompt for or change permissions on the originating computer.
 When the target denies access, direct the user to its Connection settings.
 
-The controller stores the desktop sidebar width alongside grouping preferences. The session filter menu groups device, project and Agent filters above the list view and sort controls. On desktop and Web, Mod+K opens the command and session picker. Up and Down move its selection, Enter invokes it and Escape closes it. Mod+Alt+Up and Mod+Alt+Down navigate visible conversations. The connection panel folds unavailable routes and uses separate address tabs on narrow screens.
+The controller stores the desktop sidebar width alongside grouping preferences. The session filter menu groups device, project and Agent filters above the list view and sort controls. On desktop and Web, Mod+K opens the command and session picker. Up and Down move its selection, Enter invokes it and Escape closes it. Mod+Alt+Up and Mod+Alt+Down navigate visible conversations.
 
 Project filter cards show the project name above the device icon and name. Merge identical display names on the same device across paths and Agents. Keep different devices separate. Search all contributing directories and show their full paths on hover. Narrowing the device selection removes project selections outside that scope. Session tree grouping and draft destinations retain their own identities.
 
@@ -691,9 +809,9 @@ Clearing a session search restores the previously visible row and its offset in 
 
 Each scrollable session list fades into the sidebar background only at edges with more content beyond the viewport. The fade grows with the hidden distance up to 12 points and allows pointer and touch input to reach the rows beneath it.
 
-Remote access opens a panel with the host name, copyable connection code and inline pairing QR above the remote control list. The QR follows the current host registration. Controller-only clients open directly to the list. The plus icon opens the pairing code form directly. Native phones place a scan icon beside it to open the QR scanner. When signed out, show an account icon for sign-in at the far right of the row. The phone sheet reserves space for a short list. When empty, center a single hint pointing to the plus icon. Selecting a device opens management. Each remote row provides access to connection status.
+On host-capable clients, Remote access uses one column at every window width. Put this computer and its pairing controls above the control list. Keep the connection code and its copy action beside the expandable QR. The QR follows the current host registration. The device name opens local management. Its separate Bot icon opens Settings → Agent management directly. Closing those settings returns to Remote access. Controller-only clients open directly to the list. The plus icon opens the pairing code form directly. Native phones place a scan icon beside it to open the QR scanner. When signed out, show an account icon for sign-in at the far right of the row. The phone sheet reserves space for a short list. When empty, center a single hint pointing to the plus icon. Selecting a device opens management. Each remote row provides access to connection status.
 For a paired remote device, show its name, connection state and active route together.
-Offer the connection action appropriate to its state, diagnostics and a separately labeled removal action with confirmation.
+Offer the connection action appropriate to its state, connection status and a separately labeled removal action with confirmation.
 Remote access groups superseded local records under a collapsed Retired devices section. Show the previous connection code and confirm each removal separately, including the loss of cached messages, attachments and unsent drafts on this controller. Ordinary offline or failed connections stay in the main list.
 Use the shared platform logos for the local host and identified remote hosts,
 including the four-pane Windows mark. Remember the host platform for offline
@@ -736,9 +854,21 @@ Dismissing project selection preserves the text. With no available Agent, the
 model action offers device setup on controller-only clients and Agent settings on
 local hosts. Permission controls require choices from the owning Agent.
 
-An empty session directory centers “No sessions yet” between the search row and
-footer. Initial loading, a failed directory read and an empty filtered result
-each retain their own feedback. Remote access provides local device management,
+An empty session directory centers a small illustration, one action and a
+short muted hint. The entire group activates the existing destination.
+On desktop, link to Agent settings for installation or enablement. On phones
+and Web, guide signed-in users without a computer to install the desktop app
+and sign in with the same account. Share this action with the home composer.
+Keep the desktop download link in the installation step. Show the short
+address for users switching devices and open the localized page on press.
+Keep manual pairing in device management. For existing computers, offer
+connection or Agent setup as appropriate.
+Offer session creation only when the current connection has finished
+loading an empty directory and a connected device has a ready, creation-capable
+Agent. Keep the settled action stable during background refresh. Loading,
+failed reads and empty searches or filters retain their own feedback.
+Offer clearing filters directly when no sessions match a filter.
+Remote access provides local device management,
 connection codes, QR sharing and Agent enablement. Authorized controllers and
 revocation are under access management.
 
@@ -860,9 +990,9 @@ both drafts and existing sessions. Size the desktop picker to fit six to eight
 Agent rows, shrinking further in short windows. Reveal the current Agent on
 open and let each column scroll independently. Model discovery, search and
 selection keep the panel and effort control in place.
-Center one spinner in the empty results area during initial discovery. When
-refreshing a visible catalogue, keep the rows and show progress in the refresh
-button. Dismiss the picker before presenting the switch dialog so the dialog
+Center one loading ring in the empty results area only during initial
+discovery. A manual refresh keeps the rows visible and shows progress in the
+refresh button. Background refresh leaves the picker interactive and quiet. Dismiss the picker before presenting the switch dialog so the dialog
 restores focus to the underlying window.
 Existing sessions highlight their bound Agent
 even while the device catalogue is unavailable. Browsing another Agent previews its
@@ -924,8 +1054,12 @@ before editing. Never use the group name or Git origin to choose a project.
 Keep the device fixed. Editing the name, folders or primary folder preserves
 session membership, working directories, pin order and the current conversation.
 An unconfirmed save requires a fresh read of the same project before another edit.
-The directory group also opens local desktop folders and copies the working path or
-the host-provided Git origin. Keep the Git action disabled when the origin is absent.
+The directory group opens local desktop folders. Its Copy submenu contains
+Copy path and Copy session ID, in that order, for the invoked row. Use the
+host's working directory, falling back to its project directory. Disable missing
+values and never copy a draft identifier. In desktop conversation details, keep
+the selectable session ID and its icon-only copy action on the same row. Allow
+long IDs to wrap and copy the full value. Confirm the copy with a temporary checkmark.
 The fork submenu offers the current Agent or another Agent on the source device.
 The Agent picker opens with a search field that filters by name or provider ID and keeps available Agents first.
 Both choices use the source session's working directory. A portable fork inherits
@@ -1054,8 +1188,10 @@ view confined to the edge so readers can long-press either participant's text,
 adjust the handles and copy the selected range. On Windows and Linux, secondary-clicking a message
 with an active selection offers Copy and Select all. Copy uses the selected
 range captured when the menu opened. Select all extends the highlight across
-the current message body. Returning to the composer restores its own editing
-shortcuts.
+the current message body. On Windows, Android and iOS, a nonempty message
+selection releases text field focus so the keyboard copy shortcut copies
+the selected range even when the composer had a selected draft.
+Returning to the composer restores its own editing shortcuts.
 
 In conversation messages, secondary click or touch long press on an HTTP(S)
 text link offers Copy link. Include loopback services in Markdown, plain text
@@ -1085,7 +1221,13 @@ preview hit target and image identity while uploads progress or images reorder. 
 Preview download/close actions follow the same icon-button
 rules; downloading local draft images works without a connection.
 
-Device rows show availability, not connection stages or transport paths; failed presence reads are unknown, not confirmed offline. Offline devices remain accessible through cache. Connection status distinguishes connected, connecting and disconnected. A connecting device uses the wireless icon alone, with its state available to screen readers. Host-capable clients show the local pairing QR once the host provides its current connection ID, service and public key and accepts remote access. Keep disabled and quota-restricted computers in the device panel with a lock and distinct Off or Restricted labels. Omit them from connection attempts, task targets and pairing controls. The local switch shows consent even while waiting for a slot. Confirm before disabling a computer and allow reactivation only on that computer. Do not interrupt sign-in for a full plan. Show native QUIC paths as `P2P · UDP` or `Relay · UDP` in connection summaries and retain the negotiated protocol name in diagnostics. Keep the device identity and current channel metrics fixed above the scrolling diagnostics on desktop and phone. The connected summary shows transport, probe latency and transfer rates. Expand connection details for duration, outstanding requests and last data age. Network diagnostics starts with the control service and groups directory and signaling observations. Keep relay-only mode and recovery controls in the fixed footer. On a healthy connection expose manual retry only within expanded diagnostics. Use the account host's actual relay entitlement. Offer Pro only on known official Free hosts without relay access, suppressing the offer during offline, authentication and unrelated failure states. The transport list shows each path’s protocol, state and measured verification latency. Every relay uses the same relay title with its transport protocol and its public endpoint underneath. Show assigned relay transports in that list until their connection status is available. Show current-channel metrics immediately for a connected device, using a dash for pending samples. Summarize each P2P protocol in one stable row per device. Show its strongest observed state and the lowest measured latency among attempts in that state. Keep individual dial endpoints in diagnostics. An initially collapsed Candidate addresses section lists the controller and host in independent columns, with each observed transport, address and available mapping source. Group STUN observations by service address within that section. Show UDP and TCP results separately under each address and mark mappings selected by the current direct path. Keep IP families, candidate details and signaling information in the copied diagnostics. The header uses an icon-only copy action with an accessible label, a tooltip and brief success feedback that survives changing metrics. Ask before enabling or disabling forced relay during pairing, reconnect and connected use. Cancel leaves saved preferences and the current transport untouched. Forced relay excludes direct paths and still allows any authorized relay. A verified selected path is in use. Other healthy verified paths are standby. Use the current dial race and path pool for these states, and keep retry history in the copied log. Independent paths can carry traffic during a service outage. Keep authorization prompts and recovery actions in the panel.
+In Remote access, show connection status with the wireless icon alone. Give the button an accessible status label and show whether the device is online in connection details. The animated waves and the connected icon share the same size and position. Failed presence reads remain unknown. Offline devices remain accessible through cache. Host-capable clients show the local pairing QR once the host provides its current connection ID, service and public key and accepts remote access. Keep disabled and quota-restricted computers in the device panel with a lock and distinct Off or Restricted labels. Omit them from connection attempts, task targets and pairing controls. Align the local remote control switch at the trailing edge. The header shows the account's actual enabled device count and limit when known. A full plan still allows an active computer to turn off remote control. On a restricted computer or a disabled computer with no capacity, show the switch off and disabled. Provide the reason beside it with a tooltip and a press action. A restricted host retains its existing consent until the user explicitly revokes it through this action. The service can restore access when capacity returns. Never write consent in response to a plan refresh. A manually disabled computer can only be reactivated on that computer. Confirm before turning off remote control.
+
+When the official Free plan is full, show the Pro action in the upper right even on an active computer. Derive the benefits tooltip from the available Pro offer. Do not promise specific limits when the offer is unavailable. Closing plan selection returns to the originating panel. Do not interrupt sign-in for a full plan.
+
+Keep the connection panel focused on the selected device, connection state and recovery. Use a compact sheet on phones. Show only the selected route and its recognized transport protocol. Draw the two devices with a server between them only when relayed. A moving point illustrates the route without representing measured traffic. Reduced motion keeps the diagram static. Display native QUIC as UDP. Show end-to-end encryption beside the status only for a verified remote connection. During connection setup use a dedicated device-to-device search animation with fixed endpoints and staggered pulses following gently shifting, irregular curves. Keep it mounted while rotating through the actual routes being tried. Preserve approval prompts and use a static illustration for reduced motion. Stop the rotation when the attempt ends. Keep hostnames, addresses, ports, probe details and raw errors out of the panel, accessibility labels and clipboard. Pairing instructions and error recovery use localized messages. Keep retry, cancellation and relay preferences reachable. Confirm changes to relay-only mode before saving or reconnecting. Cancel leaves both the current transport and preference unchanged.
+
+In the connection error panel, offer Pro only after a direct connection fails for an online, account-owned device on the official Free plan with explicitly disabled relay access. Omit the failure offer during pairing, authorization errors, service failures, unknown presence and healthy connections. For a connected account-owned device with the same Free plan restriction, keep Force relay visible and disabled beside a compact Upgrade to Pro button. Keep Reconnect visually secondary and retain full touch targets for both controls. Closing plans from either relay entry returns to the same device’s connection panel without changing its relay preference. Always allow disabling an existing forced preference. Open plan selection without initiating payment. Keep retry available alongside the offer.
 
 Keep ordinary Markdown file links in the user message body, including when
 the controller already has a cached copy of the linked file. Reserve the
@@ -1113,19 +1255,43 @@ observation. If it identifies the account and a future reset for the exhausted
 model, open the confirmation directly. Otherwise check Usage and send
 immediately if the quota has recovered. For a known future reset ask for confirmation
 with the estimated local reset time. Preserve the draft on cancellation, a failed
-read or an unknown reset. Keep confirmed reservations above the composer
-and allow cancellation while waiting. Only actual sends enter the transcript.
+read or an unknown reset. Keep confirmed reservations above the composer.
+While waiting, offer a pencil beside the cancel action. Load the full message
+on demand because the list contains only a short preview. Editing leaves the
+reset time and model intact. Only actual sends enter the transcript.
 
-The [Usage panel](../../clients/nsgo/hubui/usage.go) shows the last successful
-reading and its local update time immediately. Reserve skeletons for missing
-readings. During manual or automatic refresh, keep the meters visible and
-place a small spinner beside the timestamp. Manual refresh leaves healthy
-readings within the 30-second cooldown window untouched without showing a
-cooldown notice. On refresh failure, keep the
-reading and timestamp and replace the spinner with a single alert icon.
-Hover, keyboard focus or a press reveals the reason and any rate-limit
-retry time. Without a prior reading, place the icon in the card header.
-Clear the warning after a successful refresh.
+The [Usage panel](../../clients/nsgo/hubui/usage.go) groups limits by Agent
+and model. Use the [shared Agent order](../../internal/provider/order.go)
+across devices throughout loading and refresh. Keep subscriptions for the
+same Agent together. Put one limit on each row. Align the short
+period label, a clock with the reset countdown, and the remaining percentage
+with a static ring in three columns. Round displayed percentages to the
+nearest integer. Keep the original values for the rings and quota decisions.
+State once in the panel title that these are remaining quotas. Keep the full
+meaning in each row's accessible label.
+Omit the clock and countdown for a reported limit with no reset. Update the countdown
+every minute while visible. Reaching the reset time alone does not confirm
+quota recovery.
+
+Omit Codex sources that confirm no ChatGPT subscription, including API key
+logins. An unidentified error without a plan or reading contributes at most
+one placeholder per Agent, and only when no identifiable plan or reading is
+available. Keep distinct accounts visible even when a lookup fails.
+Show the reported plan tier in a compact, rounded tag just before the
+information or alert icon. Keep email addresses out of the header, including for multiple
+subscriptions. Hover, focus or press the icon to see the masked account,
+plan and last successful local update time. While fetching usage, rotate
+only the top-right refresh icon using the shared workspace animation. Keep
+it stationary under reduced motion. Manual refresh respects the 30-second
+cooldown and any retry time.
+
+On failure the information icon becomes an alert with the reason and any
+retry time. Preserve the last valid reading unless access was denied or the
+account changed. Keep cached readings visible during refresh and mark
+readings from unavailable devices as cached. Show a static skeleton only
+while waiting for a reading with no cached meters. Show only reported
+windows. If a lookup fails without a reading, collapse the card to its
+header with the failure details in the alert. Clear the alert on success.
 
 Agent-owned queued follow-ups are separate from delivery overlays and executed
 chat history. Show them in order as compact rows immediately above the composer,
@@ -1139,6 +1305,15 @@ state retains the last known list with a synchronization hint; only an explicit
 current empty list clears it. Never infer queue consumption from matching text,
 because equal prompts can be separate submissions. Queue actions require actual
 Provider support; a preview must not pretend to send, edit or remove a message.
+
+Give writable queued or paused messages and waiting quota reservations the
+same visible pencil in the same trailing position on desktop and touch screens.
+Keep Edit in the queue preview as well. Open the same separate multiline editor
+from either row in one action. Preserve the composer draft,
+attachments, selected references and queue position. Opening the editor does
+not defer delivery. If another controller changes the entry or dispatch begins,
+prevent stale saves and keep the edits available to copy. Never retry an
+unconfirmed save automatically. Close the editor on a session change.
 
 During a session switch, present the destination heading, composer and locally
 available message page together. If local storage is slow, show the destination
@@ -1154,10 +1329,18 @@ survive updates with missing names. Localize the unnamed fallback at display tim
 
 Initial and incremental history render received content progressively in conversation order. History catch-up dots float above the composer without changing list height and disappear when caught up, even if the Agent is still generating. Watch and history loading have separate states. Spinners keep their identity across updates; a typewriter effect must not conceal buffered delivery or delay already received text. Back, cancellation and connection details remain responsive throughout synchronization.
 
+Show a brain icon alongside the initial Thinking status. When a Provider sends
+a nonempty `reasoningSummary` on a reasoning item, replace the status with a
+collapsed disclosure. Keep it open across streaming updates. Only the connected
+live tail shows Thinking and animates, pausing for approvals. Earlier summaries
+remain readable in order. Render summary formatting without fetching images or
+opening links. Never infer a summary from other reasoning fields or include it
+in the answer preview.
+
 Separate process updates from the final answer using Provider message metadata.
 While a turn runs, show its incoming commentary and activity. Once the turn is
-terminal and a visible answer is available, fold explicitly marked `commentary`
-and typed tool activity into one collapsed Work details entry per turn, at the
+terminal and a visible answer is available, fold explicitly marked `commentary`,
+public summaries and typed tool activity into one collapsed Work details entry per turn, at the
 first process position. A recorded context compaction appears in sequence as a
 separate muted icon and label. It separates the process groups on either side.
 Subsequent steering messages do not create additional
@@ -1169,7 +1352,7 @@ when the host supplies one and a generic execution failure for older history.
 A failed response leaves its accepted user message in place. Intermediate
 retry notifications and user interruptions have their own lifecycle.
 
-For a failed or interrupted turn without an answer, keep tool activity available in a collapsed disclosure. Without an answer, preserve the available commentary, including failed,
+For a failed or interrupted turn without an answer, keep tool activity and public summaries available in a collapsed disclosure. Without an answer, preserve the available commentary, including failed,
 interrupted and partially synchronized turns. Expanding details uses a bounded,
 virtualized list, retains safe activity metadata and never exposes raw tool
 output or private reasoning. Refresh preserves the expanded state and final
@@ -1182,9 +1365,9 @@ messages. Unknown timing keeps the neutral Work details label.
 Never time history loading or sum overlapping tools to invent execution time.
 Late timing updates change the label without remounting the disclosure or answer.
 
-Message navigation runs in conversation order. Clicking a tick jumps directly to the virtualized target without animated scrolling through intervening history. Hover previews open promptly and show the instruction followed by the beginning of its matching Agent response, truncated to a compact size. Do not borrow a response from a later instruction. Keep navigation targets and open previews stable during streaming updates. Nearby ticks may form a short hover wave; honor reduced motion and retain keyboard access.
+Message navigation runs in conversation order. Clicking a tick jumps directly to the virtualized target without animated scrolling through intervening history. Keep one preview mounted in the timeline as the pointer crosses ticks. Delay only the initial hover. Show the readable instruction followed by a short excerpt of its matching Agent response. For cached history, decode structured question replies before truncating them. Find the first answer before the next instruction in the same turn, including instructions omitted by sampling. Omit the excerpt when no matching answer is available. Keep navigation targets and open previews stable during streaming updates. Nearby ticks may form a short hover wave; honor reduced motion and retain keyboard access.
 
-Collapsed tool rows show a single-line activity summary. Use the current action’s icon while running and a folder for a completed group of mixed actions. Expanded steps use the icon for each reported action. A running shell command shows an action label, with the full command available on expansion. Historical groups show counts even if a tool record still reports an in-progress status. Tool activity summaries use text emphasis on hover: illuminate the whole label and icon without a full-row background. Preserve the running shimmer's identity, visible press feedback, keyboard focus and expand/collapse behavior. A soft two-second highlight sweeps across the stationary label at the connected turn’s live tail. Keep it active when the tool finishes and the label changes to a count while the Agent processes results. Pause it while waiting for approval. Reduced motion shows the static label. A later message or tool group stops the earlier group's shimmer; completion stops all of them. Historical groups must not imply concurrent execution merely because their turn is still running.
+Collapsed tool rows show a single-line activity summary. Use the current action’s icon while running and a folder for a completed group of mixed actions. Expanded steps use the icon for each reported action. A running shell command shows an action label, with the full command available on expansion. Historical groups show counts even if a tool record still reports an in-progress status. Tool activity summaries use text emphasis on hover: illuminate the whole label and icon without a full-row background. Preserve the running shimmer's identity, visible press feedback, keyboard focus and expand/collapse behavior. At the connected turn’s live tail, a soft highlight sweeps across the stationary activity or thinking label every two seconds. The gradient spans 40% of the rendered label width, capped at 36 pt. Its width does not affect the speed of the sweep. Keep it active when the tool finishes and the label changes to a count while the Agent processes results. Pause it while waiting for approval. Reduced motion shows the static label. A later message or tool group stops the earlier group's shimmer; completion stops all of them. Historical groups must not imply concurrent execution merely because their turn is still running.
 
 Consecutive browser and app integration calls share one disclosure with
 a monitor icon and a chevron. List each integration once in first-use order.
@@ -1214,7 +1397,7 @@ Remember Escape and arrow use independently in local SQLite settings. Pointer
 actions and hint timeouts do not teach shortcuts. Touch galleries omit these hints.
 
 On desktop, hovering a message attachment card or image thumbnail shows its full filename in a wrapping tooltip. Reveal the actions on hover or keyboard focus. Let the filename use the card’s full content width at rest. Reserve room for the visible actions on hover or keyboard focus, and give each action its own tooltip. For a message from the native desktop's local device, place the system file manager action immediately before Download on the card, in its context menu and in the image preview. Select the original file in the system file manager, using the session's named attachment copy when the original is unavailable. A secondary click shows the full filename above the available actions. Clicking a desktop image moves keyboard focus into the gallery so one Escape closes the preview even after typing a draft. Its context menu and the message thumbnail share Copy Image, Download and the applicable local folder action. Copy Image puts the full-resolution image on the controller clipboard, fetching the original when necessary. Draft thumbnails also offer Copy Image. Choosing Copy Image closes the menu immediately. Only a failed copy shows feedback on the initiating image. Opening the file manager and adding a download already provide direct feedback and need no success notification.
-On mobile, tapping a file attachment opens a swipe-dismissable bottom sheet. Group the file icon, full filename and available format and size together, then place a full-width download button below them and above the system gesture area. Wrap long filenames and scroll the name area when needed to keep the actions reachable. Tapping an image card, inline image or sent user thumbnail opens that image directly in the gallery. Center the current filename over the image in the preview toolbar and place file actions on the right. Show the page count on the left and the previous and next buttons beside the image only when the gallery contains multiple images. Long names wrap and scroll within the title area. Swiping a strip scrolls the images. The gallery fits the complete image at its intrinsic aspect ratio. A mouse wheel or pinch zooms around the pointer or fingers, and dragging pans. On desktop and Web, expanding the preview fills the current app window and fits the complete original within it. Opening, expanding, restoring and closing the gallery must preserve the system and browser window state. On phones, full screen starts with the complete photo centered against black and immersive system bars. A single tap toggles the floating toolbar and gallery navigation together. Both start hidden. Toggling controls preserves the photo’s position and zoom. Double taps, pinches and drags operate on the photo independently. Pinch out to enlarge around the initial two-finger midpoint, pinch in to see the complete image, and use one finger to pan. Keep toolbar and navigation actions inside the safe area. In a mixed reply, place the images together above the file rows. Message photos, including inline Markdown images, use 88-point square thumbnails with a centered crop. Reply photos wrap from the leading edge with an 8-point gap. File cards wrap with an 8-point gap. Size each card to the filename, file icon and padding, capped at 260 points and the available message width. Hidden actions contribute no width. Keep the original order within each group. Sent user photos use compact square frames above the bubble. File rows and the file sheet share neutral, file-type-specific icons. The sheet uses the greater of its minimum bottom spacing and the system safe inset.
+On mobile, tapping a file attachment opens a swipe-dismissable bottom sheet. Group the file icon, full filename and available format and size together, then place a full-width download button below them and above the system gesture area. Wrap long filenames and scroll the name area when needed to keep the actions reachable. Tapping an image card, inline image or sent user thumbnail opens that image directly in the gallery. Keep the image preview filename on one line and file actions on the right. Center the filename when it fits. Let longer names use the free space on the left before truncating the middle to preserve the extension. Show the full name on hover on desktop and Web or on tap on touch devices. Show the page count on the left and the previous and next buttons beside the image only when the gallery contains multiple images. Swiping a strip scrolls the images. The gallery fits the complete image at its intrinsic aspect ratio. A mouse wheel or pinch zooms around the pointer or fingers, and dragging pans. On desktop and Web, expanding the preview fills the current app window and fits the complete original within it. Opening, expanding, restoring and closing the gallery must preserve the system and browser window state. On phones, full screen starts with the complete photo centered against black and immersive system bars. A single tap toggles the floating toolbar and gallery navigation together. Both start hidden. Toggling controls preserves the photo’s position and zoom. Double taps, pinches and drags operate on the photo independently. Pinch out to enlarge around the initial two-finger midpoint, pinch in to see the complete image, and use one finger to pan. Keep toolbar and navigation actions inside the safe area. In a mixed reply, place the images together above the file rows. Message photos, including inline Markdown images, use 88-point square thumbnails with a centered crop. Reply photos wrap from the leading edge with an 8-point gap. File cards wrap with an 8-point gap. Size each card to the filename, file icon and padding, capped at 260 points and the available message width. Hidden actions contribute no width. Keep the original order within each group. Sent user photos use compact square frames above the bubble. File rows and the file sheet share neutral, file-type-specific icons. The sheet uses the greater of its minimum bottom spacing and the system safe inset.
 Markdown file links and attachment cards open a selectable, rendered document directly on desktop and touch devices. On a native controller, links and Markdown attachment cards from the local device open the current working file. Resolve relative paths against the session directory. If the file is gone, try its scoped attachment. Downloading from the local preview saves the bytes on screen. Center loading feedback and group a preview error with its retry button in the middle of the reader below the toolbar. Remote previews read the session’s exported attachment, including Markdown references with a source line. The toolbar places the filename beside icon actions for download (for attachments), reveal (on a local desktop), expansion and close. Expansion fills the current application window and preserves the document and scroll position. Markdown opens in Preview. Trailing toolbar icons select Preview, Source, or Split view. Compact layouts use one icon to open the view choices and a separate More menu for secondary file actions, with Close always available. Source is selectable, read-only text. Split view places source on the left and rendered Markdown on the right. Scrolling either pane moves the other to the same relative reading position. Switching views uses the loaded document. The same toolbar serves plain-text previews. Local and remote documents share an inclusive 8 MiB limit. Prepare Markdown outside the UI callback and mount long documents in a virtualized reader.
 On native clients, local `.html` and `.htm` links and attachment cards open
 directly in the built-in browser. Resolve relative links against the session
@@ -1235,10 +1418,31 @@ in the system file manager, while a remote route uses the ordinary attachment
 download flow. Keep the theme accent and pointer cursor on message links.
 Resolve relative local references against the session working directory for file-manager selection. A remote path never
 opens a controller-local file; downloads require an attachment exported by its
-Provider. On native clients, pick the destination directory before starting a download. An accepted file shrinks toward the upper-right downloads control over 640 milliseconds. Respect reduced motion. The download icon badges queued, transferring and saving tasks. In a compact conversation, the flight lands on More. Its badge sums the visible menu entries’ counts for workspace downloads, open terminal tabs in the current conversation and active port forwards on the selected device. Show each count on its menu row and hide zero counts. The workspace owns the directory request and transfer across menu dismissal, row replacement and navigation. On a phone, confirming the directory acknowledges the new task immediately. An interrupted read shows a red waiting status. Automatically resume the same row with its selected destination and available checkpoints. Android retains the selected SAF tree’s write grant when the provider allows it and starts subsequent pickers in the last authorized directory. If the grant expires, offer a folder action to choose a directory for that task. Never open a picker in the background. Downloading the same attachment from its message also reuses its cached ranges, including after restart. The downloads list uses a swipe-dismissable bottom sheet on touch devices and a toolbar popover on desktop. Each row shows the file type, name, known total file size and status from queueing through completion or retry. Use icon-only actions with accessible names and touch targets. A trash button removes the record and stops a queued or active transfer. Removing a completed row preserves the saved file. Allow the system save to finish before enabling removal. Download rows fill the popover width. A saved row shows the actual filename and its directory on separate lines. Keep the filename and directory as plain text. Place Open File and the system file manager action beside each other before Delete. The first opens the saved copy with its system handler and the second selects it in the desktop file manager. Android opens the saved document URI with a temporary read grant. Opening an APK hands off to the system installer, which manages source authorization and installation confirmation. iOS offers the file action. Concurrent files with the same name receive distinct destinations. Web hands a verified Blob to the browser download manager. Missing/unavailable files provide visible feedback. Ordinary inline file attachments still expose their download action in the
+Provider.
+
+Native clients remember a default download folder on the controller under
+Settings → General → Storage. Use the system Downloads folder on desktop
+when available. When no usable folder is configured, ask for write access on
+the first download and share that choice across pending requests. Changing
+the default affects only new downloads. On native desktops, offer Save as in
+the context menu for downloadable attachments, file links and preview download
+buttons. In narrow desktop windows, include Save as in the document preview’s
+More menu. Always prompt for a one-time folder and preserve the default. Canceling
+a picker leaves the existing setting and download list unchanged. Web uses the
+browser download manager and omits both the folder setting and Save as.
+
+An accepted file shrinks toward the upper-right downloads control over 640 milliseconds. Respect reduced motion. The download icon badges queued, transferring and saving tasks. In a compact conversation, the flight lands on More. Its badge sums the visible menu entries’ counts for workspace downloads, open terminal tabs in the current conversation and active port forwards on the selected device. Show each count on its menu row and hide zero counts. The workspace owns the directory request and transfer across menu dismissal, row replacement and navigation. On a phone, acknowledge each accepted download immediately. An interrupted read shows a red waiting status. Automatically resume the same row with its selected destination and available checkpoints. Android retains the selected SAF tree’s write grant when the provider allows it. If a destination becomes unavailable during a transfer, offer a folder action to resume that task. Clear the default only if its own grant failed. Never open a picker in the background. Downloading the same attachment from its message also reuses its cached ranges, including after restart. The downloads list uses a swipe-dismissable bottom sheet on touch devices and a toolbar popover on desktop. Each row shows the file type, name, known total file size and status from queueing through completion or retry. Use icon-only actions with accessible names and touch targets. A trash button removes the record and stops a queued or active transfer. Removing a completed row preserves the saved file. Allow the system save to finish before enabling removal. Download rows fill the popover width. A saved row shows the actual filename and its directory on separate lines. Keep the filename and directory as plain text. Place Open File and the system file manager action beside each other before Delete. The first opens the saved copy with its system handler and the second selects it in the desktop file manager. Android opens the saved document URI with a temporary read grant. Opening an APK hands off to the system installer, which manages source authorization and installation confirmation. iOS offers the file action. Concurrent files with the same name receive distinct destinations. Web hands a verified Blob to the browser download manager. Missing/unavailable files provide visible feedback. Ordinary inline file attachments still expose their download action in the
 attachment collection. Source-location references to other file formats show a code icon, basename and line in the text. Hover reveals the full execution-device path and location. These references have no file action. Preserve filenames and extensions. Keep download feedback in the task list and its activity badge. Place uploaded images and files above the user’s message, aligned with the trailing edge of the bubble. In a mixed message, show the image strip first and file cards below it. Agent attachments follow the reply text. A standalone Codex file citation displays the cited filename. Copying the reply preserves this readable reference. Keep preview and download hit targets separate in both layouts.
 
 Desktop and web conversations accept file drops over both the transcript and the composer. Highlight the drop area while files hover. A file released directly over the text caret becomes an attachment and preserves the draft. An ordinary text drag or pasted path stays editable text. Dropped files and picker selections enter the current draft in selection order through the same upload queue. Keep the terminal and sidebar outside this target.
+
+In Markdown file previews, display relative raster images in place, preserving
+aspect ratio within the rendered column in Preview and Split. Keep source text
+unchanged. Load from the working document directory only when the local file
+was opened successfully. Otherwise use the [scoped document export](../platform/protocol.md#image-links-in-cached-messages).
+Keep failed loads readable with alternative text and an in-place retry.
+Limit each embedded file to 16 MiB and 24 million pixels. Cancel pending reads
+when the reader or virtualized row unmounts.
 
 When Markdown embeds an HTTPS image without a Provider attachment, the viewing
 controller loads it directly. Only known GitHub image hosts load automatically.
@@ -1247,8 +1451,10 @@ as a message photo. The gallery, copy and download use the bytes already loaded.
 Never treat web images as local files or send their URLs to the remote file API.
 
 If a completed Agent reply contains an embedded raster image without attachment
-metadata, request its export by device, Provider, session, turn, item and exact
-source. Never read a path directly from the Markdown on the viewing controller.
+metadata or a linked image whose export is unavailable, request its export by
+device, Provider, session, turn, item and exact source. Replace a failed
+gallery entry in place. Never read a path directly from the Markdown on the
+viewing controller.
 Bound concurrent lookups and cancel them on unmount or when authoritative
 metadata arrives. Include recovered images in the message gallery and offer
 an in-place retry for failed lookups and image reads.
@@ -1304,23 +1510,38 @@ preview. General settings can clear the cache for all source devices on this con
 
 A save may reuse a verified preview. Remote Markdown links above the text
 preview limit and image links above the in-memory preview limit open the
-download flow. Offer a file card for images too large to preview. Downloads
+download flow. Offer a single file card for images too large to preview,
+including images above 24 million pixels without a host thumbnail. Downloads
 stream to temporary storage and retain ranges for resumption. A failed
 integrity check discards the invalid ranges. Successful saves and explicit
 cancellation discard those ranges. Idle checkpoints expire after 24 hours.
 Clearing previews and checkpoints preserves unsent drafts and saved files.
 
-The current channel card shows the same smoothed probe latency as the active transport row. Show a dash until that path has a sample. Keep RPC duration in diagnostics only.
-
-The copyable connection log includes redacted events, the current route states and passive samples from authenticated traffic, including response latency, transfer rate, pending requests and connection age. Response latency includes host processing and queueing; it is not network RTT. Do not present application errors as network quality or packet loss. The reliable data-channel transport does not supply a portable packet-loss percentage; omit it rather than derive it from RPC outcomes or unrelated audio/video statistics. Omit metrics unavailable for the active implementation; use an unavailable placeholder only for supported metrics awaiting a sample. Do not add probes, traffic or new polling loops solely for this panel.
+The connection summary reads smoothed probe latency from the active path and transfer rates from existing passive samples. Show a dash while a sample is pending. Never infer network latency or loss from RPC timing and application errors. Do not add traffic or polling for this panel.
 
 ## Web startup progress
 
-Use one overall bar and percentage, without byte sizes or extra small bars. Within it, display real downloaded ranges at their segment positions so parallel requests are visible. Completed segments join without permanent gaps. Distinguish download, compilation and initialization; downloaded bytes do not mean the application is ready.
+The Web console embeds the Goswarm silhouette and wave styles in its initial HTML. The fill height tracks compressed bytes received across the primary module, data and boot chunks, weighted by their packaged sizes. Exclude lazy modules. Expose download progress to assistive technology on the mark itself. When a byte count is unavailable, keep the wave in place and omit the numeric value. Respect reduced motion.
+
+Distinguish download, compilation and initialization. Keep the mark visible until the workspace draws. On startup failure cancel outstanding downloads, keep the shell visible and retry automatically after 1, 2, 4, 8 and 16 seconds, then every 30 seconds. The server-rendered marketing site uses its top navigation bar only during route changes.
 
 ## Review and verification
 
 Check light/dark, wide/narrow, touch/keyboard and the changed platform behavior. Exercise delayed, failed, cancelled and unchanged-result actions; verify feedback on the actual control rather than merely checking the request ran. Test breakpoint boundaries, long content, keyboard transitions, scroll anchors and idle/active scrollbar states. Supply relevant screenshots and use the [validation guide](validation.md). Native inertia and system-window behavior still need real-device checks.
+
+## Agent approvals
+
+Show pending permissions in one card at the end of the selected conversation.
+Order requests by creation time and ID. Preserve the open request across refreshes.
+For multiple requests, show the current position, previous and next controls,
+and advance when the displayed request resolves. Keep questions, text input
+and ordinary selections independent.
+
+Offer Allow all only when each request supports an unambiguous one-time grant.
+Submit the requests present at activation in order, using each Provider's exact
+one-time decision. Skip expired or changed requests and leave new arrivals alone.
+Stop on failure, loss of write access or leaving the session. Keep confirmed
+decisions removed and leave unresolved requests available for review.
 
 ## Agent questions
 
@@ -1334,7 +1555,9 @@ activates Next or Send for a nonblank answer. In multiline answers, desktop
 Shift+Enter and mobile Return insert a line break.
 When the software keyboard opens for a phone answer, align the bottom of its
 response bar just above the keyboard, including for questions at the start of
-history. Give the answer the message composer's space and hide the jump-to-latest
+history. Recheck the full bar and its actions after the native keyboard animation
+and as text wraps. A manual scroll cancels pending alignment.
+Give the answer the message composer's space and hide the jump-to-latest
 button while editing. Restore the composer with its draft when the keyboard closes.
 Multiple questions use a compact step indicator and previous navigation; retain
 prior answers when going back. Offer Skip

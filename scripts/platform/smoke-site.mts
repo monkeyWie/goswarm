@@ -110,12 +110,26 @@ export async function smokeSite(origin: string) {
         path,
       );
     }
+    if (/\/(pricing|download)$/.test(path)) {
+      const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+      if (path.endsWith("/pricing")) {
+        assert.match(
+          markup,
+          /class="(?:plan-price|pricing-selfhost-info)"/,
+          path,
+        );
+      } else {
+        assert.match(
+          markup,
+          /href="https:\/\/github.com\/monkeyWie\/goswarm\/releases(?:\/|")/,
+          path,
+        );
+      }
+    }
     if (path === "/" || path === "/zh-CN") {
       assert.ok(
         html.includes(
-          lang === "en"
-            ? "Let Codex code on your Mac"
-            : "跨设备协同",
+          lang === "en" ? "Let Codex code on your Mac" : "跨设备协同",
         ),
         `Missing localized homepage introduction: ${path}`,
       );
@@ -238,6 +252,36 @@ export async function smokeSite(origin: string) {
     (await fetch(origin + "/en/docs", { redirect: "manual" })).status,
     404,
   );
+  for (const path of [
+    "/en/technology",
+    "/fr/technology",
+    "/en/pricing",
+    "/fr/download",
+  ]) {
+    assert.equal(
+      (await fetch(origin + path, { redirect: "manual" })).status,
+      404,
+      path,
+    );
+  }
+  for (const [from, to] of [
+    ["/docs/", "/docs"],
+    ["/zh-CN/docs/", "/zh-CN/docs"],
+    ["/features", "/#tools"],
+    ["/zh-CN/features", "/zh-CN#tools"],
+    ["/docs/agents/codex-cli", "/docs/agents/codex"],
+  ]) {
+    const res = await fetch(origin + from, { redirect: "manual" });
+    assert.equal(res.status, 308, from);
+    assert.equal(
+      new URL(res.headers.get("Location")!, origin).href,
+      origin + to,
+      from,
+    );
+  }
+  const icon = await fetch(origin + "/icon.png");
+  assert.equal(icon.status, 200);
+  assert.equal(icon.headers.get("Content-Type")?.split(";")[0], "image/png");
   const search = await fetch(origin + "/api/search");
   assert.equal(search.status, 200);
   const index = await search.json();
@@ -256,7 +300,7 @@ export async function smokeSite(origin: string) {
   }
   const consoleResponse = await fetch(origin + "/web");
   const consoleHTML = await consoleResponse.text();
-  assert.doesNotMatch(consoleHTML, /_next\/|__next_f/);
+  assert.doesNotMatch(consoleHTML, /\/assets\/[^/"]+\.js|__TSR_SSR/);
   assert.match(consoleResponse.headers.get("Cache-Control") || "", /no-cache/);
   await smokeConsole(origin, consoleHTML);
   const robots = await (await fetch(origin + "/robots.txt")).text();

@@ -59,7 +59,8 @@ func composerImageFixture(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App,
 }
 
 func TestComposerImagePreviewAndIconDownload(t *testing.T) {
-	app, s, f := composerImageFixture(t)
+	dir := t.TempDir()
+	app, s, f := composerImageFixture(t, nsgotest.UserDirs(map[core.StandardDir]string{core.DownloadsDir: dir}))
 	preview, remove := app.Find("id:preview-upload-draft.png").Bounds(), app.Find("id:remove-upload-draft.png").Bounds()
 	if remove.Origin.X >= preview.Origin.X+preview.Size.Width || remove.Origin.Y >= preview.Origin.Y+12 {
 		t.Fatalf("remove action detached from thumbnail corner: preview=%+v remove=%+v", preview, remove)
@@ -86,8 +87,12 @@ func TestComposerImagePreviewAndIconDownload(t *testing.T) {
 	}
 	app.Screenshot("draft-image-preview")
 	if nsgotest.Target() == "" {
-		dir := t.TempDir()
-		app.PickDirectories = func(nsgotest.DirectoryPick) []core.Directory { return []core.Directory{{Path: dir}} }
+		app.RightClick("id:preview-download")
+		app.WaitFor("id:download-save-as", time.Second)
+		app.Press("id:download-save-as")
+		if len(app.DirectoryPicks) != 1 || len(s.downloads.tasks.GetUntracked()) != 0 {
+			t.Fatal("cancelling Save as started a download")
+		}
 		app.Press("id:preview-download")
 		app.WaitUntil(time.Second, func() bool {
 			return len(s.downloads.tasks.GetUntracked()) == 1 && s.downloads.count.GetUntracked() == 0

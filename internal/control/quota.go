@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,7 +24,19 @@ type QuotaItem struct {
 	Model    string `json:"model"`
 }
 
-func (r Request) QuotaPreview() string { return QuotaPreview(r.PromptSpans.PlainText(r.Text)) }
+// Reservations still contain the composer's unexpanded target indices.
+// Fill optional display kinds before projecting labels or moving spans.
+func (r Request) quotaSpans() provider.PromptSpans {
+	spans := slices.Clone(r.PromptSpans)
+	for i, span := range spans {
+		if span.Kind == "" && span.Target > 0 && span.Target <= len(r.Targets) {
+			spans[i].Kind = targetSpanKind(r.Targets[span.Target-1])
+		}
+	}
+	return spans
+}
+
+func (r Request) QuotaPreview() string { return QuotaPreview(r.quotaSpans().PlainText(r.Text)) }
 
 // QuotaPreview bounds the list and scheduling response, including receipt
 // replays. The queued request keeps the exact message until it is delivered.
@@ -72,6 +85,8 @@ type QuotaStore interface {
 	ReserveQuota(context.Context, QuotaJob) error
 	ListQuota(context.Context, QuotaScope) ([]QuotaItem, error)
 	CancelQuota(context.Context, QuotaScope, string) error
+	WaitingQuota(context.Context, QuotaScope, string) (QuotaJob, error)
+	EditQuota(context.Context, QuotaJob, string) error
 	RecoverQuota(context.Context) error
 	UpcomingQuota(context.Context) ([]QuotaDue, error)
 	LoadQuota(context.Context, string) (QuotaJob, error)
@@ -216,12 +231,47 @@ func (d *Dispatcher) manageQuota(ctx context.Context, r Request) (any, error) {
 	if r.Method == "quota.list" {
 		return d.quota.store.ListQuota(ctx, scope)
 	}
-	var in struct{ ID string }
+	var in struct{ ID, Version string }
 	if json.Unmarshal(r.Params, &in) != nil || !quotaID.MatchString(in.ID) {
-		return nil, errors.New("请选择要取消的定时发送")
+		return nil, errors.New("请选择定时发送的消息")
 	}
-	if err := d.quota.store.CancelQuota(ctx, scope, in.ID); err != nil {
-		return nil, err
+	switch r.Method {
+	case "quota.read", "quota.edit":
+		job, err := d.quota.store.WaitingQuota(ctx, scope, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		send := &job.Send
+		version := provider.QueueVersion([]byte(send.ID))
+		if r.Method == "quota.read" {
+			return map[string]any{"text": send.quotaSpans().PlainText(send.Text), "editVersion": version, "attachmentCount": len(send.Attachments)}, nil
+		}
+		if in.Version != version {
+			return nil, provider.ErrTurnChanged
+		}
+		if len(r.Text) > 1<<20 || strings.TrimSpace(r.Text) == "" && len(send.Attachments) == 0 {
+			return nil, errors.New("无效的待发送消息")
+		}
+		send.Text, send.PromptSpans, err = send.quotaSpans().EditPrompt(send.Text, r.Text)
+		if err != nil {
+			return nil, err
+		}
+		if !validComposerSelection(*send) {
+			return nil, provider.ErrQueueReference
+		}
+		// Invalidate a preflight already holding the old payload. It may no
+		// longer claim, retry or fail the edited reservation by its old command.
+		previous := send.ID
+		send.ID = "quota/" + device.Random()
+		if err = d.quota.store.EditQuota(ctx, job, previous); err != nil {
+			return nil, err
+		}
+	case "quota.cancel":
+		if err := d.quota.store.CancelQuota(ctx, scope, in.ID); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, errors.New("无效的定时发送操作")
 	}
 	d.quota.changed(scope.Provider, scope.Session)
 	d.quota.notify()

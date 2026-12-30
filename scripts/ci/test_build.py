@@ -85,6 +85,18 @@ if call['tool'] == 'go':
         self.assertEqual(calls[0]['args'][:5], ['tool', 'nsgo', 'build', '-target', 'web'])
         self.assertEqual(self.output(calls[0]), self.repo / 'dist')
 
+    def test_optional_login_providers_are_compiled_independently(self):
+        for google, github, expected in (
+            ('', '', ''), ('true', 'false', 'google'), ('false', 'true', 'github'),
+            ('true', 'true', 'google,github'), ('unexpected', 'false', ''),
+        ):
+            with self.subTest(google=google, github=github):
+                self.log.unlink(missing_ok=True)
+                self.env.update(GOSWARM_GOOGLE_LOGIN=google, GOSWARM_GITHUB_LOGIN=github)
+                args = self.run_build(['android_arm64'])[0]['args']
+                self.assertEqual(args[args.index('-ldflags') + 1],
+                                 '-X=github.com/monkeyWie/goswarm/clients/nsgo/hubui.socialLoginProviders=' + expected)
+
     def test_android_output_and_version_forwarding(self):
         for flags in (['-output', 'packages with spaces', '-version', '1.2.3-rc.1', '-build-number', '42'],
                       ['-output=packages with spaces', '-version=1.2.3-rc.1', '-build-number=42']):

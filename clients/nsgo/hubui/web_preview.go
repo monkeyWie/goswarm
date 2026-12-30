@@ -157,6 +157,7 @@ func (s *State) displayPreview(p servicePreview) {
 			title = previewTitle(p.source)
 		}
 		win := desktop.OpenWindow(s.cx, desktop.WindowOptions{Title: title, Width: 1024, Height: 740}, func(cx *core.Scope) core.Node {
+			trackHoverWindow(cx)
 			window := desktop.CurrentWindow(cx)
 			cx.Cleanup(func() { delete(s.previewWindows, window) })
 			cx.SetTheme(s.cx.Theme())

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/white" />
+    <foreground>
+        <!-- The padded 84 dp tile keeps all pointer tips within the 66 dp safe circle. -->
+        <inset android:drawable="@mipmap/goswarm_artwork" android:inset="11.1111%" />
+    </foreground>
+</adaptive-icon>

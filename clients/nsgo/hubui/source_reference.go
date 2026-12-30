@@ -38,13 +38,14 @@ func sourceReferenceSpan(node textview.Custom) core.Span {
 }
 
 type messageLinks struct {
-	targets map[string]composerReference
-	cwd     string
-	local   bool
+	targets     map[string]composerReference
+	cwd         string
+	local       bool
+	remoteFiles bool
 }
 
 func (links messageLinks) decorate(doc textview.Document, source string) textview.Document {
-	if len(links.targets) == 0 && !strings.ContainsAny(source, ":#") && !(links.local && strings.Contains(source, "[")) {
+	if len(links.targets) == 0 && !strings.ContainsAny(source, ":#") && !((links.local || links.remoteFiles) && strings.Contains(source, "[")) {
 		return doc
 	}
 	links.blocks(doc.Blocks)
@@ -125,9 +126,12 @@ func (links messageLinks) inlines(items []textview.Inline, link messageLink) []t
 					destination.href = u.String()
 				} else if links.local {
 					destination.path = localMessagePath(n.URL, links.cwd)
+				} else if links.remoteFiles {
+					path, location := filelink.Path(n.URL)
+					destination.remoteFile = path != "" && (!location || filelink.IsMarkdown(path))
 				}
 			}
-			if destination.path != "" || messageWebURL(destination.href) {
+			if destination.path != "" || destination.remoteFile || messageWebURL(destination.href) {
 				n.Content = links.inlines(n.Content, destination)
 				items[i] = n
 				break

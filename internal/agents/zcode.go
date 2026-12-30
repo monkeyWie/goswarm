@@ -73,6 +73,7 @@ type zcodeRuntime struct {
 	memory         bool
 	v4             bool
 	pendingTools   map[string]zcodePendingTool
+	interactions   map[zcodeInteractionKey]*zcodeInteraction
 	// 0 sends every preference, 1 drops the one runtimes before 4.0 reject and
 	// 2 is the reply every runtime accepts.
 	preferencesLevel int
@@ -445,6 +446,7 @@ func (r *zcodeRuntime) Prompt(ctx context.Context, text string, files []provider
 		r.mu.Lock()
 		r.turnDone = nil
 		r.turnCtx = nil
+		r.interactions = nil
 		r.stopStandalone = nil
 		r.pendingTools = nil
 		r.mu.Unlock()

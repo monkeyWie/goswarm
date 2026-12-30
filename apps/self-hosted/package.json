@@ -7,9 +7,12 @@
     "@goswarm/worker-core": "workspace:*"
   },
   "scripts": {
-    "dev": "node ../../scripts/platform/build-console.mjs --self-hosted && wrangler dev --port 18787",
-    "deploy": "wrangler d1 execute DB --remote --file=../../packages/worker-core/schema.sql --yes && wrangler deploy",
-    "build": "node ../../scripts/platform/build-console.mjs --self-hosted && wrangler deploy --dry-run --outdir ../../build/worker",
-    "check": "tsc --noEmit"
+    "dev": "node ../../scripts/platform/build-console.mjs --self-hosted && pnpm dev:worker --port 18787",
+    "deploy": "pnpm bundle:worker && cf deploy --prebuilt && node ../../scripts/platform/init-worker-db.mjs ../../packages/worker-core/schema.sql --remote",
+    "build": "node ../../scripts/platform/build-console.mjs --self-hosted && pnpm bundle:worker",
+    "check": "tsc --noEmit",
+    "bundle:worker": "wrangler build --experimental-new-config --experimental-cf-build-output",
+    "db:local": "node ../../scripts/platform/init-worker-db.mjs ../../packages/worker-core/schema.sql --local",
+    "dev:worker": "wrangler dev --experimental-new-config --persist-to .cloudflare/state"
   }
 }

@@ -86,3 +86,41 @@ func TestRunningSessionsShareRotation(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadingControlsShareMotion(t *testing.T) {
+	var s *State
+	var shown *core.Signal[bool]
+	var label *core.Signal[string]
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = newState(cx, newDemoAPI())
+		shown = core.NewSignal(cx, true)
+		label = core.NewSignal(cx, "Sending")
+		return core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node {
+			return row(s.loadingRing("session", "Running", 14),
+				actionSpinner(cx, "models", "Loading models", false, 20),
+				loadingRing{id: "send", size: 18, labelFunc: label.Get, tint: func() core.Color { return palette(cx).foreground }})
+		}}
+	}, nsgotest.Size(320, 120))
+	app.Advance(300 * time.Millisecond)
+	if n := previewValue(app, func() int { return s.loadingMotion.users.GetUntracked() }); n != 3 {
+		t.Fatal("loading controls did not join the workspace animation", n)
+	}
+	app.Post(func() { label.Set("Stopping") })
+	app.WaitUntil(time.Second, func() bool { return app.Find("id:send").Props.Label == "Stopping" })
+	if nsgotest.Target() == "" {
+		angle := app.Find("id:session").Animated.Rotate
+		if angle == 0 || app.Find("id:models").Animated.Rotate != angle || app.Find("id:send").Animated.Rotate != angle {
+			t.Fatal("action and session rings are out of sync")
+		}
+		app.SetEnvironment(core.Environment{ReduceMotion: true})
+		app.Advance(300 * time.Millisecond)
+		if app.Find("id:models").Animated.Rotate != 0 || app.Find("id:send").Animated.Rotate != 0 {
+			t.Fatal("reduced motion did not stop action rings")
+		}
+	}
+	app.Post(func() { shown.Set(false) })
+	app.Settle()
+	if n := previewValue(app, func() int { return s.loadingMotion.users.GetUntracked() }); n != 0 {
+		t.Fatal("unmounted rings retained the workspace animation", n)
+	}
+}

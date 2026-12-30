@@ -30,7 +30,18 @@ func newLoadingMotion(cx *core.Scope) *loadingMotion {
 	return m
 }
 
+// join binds a mounted indicator to the workspace's reduced-motion-aware clock.
+func (m *loadingMotion) join(cx *core.Scope) *core.AnimatedStyle {
+	m.users.Update(func(n int) int { return n + 1 })
+	cx.Cleanup(func() { m.users.Update(func(n int) int { return n - 1 }) })
+	return &core.AnimatedStyle{Rotate: m.rotation}
+}
+
+var loadingMotionKey = core.NewKey[*loadingMotion]("hubui-loading-motion", nil)
+
 type loadingRing struct {
+	labelFunc func() string
+	tint      func() core.Color
 	motion    *loadingMotion
 	id, label string
 	size      core.Points
@@ -41,24 +52,34 @@ func (s *State) loadingRing(id, label string, size core.Points) core.Node {
 }
 
 func (r loadingRing) Render(cx *core.Scope) core.Node {
-	r.motion.users.Update(func(n int) int { return n + 1 })
-	cx.Cleanup(func() { r.motion.users.Update(func(n int) int { return n - 1 }) })
+	if r.motion == nil {
+		r.motion = loadingMotionKey.Use(cx)
+		if r.motion == nil {
+			// Standalone surfaces can render before a workspace exists.
+			r.motion = newLoadingMotion(cx)
+		}
+	}
 	// Preserve NSGo's indeterminate progress semantics and ring geometry, with
 	// neutral ink and the shared native rotation binding.
-	return base.Progress{TestID: r.id, Label: r.label, Indeterminate: func() bool { return true },
+	return base.Progress{TestID: r.id, Label: r.label, LabelFunc: r.labelFunc, Indeterminate: func() bool { return true },
 		TrackStyle: core.Style{Display: core.DisplayNone},
-		Style:      core.Style{Width: core.Pt(r.size), Height: core.Pt(r.size), FlexShrink: core.Shrink(0), Animated: &core.AnimatedStyle{Rotate: r.motion.rotation}},
+		Style:      core.Style{Width: core.Pt(r.size), Height: core.Pt(r.size), FlexShrink: core.Shrink(0), Animated: r.motion.join(cx)},
 		Children: []core.Node{core.Canvas{Style: core.Style{FlexGrow: 1}, Draw: func(d *core.Drawing, size core.Size) {
 			diameter := float32(min(size.Width, size.Height))
 			if diameter <= 0 {
 				return
 			}
 			c := palette(cx)
+			track, ink := c.border, c.mutedText
+			if r.tint != nil {
+				ink = r.tint()
+				track = ink.Faded(.22)
+			}
 			width := min(diameter/10, 3)
 			radius := (diameter - width) / 2
 			x, y := float32(size.Width)/2, float32(size.Height)/2
 			d.SetLineWidth(width).SetLineCap(core.CapRound)
-			d.BeginPath().Arc(x, y, radius, 0, 2*math.Pi, false).SetStrokeColor(c.border).Stroke()
-			d.BeginPath().Arc(x, y, radius, -math.Pi/2, 0, false).SetStrokeColor(c.mutedText).Stroke()
+			d.BeginPath().Arc(x, y, radius, 0, 2*math.Pi, false).SetStrokeColor(track).Stroke()
+			d.BeginPath().Arc(x, y, radius, -math.Pi/2, 0, false).SetStrokeColor(ink).Stroke()
 		}}}}
 }

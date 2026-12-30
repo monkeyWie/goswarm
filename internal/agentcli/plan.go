@@ -18,6 +18,11 @@ import (
 	"github.com/monkeyWie/goswarm/internal/provider"
 )
 
+type planInput struct {
+	Title string     `json:"title"`
+	Nodes []planNode `json:"nodes"`
+}
+
 type planNode struct {
 	ID        string   `json:"id"`
 	Title     string   `json:"title"`
@@ -30,9 +35,9 @@ type planNode struct {
 // Stable topology outlives queued instructions. Task handles never appear
 // in another Agent's input, even when that Agent depends on their results.
 type nodeMeta struct {
-	Workflow, Key, Title string
-	Order                int
-	DependsOn            []string
+	Workflow, WorkflowTitle, Key, Title string
+	Order                               int
+	DependsOn                           []string
 }
 type pendingNode struct {
 	Args      []string
@@ -57,19 +62,26 @@ type planResult struct {
 
 var nodeKey = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9_-]{0,31}$")
 
-func parsePlan(r request) ([]planNode, error) {
-	var input struct {
-		Nodes []planNode `json:"nodes"`
-	}
+func validPlanTitle(title string) bool {
+	return strings.TrimSpace(title) != "" && utf8.RuneCountInString(title) <= 60 &&
+		strings.IndexFunc(title, unicode.IsControl) < 0 && !strings.ContainsAny(title, "\u2028\u2029")
+}
+
+func parsePlan(r request) (*planInput, error) {
+	var input planInput
 	d := json.NewDecoder(strings.NewReader(r.Prompt))
 	d.DisallowUnknownFields()
 	if !delegation.ValidPlan(r.Args) || len(r.Prompt) > promptLimit || d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF || len(input.Nodes)*3+2 != len(r.Args) {
 		return nil, errors.New("Provide 2–12 nodes and one literal device, Agent and workspace per node in the same order.")
 	}
+	if !validPlanTitle(input.Title) {
+		return nil, errors.New("Provide a top-level title describing the overall goal in one line of up to 60 characters.")
+	}
+	input.Title = strings.TrimSpace(input.Title)
 	deps := map[string][]string{}
 	for i, n := range input.Nodes {
 		_, exists := deps[n.ID]
-		if !nodeKey.MatchString(n.ID) || exists || strings.TrimSpace(n.Prompt) == "" || strings.ContainsRune(n.Prompt, 0) || len(n.DependsOn) > 4 || strings.TrimSpace(n.Title) == "" || utf8.RuneCountInString(n.Title) > 60 || strings.IndexFunc(n.Title, unicode.IsControl) >= 0 {
+		if !nodeKey.MatchString(n.ID) || exists || strings.TrimSpace(n.Prompt) == "" || strings.ContainsRune(n.Prompt, 0) || len(n.DependsOn) > 4 || !validPlanTitle(n.Title) {
 			return nil, errors.New("Each node needs a unique ID, a short display title, a prompt and at most four dependencies.")
 		}
 		if r.Args[2+i*3] == "--profile" && (n.Model != "" || n.Effort != "") {
@@ -104,7 +116,7 @@ func parsePlan(r request) ([]planNode, error) {
 			return nil, errors.New("Missing, repeated or cyclic dependency. No nodes scheduled.")
 		}
 	}
-	return input.Nodes, nil
+	return &input, nil
 }
 
 func (s *Server) readyAgent(ctx context.Context, target, agent string) bool {
@@ -150,7 +162,7 @@ func planWorkspace(source provider.Session) [32]byte {
 }
 
 func (s *Server) plan(ctx context.Context, r request) response {
-	nodes, err := parsePlan(r)
+	input, err := parsePlan(r)
 	if err != nil {
 		return response{Error: err.Error()}
 	}
@@ -164,10 +176,10 @@ func (s *Server) plan(ctx context.Context, r request) response {
 	}
 	now := time.Now()
 	result := planResult{Workflow: device.Random()}
-	jobs := make([]reservation, len(nodes))
+	jobs := make([]reservation, len(input.Nodes))
 	counts := map[string]int{}
 	workspaceID := planWorkspace(source)
-	for i, n := range nodes {
+	for i, n := range input.Nodes {
 		route := r.Args[2+3*i : 5+3*i]
 		target, agent, workspace := route[0], route[1], route[2]
 		args := []string{"run", "--child", target, agent, workspace}
@@ -190,7 +202,7 @@ func (s *Server) plan(ctx context.Context, r request) response {
 		if !(request{Args: args, Prompt: n.Prompt}).valid() {
 			return response{Error: "Invalid plan route, prompt or settings. No nodes scheduled."}
 		}
-		meta := &nodeMeta{Workflow: result.Workflow, Key: n.ID, Title: strings.TrimSpace(n.Title), DependsOn: n.DependsOn, Order: i}
+		meta := &nodeMeta{Workflow: result.Workflow, WorkflowTitle: input.Title, Key: n.ID, Title: strings.TrimSpace(n.Title), DependsOn: n.DependsOn, Order: i}
 		t := task{node: meta, profileName: name, parent: parent, state: "queued", created: now, expiry: now.Add(taskLifetime), target: target, agent: agent}
 		id := device.Random()
 		jobs[i] = reservation{id, t, pendingNode{args, n.Prompt, mode, workspaceID}}

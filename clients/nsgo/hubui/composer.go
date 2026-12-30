@@ -2,9 +2,9 @@ package hubui
 
 import (
 	"github.com/monkeyWie/goswarm/clients/nsgo/hubui/locales"
+	"github.com/monkeyWie/goswarm/clients/nsgo/nativecap"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 )
 
 const composerMaxWidth = 860
@@ -206,7 +206,10 @@ func (s *State) composerCard(cx *core.Scope, c composerContent) core.View {
 		tools := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{attach, c.settings(cx), spacer(), c.model, action}}
 		body = core.Group{editor, tools}
 	}
-	card := core.View{Ref: &refs.card, OnLayout: func(core.Bounds) { refs.alignPicker() },
+	card := core.View{Ref: &refs.card, OnLayout: func(core.Bounds) {
+		nativecap.ConfigureComposerEditor()
+		refs.alignPicker()
+	},
 		TestID: choose(c.home, "home-composer", "composer-card"),
 		Style: core.Style{
 			Width: core.Pct(100), MaxWidth: core.Pt(choose(c.centered, core.Points(startComposerWidth), composerMaxWidth)), MinWidth: core.Pt(0), FlexShrink: core.NoShrink,
@@ -296,7 +299,7 @@ func composerActionButton(cx *core.Scope, a composerAction) core.Node {
 			return st
 		},
 		Children: []core.Node{core.Show{When: a.busy, Then: func(cx *core.Scope) core.Node {
-			return ui.Spinner{TestID: a.loadingID, LabelFunc: a.label, Variant: ui.SpinnerSpokes, Size: 18, Tint: iconColor}
+			return loadingRing{id: a.loadingID, labelFunc: a.label, size: 18, tint: iconColor}
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return a.stop != nil && a.stop() }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), CornerRadius: 2}, StyleFunc: func() core.Style { return core.Style{Background: iconColor()} }}

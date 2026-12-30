@@ -25,6 +25,10 @@ test("friendlyAccountError hides raw network and syntax errors", () => {
 
 test("accountResponseError maps structured codes and hides raw HTML", () => {
   assert.equal(
+    accountResponseError(409, { code: "REDEMPTION_LIMIT" }).message,
+    "此账号已达到该批次的兑换上限，本次未使用兑换码。",
+  );
+  assert.equal(
     accountResponseError(429, { code: "RATE_LIMITED", message: "raw" }).message,
     "操作过于频繁，请稍后再试。",
   );

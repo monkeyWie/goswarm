@@ -47,10 +47,10 @@ func testTouchConnectionButtons(t *testing.T, height, keyboard core.Points) {
 			top = scope.Env().SafeArea().Top
 		})
 		app.Settle()
-		if app.Exists("id:dialog-connect-close") {
-			t.Fatal("phone sheet has a second dismiss control")
+		if app.Exists("id:dialog-cancel") {
+			t.Fatal("phone pairing already has a header close control")
 		}
-		for _, id := range []string{"dialog-cancel", "connect-submit"} {
+		for _, id := range []string{"dialog-connect-close", "connect-submit"} {
 			b := globalBounds(app.Find("id:" + id))
 			if b.Origin.Y < top || b.Origin.Y+b.Size.Height > bottom+1 || b.Size.Height < 44 {
 				t.Fatalf("%s is outside the usable viewport [%v,%v] or too small: %+v", id, top, bottom, b)
@@ -70,7 +70,7 @@ func testTouchConnectionButtons(t *testing.T, height, keyboard core.Points) {
 	open()
 	assertCodeFillsRow(t, app, "connection-code", "connect-submit")
 	app.Screenshot(fmt.Sprintf("touch-connect-%g-keyboard-%g", height, keyboard))
-	app.PressAt("id:dialog-cancel", core.Point{X: 20, Y: 20})
+	app.PressAt("id:dialog-connect-close", core.Point{X: 20, Y: 20})
 	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:dialog-connect") })
 	if f.calls.Load() != 0 {
 		t.Fatal("cancel started a connection")

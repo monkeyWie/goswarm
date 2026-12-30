@@ -1,73 +1,63 @@
 .console-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
   display: grid;
   place-items: center;
-  min-height: 100svh;
-  padding: 32px 24px max(32px, 9svh);
   background: var(--bg);
   color: var(--fg);
+  --mark-size: clamp(80px, 20svh, 124px);
+}
+.console-loading[hidden] {
+  display: none;
 }
 .console-loading-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   text-align: center;
 }
-.console-loading-emblem {
-  position: relative;
-  width: 116px;
-  height: 116px;
-  margin-bottom: 26px;
+#boot-phase {
+  margin: 0;
+  line-height: 1.5;
+  padding-inline: 16px;
 }
-.console-loading-wordmark {
-  font-size: 30px;
-  font-weight: 600;
-  letter-spacing: -1.3px;
-  line-height: 1.2;
+#boot-progress {
+  --fraction: 0;
 }
-.console-loading-caption {
-  margin: 14px 0 0;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.16em;
-  line-height: 1.6;
-  text-transform: uppercase;
+#boot-progress.indeterminate {
+  --fraction: 0.5;
 }
-.console-download {
-  width: min(260px, calc(100vw - 48px));
-  height: 4px;
-  margin-top: 20px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--fg) 12%, transparent);
+#boot.retrying #boot-phase {
+  opacity: 1;
 }
-.console-download::after {
-  content: "";
-  display: block;
-  width: 40%;
-  height: 100%;
-  border-radius: inherit;
-  background: #478eff;
-  animation: console-loading-slide 1.2s ease-in-out infinite alternate;
+#boot-phase {
+  position: absolute;
+  top: calc(50% + var(--mark-size) / 2 + 12px);
+  inset-inline: 0;
+  font-size: 14px;
+  opacity: 0;
 }
-@keyframes console-loading-slide {
+#boot.preparing #boot-phase {
+  animation: show-phase 0.15s 0.5s forwards;
+}
+@keyframes show-phase {
   to {
-    transform: translateX(150%);
+    opacity: 1;
+  }
+}
+#boot.preparing .loading-mark {
+  background: currentColor;
+  animation: preparing 1.5s ease-in-out infinite alternate;
+}
+#boot.preparing .loading-mark::before,
+#boot.preparing .loading-mark::after {
+  display: none;
+}
+@keyframes preparing {
+  to {
+    opacity: 0.55;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .console-download::after {
-    width: 100%;
+  #boot.preparing .loading-mark {
     animation: none;
-  }
-}
-@media (max-height: 640px) {
-  .console-loading {
-    padding: 24px 16px;
-  }
-  .console-loading-emblem {
-    width: 72px;
-    height: 72px;
-    margin-bottom: 16px;
   }
 }

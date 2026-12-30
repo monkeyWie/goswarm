@@ -12,13 +12,10 @@ import (
 	"strings"
 
 	"github.com/monkeyWie/goswarm/internal/connectivity"
-	qroute "github.com/monkeyWie/qent/route"
 )
 
 // Network leaves discovery endpoints under the service operator's control.
 func Network(ctx context.Context, service string) (connectivity.Policy, error) {
-	ctx, cancel := context.WithTimeout(ctx, qroute.StageTimeout)
-	defer cancel()
 	var policy connectivity.Policy
 	err := Post(ctx, service, "", "/p2p/v1/config", map[string]any{}, &policy)
 	return policy, err
@@ -54,7 +51,7 @@ func ServiceURL(raw string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 func Post(ctx context.Context, service, token, path string, in, out any) error {
-	return post(ctx, connectivity.ConnectionHTTPClient, service, token, path, in, out)
+	return post(ctx, connectivity.ServiceHTTPClient, service, token, path, in, out)
 }
 
 func post(ctx context.Context, client *http.Client, service, token, path string, in, out any) error {
@@ -90,10 +87,20 @@ func post(ctx context.Context, client *http.Client, service, token, path string,
 		}
 		return &HTTPError{StatusCode: resp.StatusCode, Detail: strings.TrimSpace(string(b))}
 	}
+	// Read bounded replies to EOF so an HTTP/1.1 connection can be reused
+	// even when the caller has no response object.
+	const maxReply = 2 << 20
+	reply, err := io.ReadAll(io.LimitReader(resp.Body, maxReply+1))
+	if err != nil {
+		return err
+	}
+	if len(reply) > maxReply {
+		return errors.New("服务响应过大")
+	}
 	if out == nil {
 		return nil
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(out)
+	return json.Unmarshal(reply, out)
 }
 func Register(ctx context.Context, service string, i Identity, host bool) (Identity, error) {
 	var r struct{ ID, ConnectionID, Token string }

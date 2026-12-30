@@ -3,6 +3,7 @@ package hubui
 import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -57,6 +58,12 @@ func (item contextMenuItem) face(cx *core.Scope) core.Group {
 func (item contextMenuItem) Render(cx *core.Scope) core.Node {
 	return base.MenuItem{TestID: item.TestID, Label: item.Text, Disabled: item.Disabled, OnSelect: item.OnSelect,
 		Style: contextMenuRow(cx), StyleFunc: func() core.Style { return contextMenuHighlight(cx) }, Children: item.face(cx)}
+}
+
+func (item contextMenuItem) submenu(cx *core.Scope, children ...core.Node) core.Node {
+	return base.Submenu{TestID: item.TestID, Label: item.Text, Disabled: item.Disabled,
+		Style: contextMenuRow(cx), StyleFunc: func() core.Style { return contextMenuHighlight(cx) },
+		Trigger: append(item.face(cx), glyph(cx, lucide.ChevronRight, 14)), Children: children}
 }
 
 func contextMenuSurface(cx *core.Scope) core.Style {

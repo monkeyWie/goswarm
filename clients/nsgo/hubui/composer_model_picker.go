@@ -80,6 +80,14 @@ func (s *State) composerModelPicker(cx *core.Scope, running func() bool, open *c
 	stopBrowse := func() {}
 	chooseAgent := func(id string) { stopBrowse(); stopBrowse = s.browseModels(cx, browse, id) }
 	clearBrowse := func() { stopBrowse(); browse.Set(nil) }
+	// The same draft can stay mounted between visits to the picker.
+	cx.Effect(func() {
+		if open.Get() {
+			if d := s.projectDraft(s.selected); d != nil && !d.modelsLoading && s.connectionReady(d.Target) {
+				s.draftModels.lookup(s.api, composerDestination{d.Target, d.Agent, d.Path})
+			}
+		}
+	})
 	// A list refreshed in the background replaces the one being browsed. A
 	// manual refresh is already waiting for its own result.
 	catalogue := core.NewMemo(cx, func() uint64 { s.read(); return s.modelCatalogueRevision })
@@ -415,6 +423,7 @@ func (s *State) renderModelPicker(cx *core.Scope, target string, running func() 
 								if b := browse.GetUntracked(); b != nil {
 									next := *b
 									next.model, next.effort = m.id, ""
+									next.modelChosen = true
 									browse.Set(&next)
 									return
 								}

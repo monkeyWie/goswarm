@@ -249,14 +249,18 @@ func testQuestionLongAnswerOnPhone(t *testing.T, dark bool) {
 // Start with the answer above the middle of a long transcript. A reveal
 // that merely keeps the editor on screen leaves later replies above the IME.
 func TestPhoneQuestionAboveLaterMessagesMeetsKeyboard(t *testing.T) {
-	testPhoneQuestionAtKeyboard(t, strings.Repeat("先确认一下项目范围。\n\n", 9), false)
+	testPhoneQuestionAtKeyboard(t, strings.Repeat("先确认一下项目范围。\n\n", 9), false, false)
 }
 
 func TestPhoneQuestionNearHistoryStartMeetsKeyboard(t *testing.T) {
-	testPhoneQuestionAtKeyboard(t, "先确认一下项目范围。", true)
+	testPhoneQuestionAtKeyboard(t, "先确认一下项目范围。", true, false)
 }
 
-func testPhoneQuestionAtKeyboard(t *testing.T, preceding string, screenshot bool) {
+func TestPhoneLongQuestionMeetsKeyboard(t *testing.T) {
+	testPhoneQuestionAtKeyboard(t, strings.Repeat("前面的讨论。\n\n", 16), true, true)
+}
+
+func testPhoneQuestionAtKeyboard(t *testing.T, preceding string, screenshot, long bool) {
 	switch nsgotest.Target() {
 	case "", "android", "ios_simulator", "ios":
 	default:
@@ -268,57 +272,96 @@ func testPhoneQuestionAtKeyboard(t *testing.T, preceding string, screenshot bool
 		{"id": "ask", "role": "assistant", "type": "agentMessage"},
 		{"id": "after", "role": "assistant", "text": strings.Repeat("Later message.\n\n", 26)},
 	}
+	q := Object{"id": "q", "question": "还有哪些地方需要调整？"}
+	if long {
+		q["question"] = "当前工作区有多个设备可以执行任务，部分设备可能仍在处理之前的任务。如果它们暂时无法接受新的任务，希望如何处理这些任务？"
+		q["options"] = []Object{{"label": "等待设备空闲后再开始新的任务，保留原先的顺序和所有设置。"}, {"label": "由其他空闲的设备先执行，并在任务完成后通知当前设备。"}}
+		items = items[:2]
+	}
 	page := Object{"turns": []Object{{"id": "turn", "status": "completed", "items": items}}}
 	var s *State
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		s = newState(cx, newDemoAPI())
+		s.applyColors()
+		s.setAppearance(choose(long, "dark", "light"))
 		s.width.Set(390)
 		s.target, s.selected = "demo-device", Object{"id": "demo-chat", "providerId": "codex-app", "title": "消息"}
 		s.devices = []Object{{"id": s.target, "connected": true}}
 		s.applyCataloguePage("codex-app", []Object{s.selected}, false)
 		s.draft.Set(draft)
 		s.setTranscript(page)
-		s.setApprovals([]Object{{"id": "inline", "sessionId": str(s.selected, "id"), "turnId": "turn", "allowSkip": true, "params": Object{"itemId": "ask"}, "questions": []Object{{"id": "q", "question": "还有哪些地方需要调整？"}}}})
+		s.setApprovals([]Object{{"id": "inline", "sessionId": str(s.selected, "id"), "turnId": "turn", "allowSkip": true, "params": Object{"itemId": "ask"}, "questions": []Object{q}}})
 		return core.View{Style: fill.Merge(core.Style{PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea}}), Children: []core.Node{s.conversation(cx, true)}}
 	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}))
 	const bar = "id:question-response-inline"
 	const field = "id:question-input-inline-0"
 	app.WaitFor(bar, 3*time.Second)
 	app.Settle()
-	b := globalBounds(app.Find(field))
-	// Keep the editor below the floating header and the phone's safe area.
-	offset := app.Find("id:chat-message-list").Offset.Y + b.Origin.Y - 180
-	app.Post(func() { s.timeline.list.ScrollTo(core.Point{Y: max(0, offset)}, false) })
-	app.WaitUntil(3*time.Second, func() bool {
-		y := globalBounds(app.Find(field)).Origin.Y
-		return y >= 110 && y <= s.cx.Env().Window().Height/2
-	})
-	app.Settle()
+	window := previewValue(app, func() core.Points { return s.cx.Env().Window().Height })
+	keyboard := func() core.Points {
+		return previewValue(app, func() core.Points { return s.cx.Env().KeyboardHeight() })
+	}
+	if !long {
+		b := globalBounds(app.Find(field))
+		// Keep the editor below the floating header and the phone's safe area.
+		offset := app.Find("id:chat-message-list").Offset.Y + b.Origin.Y - 180
+		app.Post(func() { s.timeline.list.ScrollTo(core.Point{Y: max(0, offset)}, false) })
+		app.WaitUntil(3*time.Second, func() bool {
+			y := globalBounds(app.Find(field)).Origin.Y
+			return y >= 110 && y <= window/2
+		})
+		app.Settle()
+	}
 	app.Press(field)
 	app.WaitUntil(2*time.Second, func() bool { return app.Find(field).Focused })
 	if nsgotest.Target() == "" {
 		app.SetEnvironment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, KeyboardHeight: 300})
 	}
+	app.WaitUntil(2*time.Second, func() bool { return keyboard() > 0 })
+	if long && nsgotest.Target() == "" {
+		// Simulate a late platform scroll that reveals only the text field
+		// and leaves the buttons below the keyboard after the viewport resize.
+		app.Settle()
+		offset := app.Find("id:chat-message-list").Offset.Y
+		app.Post(func() { s.timeline.list.ScrollTo(core.Point{Y: offset - 60}, false) })
+		app.Settle()
+	}
+	app.Advance(550 * time.Millisecond)
 	app.WaitUntil(3*time.Second, func() bool {
 		b := globalBounds(app.Find(bar))
-		gap := s.cx.Env().Window().Height - s.cx.Env().KeyboardHeight() - b.Origin.Y - b.Size.Height
-		return s.cx.Env().KeyboardHeight() > 0 && gap >= 0 && gap <= 16
+		gap := window - keyboard() - b.Origin.Y - b.Size.Height
+		return gap >= 0 && gap <= 16
 	})
-	app.Type(field, "补充回答")
+	answer := "补充回答"
+	if long {
+		answer = strings.Repeat("长回答要能换行，操作按钮也应该随回答区移动。", 4)
+	}
+	app.Type(field, answer)
+	app.Advance(550 * time.Millisecond)
+	app.Settle()
+	b := globalBounds(app.Find(bar))
+	if gap := window - keyboard() - b.Origin.Y - b.Size.Height; gap < 0 || gap > 16 {
+		t.Fatalf("response bar missed keyboard after typing: gap=%v bounds=%v", gap, b)
+	}
+	submit := app.Find("id:question-submit-inline")
+	button := globalBounds(submit)
+	if submit.Props.Disabled || button.Size.Height < 44 || button.Origin.Y+button.Size.Height > window-keyboard() {
+		t.Fatalf("custom send unavailable above keyboard: %v disabled=%v", button, submit.Props.Disabled)
+	}
 	if app.Exists("id:jump-to-latest") {
 		t.Fatal("jump-to-latest covers answer actions")
 	}
 	if screenshot {
-		app.Screenshot("phone-inline-answer-at-keyboard")
+		app.Screenshot(choose(long, "phone-long-answer-at-keyboard", "phone-inline-answer-at-keyboard"))
 	}
 	app.Post(s.cx.DismissKeyboard)
 	if nsgotest.Target() == "" {
 		app.SetEnvironment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone})
 	}
 	app.WaitUntil(3*time.Second, func() bool {
-		return s.cx.Env().KeyboardHeight() == 0 && app.Find("id:composer-card").Bounds().Size.Height > 30
+		return keyboard() == 0 && app.Find("id:composer-card").Bounds().Size.Height > 30
 	})
-	if app.Find("id:chat-input").Text != draft || app.Find(field).Text != "补充回答" {
+	if app.Find("id:chat-input").Text != draft || app.Find(field).Text != answer {
 		t.Fatal("closing the keyboard lost a draft")
 	}
 }

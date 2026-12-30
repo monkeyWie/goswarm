@@ -138,7 +138,7 @@ jobs:
       VERSION: ${{ needs.metadata.outputs.version }}
       BUILD_NUMBER: ${{ needs.metadata.outputs.build_number }}
       TARGETS: ${{ matrix.targets }}
-      GOSWARM_SERVER_URL: ${{ vars.GOSWARM_SERVER_URL || 'https://goswarm.ai' }}
+      GOSWARM_SERVER_URL: ${{ vars.GOSWARM_SERVER_URL }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-go@v7.0.0
@@ -163,6 +163,9 @@ jobs:
           }
       - name: Build native clients
         shell: bash
+        env: &login_flags
+          GOSWARM_GOOGLE_LOGIN: ${{ github.event_name != 'pull_request' && vars.GOSWARM_GOOGLE_LOGIN == 'true' }}
+          GOSWARM_GITHUB_LOGIN: ${{ github.event_name != 'pull_request' && vars.GOSWARM_GITHUB_LOGIN == 'true' }}
         run: ./scripts/build.sh "$TARGETS" -version "$VERSION" -build-number "$BUILD_NUMBER"
       - name: Package public assets and checksums
         shell: bash
@@ -187,7 +190,7 @@ jobs:
     env:
       VERSION: ${{ needs.metadata.outputs.version }}
       BUILD_NUMBER: ${{ needs.metadata.outputs.build_number }}
-      GOSWARM_SERVER_URL: ${{ vars.GOSWARM_SERVER_URL || 'https://goswarm.ai' }}
+      GOSWARM_SERVER_URL: ${{ vars.GOSWARM_SERVER_URL }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-go@v7.0.0
@@ -237,6 +240,7 @@ jobs:
             exit 1
           fi
       - name: Build APK including native QR host
+        env: *login_flags
         run: ./scripts/build.sh android_arm64 -version "$VERSION" -build-number "$BUILD_NUMBER"
       - name: Verify packaged APK version and signature
         run: |
@@ -308,8 +312,8 @@ jobs:
       - run: pnpm build:web
       - name: Verify actual Worker to native host interoperability
         run: |
-          pnpm exec wrangler d1 execute DB --local --file=packages/worker-core/schema.sql --yes
-          pnpm exec wrangler dev --port 8787 > /tmp/goswarm-worker.log 2>&1 &
+          pnpm db:local
+          pnpm dev:worker --port 8787 > /tmp/goswarm-worker.log 2>&1 &
           worker_pid=$!
           trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 60); do
@@ -369,7 +373,7 @@ jobs:
         if: failure()
         run: |
           tail -80 "$RUNNER_TEMP/nsgo-chrome.log" /tmp/goswarm-browser-fixture.log 2>/dev/null || true
-      - run: pnpm exec wrangler deploy --dry-run --outdir build/worker
+      - run: pnpm bundle:worker && pnpm exec cf deploy --prebuilt --dry-run
       - name: Package the self-hosted Worker and Web console
         run: python3 scripts/platform/package-worker.py --version "$VERSION" --output dist/worker
       - uses: actions/upload-artifact@v7.0.2

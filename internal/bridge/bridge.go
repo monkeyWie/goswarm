@@ -26,11 +26,13 @@ type bridgeRequest struct {
 }
 
 type bridgeParams struct {
-	Service, Code, Public, Password, Name, ID, Provider, Email, OTP string
-	IDs                                                             []string
-	Enabled                                                         *bool
-	RelayOnly, Automatic                                            bool
-	DisconnectedOnly                                                bool
+	Checkout                                                                  string
+	State, RedirectURI, Challenge, ChallengeMethod                            string
+	Service, Code, Public, Password, Name, ID, Provider, Email, OTP, Verifier string
+	IDs                                                                       []string
+	Enabled                                                                   *bool
+	RelayOnly, Automatic                                                      bool
+	DisconnectedOnly                                                          bool
 }
 
 // Shutdown is called once by the native application when it actually quits.
@@ -129,8 +131,11 @@ func CallContext(parent context.Context, raw string) string {
 		case "client.assetCache.clear":
 			e = h.Assets.Clear(in.Target)
 		}
-	case "client.account.hosting", "client.account.start", "client.account.poll", "client.account.password", "client.account.send", "client.account.verify", "client.account.status", "client.account.watch", "client.account.logout":
-		out, e = h.Account(ctx, p.Service, p.Name, strings.TrimPrefix(in.Method, "client.account."), device.AccountRequest{Email: p.Email, OTP: p.OTP, Password: p.Password, ID: p.ID, Provider: p.Provider, Enabled: p.Enabled})
+	case "client.account.billing", "client.account.hosting", "client.account.authorize", "client.account.exchange", "client.account.password", "client.account.send", "client.account.verify", "client.account.status", "client.account.watch", "client.account.logout":
+		out, e = h.Account(ctx, p.Service, p.Name, strings.TrimPrefix(in.Method, "client.account."), device.AccountRequest{
+			Checkout: p.Checkout, State: p.State, RedirectURI: p.RedirectURI, Challenge: p.Challenge, ChallengeMethod: p.ChallengeMethod,
+			Email: p.Email, OTP: p.OTP, Password: p.Password, ID: p.ID, Provider: p.Provider, Code: p.Code, Verifier: p.Verifier, Enabled: p.Enabled,
+		})
 	case "client.list":
 		out, e = h.List()
 	case "client.checkConnection":

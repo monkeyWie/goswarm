@@ -10,36 +10,43 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-func (s *State) brand(cx *core.Scope, size core.Points, iconOnly bool) core.Node {
-	var content core.Node
-	if iconOnly {
-		content = sidebarBrandMark(cx, size)
-	} else {
-		title := label(cx, "Goswarm", size, false)
-		title.Style.FontWeight = core.FontWeightBold
-		content = title
+func brandName(cx *core.Scope, size core.Points) core.Text {
+	title := label(cx, "Goswarm", size, false)
+	title.Style.FontWeight = core.FontWeightBold
+	title.MaxLines = 1
+	return title
+}
+
+func (s *State) brandHome(cx *core.Scope, children ...core.Node) core.View {
+	return core.View{
+		TestID: "brand-home", Role: core.RoleButton, Label: "Goswarm · " + locales.For(cx).WorkspaceHome(),
+		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6},
+		StyleFunc: func() core.Style {
+			return core.Style{Hover: &core.Style{Opacity: core.Alpha(.8)}, FocusVisible: &core.Style{OutlineWidth: 2, OutlineColor: palette(cx).focus}}
+		},
+		OnPress:  func(core.PressEvent) { s.navigation.record(nil); s.showHome() },
+		Children: children,
 	}
-	brand := core.View{TestID: "brand-home", Label: "Goswarm", Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff}, Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{content}}
-	if iconOnly {
-		target := choose(ui.Touch(cx), core.Points(44), core.Points(32))
-		brand.Style.Width, brand.Style.Height = core.Pt(target), core.Pt(target)
-		brand.Tooltip = tooltipCard(cx, label(cx, "Goswarm", 12, false))
-	}
-	brand.Role, brand.Label = core.RoleButton, "Goswarm · "+locales.For(cx).WorkspaceHome()
-	brand.OnPress = func(core.PressEvent) { s.navigation.record(nil); s.showHome() }
-	brand.StyleFunc = func() core.Style {
-		return core.Style{Hover: &core.Style{Opacity: core.Alpha(.8)}, FocusVisible: &core.Style{OutlineWidth: 2, OutlineColor: palette(cx).focus}}
-	}
-	return brand
 }
 
 func (s *State) sidebarBrand(cx *core.Scope) core.Node {
-	if s.mobileClient {
-		v := s.brand(cx, 18, false).(core.View)
-		v.Style.MinHeight = core.Pt(44)
-		return v
+	mark := compactBrandMark(cx, 20)
+	target := choose(s.mobileClient || ui.Touch(cx), core.Points(44), core.Points(32))
+	if !isWeb() && cx.Env().OS() == core.OSMacOS {
+		brand := s.brandHome(cx, mark)
+		brand.Style.Width, brand.Style.Height = core.Pt(target), core.Pt(target)
+		brand.Tooltip = tooltipCard(cx, label(cx, "Goswarm", 12, false))
+		return brand
 	}
-	return s.brand(cx, 28, true)
+	title := brandName(cx, choose(s.mobileClient, core.Points(18), 15))
+	if !s.mobileClient {
+		title.Style.FontWeight = core.FontWeightSemibold
+	}
+	title.Style.FlexShrink, title.Style.MinWidth = core.Shrink(1), core.Pt(0)
+	brand := s.brandHome(cx, mark, title)
+	brand.Style.MinHeight, brand.Style.FlexShrink, brand.Style.MinWidth = core.Pt(target), core.Shrink(1), core.Pt(0)
+	return brand
 }
 
 func (s *State) workspaceBack() bool {

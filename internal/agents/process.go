@@ -69,6 +69,27 @@ func resolveAgentExecutable(def config.Agent) (string, error) {
 	return resolveExecutable(def.Command)
 }
 
+// Only the default preset may substitute a bundled executable. An explicit
+// executable or configuration directory belongs to the configured account.
+func (p *Provider) installation(ctx context.Context) (path string, historyOnly bool, err error) {
+	path, err = resolveAgentExecutable(p.def)
+	if err == nil || p.def.Command != "claude" || p.def.Protocol != "claude" {
+		return path, false, err
+	}
+	for _, store := range p.desktopStores() {
+		if cmd := claudeDesktopCLI(ctx, store); cmd != "" {
+			return cmd, false, nil
+		}
+		if info, e := os.Stat(store); e == nil && info.IsDir() {
+			historyOnly = true
+		}
+	}
+	if historyOnly {
+		return "", true, nil
+	}
+	return "", false, err
+}
+
 type process struct {
 	cmd    *exec.Cmd
 	in     io.WriteCloser
@@ -135,6 +156,8 @@ func (p *process) Close() error {
 }
 func (p *Provider) newRuntime(ctx context.Context, id string) (runtimeAgent, error) {
 	switch p.def.Protocol {
+	case "claude":
+		return newClaude(ctx, p, id)
 	case "acp":
 		return newACP(ctx, p, id)
 	case "zcode":

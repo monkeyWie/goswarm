@@ -100,8 +100,24 @@ func (s *State) quotaSendRow(cx *core.Scope, row func() Object) core.Node {
 		}
 		return lucide.Clock()
 	}, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink}, StyleFunc: when.StyleFunc}
-	size := choose(ui.Touch(cx), core.Points(44), 32)
+	size := queueActionSize(cx)
 	cancelling := core.NewMemo(cx, func() bool { return s.quotaCancelling(id) })
+	editing := core.NewMemo(cx, func() bool { return s.actionPending("quota-edit:" + s.key() + ":" + id) })
+	canEdit := core.NewMemo(cx, func() bool { s.read(); return status() == "waiting" && s.connected() })
+	edit := core.Dynamic(func(cx *core.Scope) core.Node {
+		if !canEdit.Get() {
+			return nil
+		}
+		if editing.Get() {
+			return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				Children: []core.Node{s.loadingRing("quota-edit-loading-"+id, l.QueueEdit(), 14)}}
+		}
+		return queueEditButton(cx, "quota-edit-"+id, cancelling.Get, func() {
+			if status() == "waiting" && !s.quotaCancelling(id) && !editing.Get() {
+				s.loadScheduledEdit(row())
+			}
+		})
+	})
 	action := core.Dynamic(func(cx *core.Scope) core.Node {
 		if status() == "sending" {
 			return s.loadingRing("quota-loading-"+id, l.QuotaSending(), 14)
@@ -111,17 +127,18 @@ func (s *State) quotaSendRow(cx *core.Scope, row func() Object) core.Node {
 			return s.loadingRing("quota-loading-"+id, title, 14)
 		}
 		b := labelledIconButton(cx, "quota-cancel-"+id, title, lucide.X, func() {
-			if status() != "sending" && !s.quotaCancelling(id) {
+			if status() != "sending" && !s.quotaCancelling(id) && !editing.Get() {
 				s.cancelQuotaSend(id)
 			}
 		}).(core.View)
+		b.Disabled = editing.Get
 		b.Style.Width, b.Style.Height, b.Style.MinHeight = core.Pt(size), core.Pt(size), core.Pt(size)
-		b.Style.Padding = core.All(6)
+		b.Style.Padding = core.All((size - 16) / 2)
 		b.StyleFunc = func() core.Style { return contextualIconStyle(cx) }
 		return b
 	})
 	return core.View{TestID: "quota-send-" + id,
 		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0), Gap: 7, FlexShrink: core.NoShrink},
-		Children: []core.Node{icon, when, preview, core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{action}}},
+		Children: []core.Node{icon, when, preview, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink}, Children: []core.Node{edit, core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{action}}}}},
 	}
 }

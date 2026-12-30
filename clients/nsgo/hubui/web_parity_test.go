@@ -4,7 +4,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -35,13 +34,7 @@ func TestWebNativePresentationParity(t *testing.T) {
 			if !reflect.DeepEqual(ids, f.IDs) || !reflect.DeepEqual(roles, f.Roles) || !reflect.DeepEqual(live, f.Live) {
 				t.Fatalf("unexpected rows: %+v", rows)
 			}
-			active := activeTurn(f.Transcript)
-			thinking := active != nil
-			for _, item := range objects(active["items"]) {
-				if visibleTool(item) || str(item, "role") == "assistant" && strings.TrimSpace(str(item, "text")) != "" {
-					thinking = false
-				}
-			}
+			thinking := needsThinkingPlaceholder(activeTurn(f.Transcript))
 			if thinking != f.Thinking {
 				t.Fatalf("thinking=%v want %v", thinking, f.Thinking)
 			}

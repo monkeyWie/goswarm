@@ -1,5 +1,22 @@
 #!/bin/sh
 set -eu
+# Only provider names enter the client. OAuth credentials belong to the service.
+build_goswarm_client() {
+  nsgo_social=
+  if [ "${GOSWARM_GOOGLE_LOGIN:-}" = true ]; then
+    nsgo_social=google
+  fi
+  if [ "${GOSWARM_GITHUB_LOGIN:-}" = true ]; then
+    nsgo_social=${nsgo_social:+$nsgo_social,}github
+  fi
+  hubui=github.com/monkeyWie/goswarm/clients/nsgo/hubui
+  flags="-X=$hubui.socialLoginProviders=$nsgo_social"
+  if [ "${GOSWARM_SITE_CONSOLE:-}" = true ]; then
+    flags="$flags -X=$hubui.siteConsole=true"
+  fi
+  go tool nsgo build "$@" -ldflags "$flags"
+}
+
 goswarm_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 nsgo_client_dir="$goswarm_root/clients/nsgo"
 nsgo_invocation_dir=$PWD
@@ -62,14 +79,14 @@ if [ "$#" -gt 0 ]; then
   # entering the separate NSGo module. The default always belongs to the repo.
   case "$nsgo_output" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;; *) nsgo_output="$nsgo_invocation_dir/$nsgo_output" ;; esac
   export GOSWARM_BUILD_VERSION="$nsgo_version" GOSWARM_BUILD_NUMBER="$nsgo_build_number"
-  go tool nsgo build -target "$exec_target" "$@" -output "$nsgo_output"
+  build_goswarm_client -target "$exec_target" "$@" -output "$nsgo_output"
   case "$exec_target" in *web*) node "$goswarm_root/scripts/platform/sqlite-worker.mjs" "$nsgo_output";; esac
   case "$exec_target" in *android*) "$nsgo_python" "$goswarm_root/scripts/build-android-host.py" --targets "$exec_target" --output "$nsgo_output";; esac
   if [ "$nsgo_installers" != false ]; then
     case "$exec_target" in *windows*) "$nsgo_python" "$goswarm_root/scripts/build-windows-installer.py" --targets "$exec_target" --output "$nsgo_output";; esac
   fi
 else
-  go tool nsgo build -output "$goswarm_root/dist"
+  build_goswarm_client -output "$goswarm_root/dist"
   node "$goswarm_root/scripts/platform/sqlite-worker.mjs" "$goswarm_root/dist"
   "$nsgo_python" "$goswarm_root/scripts/build-android-host.py" --targets android_arm64 --output "$goswarm_root/dist"
   "$nsgo_python" "$goswarm_root/scripts/build-windows-installer.py" --targets windows_x64 --output "$goswarm_root/dist"

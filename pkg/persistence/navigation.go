@@ -6,8 +6,9 @@ import (
 )
 
 type Landmark struct {
-	ID, Preview string
-	Position    PageCursor
+	ID, Preview, Response string
+	HasAttachments        bool
+	Position              PageCursor
 }
 type NavigationDAO interface {
 	Navigation(context.Context, Session) ([]Landmark, error)

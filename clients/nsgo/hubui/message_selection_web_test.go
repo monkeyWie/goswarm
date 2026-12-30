@@ -6,9 +6,39 @@ import (
 	"strings"
 	"syscall/js"
 	"testing"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
+
+func TestBrowserMessageCopyWithFocusedComposer(t *testing.T) {
+	if nsgotest.Target() != "web" {
+		t.Skip("requires browser selection and clipboard")
+	}
+	const field = "id:chat-input"
+	app := startSelectionFixture(t,
+		Object{"id": "question", "role": "user", "text": "Question"},
+		Object{"id": "reply", "role": "assistant", "text": "Response"},
+	)
+	for _, line := range []string{"Question", "Response"} {
+		app.Focus(field)
+		app.Key("mod+a")
+		app.Type(field, "draft")
+		app.Key("mod+a")
+		selector := "text:" + line
+		app.DragAt(selector, core.Point{X: 1, Y: app.Find(selector).Bounds().Size.Height / 2}, core.Point{X: 30}, core.Point{X: 100})
+		selection := js.Global().Get("document").Call("getSelection").Call("toString").String()
+		if strings.TrimSpace(selection) != line || app.Find(field).Text != "draft" {
+			t.Fatalf("selection missed %q (composer focused=%t, selected length=%d)", line, app.Find(field).Focused, len(selection))
+		}
+		app.Key("mod+c")
+		app.Press(field)
+		app.Key("mod+a")
+		app.Key("mod+v")
+		app.WaitUntil(2*time.Second, func() bool { return strings.TrimSpace(app.Find(field).Text) == line })
+	}
+}
 
 func TestBrowserSelectAllStaysInOneMessage(t *testing.T) {
 	if nsgotest.Target() != "web" {

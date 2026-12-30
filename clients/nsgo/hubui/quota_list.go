@@ -11,10 +11,11 @@ import (
 // The host owns delivery. Only the selected session observes its pending
 // rows. Neither refreshing this list nor opening history can submit input.
 type quotaListState struct {
-	key      string
-	rows     []Object
-	revision uint64
-	refresh  func()
+	key         string
+	rows        []Object
+	revision    uint64
+	editRequest uint64
+	refresh     func()
 }
 
 func (s *State) quotaRows() []Object {

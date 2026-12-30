@@ -124,7 +124,7 @@ func callHostMethod(ctx context.Context, h *clienthub.Hub, in bridgeRequest, p b
 		r := in.Request
 		r.Method = in.Method
 		r.Params = in.Params
-		if in.Method == "host.account.verify" || in.Method == "host.account.password" || in.Method == "host.account.start" {
+		if in.Method == "host.account.verify" || in.Method == "host.account.password" || in.Method == "host.account.exchange" {
 			var info struct {
 				ServiceURL string `json:"serviceUrl"`
 			}
@@ -135,7 +135,7 @@ func callHostMethod(ctx context.Context, h *clienthub.Hub, in bridgeRequest, p b
 			if err != nil {
 				return nil, err
 			}
-			r.Params, _ = json.Marshal(map[string]string{"controllerToken": token, "serviceUrl": info.ServiceURL, "email": p.Email, "otp": p.OTP, "password": p.Password, "provider": p.Provider})
+			r.Params, _ = json.Marshal(map[string]string{"controllerToken": token, "serviceUrl": info.ServiceURL, "email": p.Email, "otp": p.OTP, "password": p.Password, "provider": p.Provider, "code": p.Code, "verifier": p.Verifier})
 		}
 		e = embedded.Call(ctx, r, &out)
 	}

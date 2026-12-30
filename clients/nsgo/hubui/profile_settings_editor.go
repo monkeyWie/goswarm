@@ -70,7 +70,7 @@ func (f *profileForm) loadTargets() {
 				return
 			}
 			if _, ok := f.target(); ok {
-				f.loadModels()
+				f.loadModels(false)
 			} else {
 				f.targetProblem.Set(f.l.SendAgent())
 			}
@@ -114,34 +114,54 @@ func (f *profileForm) selectAgent(device, agent string) {
 		f.targetProblem.Set(f.l.NoCreateAgent())
 		return
 	}
-	f.loadModels()
+	f.loadModels(false)
 }
 
-func (f *profileForm) loadModels() {
+func (f *profileForm) modelKey() composerDestination {
+	p := f.draft.GetUntracked()
+	return composerDestination{host: p.Device, agent: p.Agent}
+}
+
+func (f *profileForm) applyModels(models []Object, err error) {
+	rows, err := profileResult[[]provider.Model](models, err)
+	if err != nil {
+		f.modelProblem.Set(f.l.PickerModelLoadFailed())
+		return
+	}
+	f.models.Set(rows)
+	f.modelProblem.Set("")
+	if p := f.draft.GetUntracked(); p.Model != "" && !slices.ContainsFunc(rows, func(m provider.Model) bool { return m.ID == p.Model }) {
+		f.modelProblem.Set(f.l.TurnModelMissing())
+	}
+}
+
+func (f *profileForm) refreshModels() { f.loadModels(true) }
+
+func (f *profileForm) loadModels(refresh bool) {
 	if f.stopModels != nil {
 		f.stopModels()
 	}
-	p := f.draft.GetUntracked()
+	key := f.modelKey()
+	if !refresh {
+		if models, ok := f.s.draftModels.lookup(f.s.api, key); ok {
+			f.modelBusy.Set(false)
+			f.applyModels(models, nil)
+			return
+		}
+	}
 	ctx, cancel := context.WithCancel(f.s.ctx)
 	f.stopModels = cancel
 	f.modelBusy.Set(true)
 	f.modelProblem.Set("")
 	go func() {
-		rows, err := swarmModels(ctx, f.s.api, p.Device, p.Agent)
+		rows, err := f.s.draftModels.read(ctx, f.s.api, key, refresh)
 		f.cx.Post(func() {
 			defer cancel()
 			if ctx.Err() != nil {
 				return
 			}
 			f.modelBusy.Set(false)
-			if err != nil {
-				f.modelProblem.Set(f.l.PickerModelLoadFailed())
-				return
-			}
-			f.models.Set(rows)
-			if p := f.draft.GetUntracked(); p.Model != "" && !slices.ContainsFunc(rows, func(m provider.Model) bool { return m.ID == p.Model }) {
-				f.modelProblem.Set(f.l.TurnModelMissing())
-			}
+			f.applyModels(rows, err)
 		})
 	}()
 }
@@ -244,7 +264,20 @@ func (f *profileForm) picker(cx *core.Scope) core.Node {
 		p := f.draft.Get()
 		return &modelBrowse{agent: p.Agent, model: p.Model, effort: p.Effort, models: models.Get(), loading: f.modelBusy.Get(), err: f.modelProblem.Get()}
 	})
-	return f.s.renderModelPicker(cx, "", func() bool { return false }, core.NewSignal(cx, false), profileSelection{view, f}, func(agent string) { f.selectAgent(f.draft.GetUntracked().Device, agent) }, func() {}, f.loadModels, f)
+	open := core.NewSignal(cx, false)
+	catalogue := core.NewMemo(cx, func() uint64 { f.s.read(); return f.s.modelCatalogueRevision })
+	cx.Effect(func() {
+		if !open.Get() {
+			return
+		}
+		_ = catalogue.Get()
+		if !f.modelBusy.GetUntracked() && !f.targetBusy.GetUntracked() {
+			if rows, ok := f.s.draftModels.lookup(f.s.api, f.modelKey()); ok {
+				f.applyModels(rows, nil)
+			}
+		}
+	})
+	return f.s.renderModelPicker(cx, "", func() bool { return false }, open, profileSelection{view, f}, func(agent string) { f.selectAgent(f.draft.GetUntracked().Device, agent) }, func() {}, f.refreshModels, f)
 }
 
 func (f *profileForm) fields(cx *core.Scope) core.Node {
@@ -300,7 +333,7 @@ func (f *profileForm) fields(cx *core.Scope) core.Node {
 		profileError(cx, f.nameProblem.Get),
 		pair(formField(cx, l.ProjectDevice(), device), formField(cx, l.SwarmModel(), f.picker(cx))),
 		status("profile-targets", f.targetBusy.Get, f.targetProblem.Get, f.loadTargets),
-		status("profile-models", f.modelBusy.Get, f.modelProblem.Get, f.loadModels),
+		status("profile-models", f.modelBusy.Get, f.modelProblem.Get, f.refreshModels),
 		text("profile-role", l.SwarmRole(), true),
 		profileError(cx, f.problem.Get),
 	}}

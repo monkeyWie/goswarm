@@ -1,0 +1,96 @@
+dialog.action-confirmation {
+  --dialog-ink: var(--ink, var(--fg));
+  --dialog-surface: var(--paper, var(--bg));
+  --dialog-line: var(--line, var(--border));
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  color: var(--dialog-ink);
+  background: var(--dialog-surface);
+  padding: 0;
+  border: 1px solid var(--dialog-line);
+  border-radius: 16px;
+  width: min(428px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  box-shadow: 0 20px 70px #0003;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.action-confirmation::backdrop {
+  background: rgb(10 14 20 / 38%);
+}
+.action-confirmation form {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 22px;
+  gap: 22px;
+  max-height: calc(100dvh - 36px);
+}
+.confirmation-message {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.confirmation-message h2 {
+  margin: 0;
+  font:
+    600 17px/1.5 system-ui,
+    sans-serif;
+}
+.confirmation-message p {
+  font:
+    400 14px/1.7 system-ui,
+    sans-serif;
+  white-space: pre-line;
+  color: var(--muted);
+  margin: 10px 0 0;
+}
+.confirmation-message input {
+  width: 100%;
+  margin-top: 10px;
+}
+.confirmation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.confirmation-actions button {
+  min-width: 74px;
+  border-radius: 9px;
+  border: 1px solid var(--dialog-line);
+  padding: 9px 15px;
+  font:
+    500 14px/1.5 system-ui,
+    sans-serif;
+  background: var(--dialog-surface);
+  color: var(--dialog-ink);
+}
+.confirmation-actions button[value="accept"] {
+  border-color: var(--dialog-ink);
+  background: var(--dialog-ink);
+  color: var(--dialog-surface);
+}
+.confirmation-actions button:hover {
+  background: var(--active, var(--hover));
+}
+.confirmation-actions button[value="accept"]:hover {
+  background: var(--dialog-ink);
+  opacity: 0.88;
+}
+.confirmation-actions button:active {
+  opacity: 0.75;
+}
+.confirmation-actions button:focus-visible {
+  outline: 2px solid var(--dialog-ink);
+  outline-offset: 3px;
+}
+@media (max-width: 480px) {
+  .action-confirmation form {
+    padding: 18px;
+  }
+  .confirmation-actions button {
+    min-height: 44px;
+  }
+}

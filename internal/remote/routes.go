@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -41,6 +42,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 	skipService := connectivity.SkipService(ctx)
 
 	var pool *qroute.PathPool[*Client]
+	var directUpgradeRound atomic.Int32
 	runRace := func(race context.Context, directOnly bool, initial bool) error {
 		raceStart := time.Now()
 		group := &signalGroup{life: pool.Context()}
@@ -59,6 +61,18 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 		if loaded := source.Load(); loaded != nil {
 			currentRoutes = *loaded
 		}
+		hasDirect := len(currentDirect) > 0 && !opts.RelayOnly
+		assigned := currentRoutes.ClientNodes(p.Host, device, false)
+		hasNodes := !opts.DisableNative && len(assigned) > 0
+		// On the first background P2P upgrade round prefer cached Go nodes only;
+		// allow Cloudflare signaling once as a staggered fallback on the second round.
+		var upgradeRound int32
+		if directOnly {
+			upgradeRound = directUpgradeRound.Add(1)
+		} else {
+			directUpgradeRound.Store(0)
+		}
+		skipServiceThisRace := skipService || (directOnly && hasNodes && upgradeRound%2 == 1)
 
 		start := func(id, path, via, address string, mode Options, dial func(context.Context, Options) (*Client, error)) {
 			mu.Lock()
@@ -68,29 +82,42 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 			}
 			seen[id] = true
 			mu.Unlock()
-			finish := pool.BeginDial(id, path, via, address)
-			wg.Go(func() {
-				// Race P2P, native relay nodes and the official WebSocket relay
-				// in parallel so every available route competes during initial
-				// selection. Only give saved direct addresses a brief head start
-				// so same-LAN links avoid unnecessary relay dials.
-				var delay time.Duration
-				if via != "direct" && len(currentDirect) > 0 && !opts.RelayOnly {
-					delay = 100 * time.Millisecond
+			// Give cached direct endpoints and Go relay nodes a head start so routine
+			// reconnects avoid opening Cloudflare signaling/relay sockets unnecessarily.
+			var delay time.Duration
+			if via == "service" {
+				if hasNodes {
+					delay = 800 * time.Millisecond
+				} else if hasDirect {
+					delay = 300 * time.Millisecond
 				}
-				if wait := delay - time.Since(raceStart); wait > 0 {
-					timer := time.NewTimer(wait)
-					select {
-					case <-race.Done():
-						timer.Stop()
-						finish(race.Err())
-						return
-					case <-timer.C:
+			} else if via != "direct" && hasDirect {
+				delay = 100 * time.Millisecond
+			}
+			var finish func(error)
+			if delay <= 0 {
+				finish = pool.BeginDial(id, path, via, address)
+			}
+			wg.Go(func() {
+				if delay > 0 {
+					if wait := delay - time.Since(raceStart); wait > 0 {
+						timer := time.NewTimer(wait)
+						select {
+						case <-race.Done():
+							timer.Stop()
+							return
+						case <-timer.C:
+						}
 					}
-					if active := pool.Active(); active != nil && pathIsDirect(active.Path()) {
-						finish(context.Canceled)
+					if race.Err() != nil {
 						return
 					}
+					if active := pool.Active(); active != nil && (pathIsDirect(active.Path()) || (!directOnly && via == "service" && hasNodes)) {
+						return
+					}
+				}
+				if finish == nil {
+					finish = pool.BeginDial(id, path, via, address)
 				}
 				started := time.Now()
 				mode.Progress = pool.ObserveDial(id, opts.Progress)
@@ -110,7 +137,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 
 		relayOpts := opts
 		relayOpts.RelayOnly = true
-		if !directOnly && !skipService {
+		if !directOnly && !skipServiceThisRace {
 			start("signal/relay", "Relay · WebSocket", "service", p.Relay, relayOpts, func(ctx context.Context, mode Options) (*Client, error) {
 				return group.connect(ctx, p, mode)
 			})
@@ -127,7 +154,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 				mode.DisableTCP = name != packet.TCP
 				mode.DisableWebRTC = name != packet.WebRTC
 				directModes[name] = mode
-				if skipService {
+				if skipServiceThisRace {
 					continue
 				}
 				mode.channel = name
@@ -164,10 +191,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 					add(e, nil)
 				}
 			}
-			for _, n := range routes.Nodes() {
-				if n.Host != p.Host || n.Device != device || n.Role != "client" {
-					continue
-				}
+			for _, n := range routes.ClientNodes(p.Host, device, false) {
 				if !directOnly {
 					add(n.Endpoint, n)
 				}
@@ -193,27 +217,37 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 			}
 		}
 		addRoutes(currentRoutes)
-		if opts.FetchRoutes != nil && !skipService && initial {
+		if opts.FetchRoutes != nil && !skipServiceThisRace && initial {
 			wg.Go(func() {
-				if len(currentDirect) > 0 {
+				var wait time.Duration
+				if hasNodes {
+					wait = 800 * time.Millisecond
+				} else if hasDirect {
+					wait = 300 * time.Millisecond
+				}
+				if wait > 0 {
 					select {
 					case <-race.Done():
 						return
-					case <-time.After(100 * time.Millisecond):
+					case <-time.After(wait):
 					}
-					if c := pool.Active(); c != nil && pathIsDirect(c.Path()) {
-						if len(currentRoutes.Nodes()) > 0 {
+					if c := pool.Active(); c != nil {
+						// Refresh a cached managed relay in the background. A new
+						// product or topology may now allow additional paths.
+						if hasNodes && (assigned[0].ControlURL == "" || pathIsDirect(c.Path())) {
 							return
 						}
-						// Direct won before signaling opened; fetch and persist
-						// relay enrollments once for future off-LAN/offline recovery.
-						if fresh, err := opts.FetchRoutes(race); err == nil && race.Err() == nil {
-							source.Store(&fresh)
-							if opts.SaveRoutes != nil {
-								_ = opts.SaveRoutes(race, fresh)
+						if pathIsDirect(c.Path()) {
+							// Direct won before signaling opened; fetch and persist
+							// relay enrollments once for future off-LAN/offline recovery.
+							if fresh, err := opts.FetchRoutes(race); err == nil && race.Err() == nil {
+								source.Store(&fresh)
+								if opts.SaveRoutes != nil {
+									_ = opts.SaveRoutes(race, fresh)
+								}
 							}
+							return
 						}
-						return
 					}
 				}
 				if fresh := source.Bootstrap(race, opts.FetchRoutes); fresh != nil && race.Err() == nil {
@@ -234,6 +268,9 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 		Signal: func(c *Client) string {
 			if c.wire.ws == nil {
 				return ""
+			}
+			if c.wire.signalDetached.Load() {
+				return "stopped"
 			}
 			if c.wire.signalLost.Load() {
 				return "disconnected"
@@ -259,7 +296,13 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 			raw, _ := json.Marshal(g)
 			return c.Call(ctx, control.Request{Method: "peer.select", Params: raw}, nil)
 		},
-		Close:      func(c *Client) { c.Close() },
+		Close: func(c *Client) { c.Close() },
+		OnSettled: func(c *Client) {
+			if pathIsDirect(c.Path()) {
+				directUpgradeRound.Store(0)
+				c.detachServiceSignal()
+			}
+		},
 		NetworkKey: NetworkKey,
 	}
 	if !opts.RelayOnly {

@@ -121,3 +121,47 @@ func TestDirectQUICOverNodeSurvivesRelayDrop(t *testing.T) {
 		t.Fatalf("direct QUIC did not survive relay drop: %v", err)
 	}
 }
+
+// Use real loopback relay listeners. The first cached enrollment is valid,
+// but its node is no longer reachable when the controller reconnects.
+func TestRelayConnectionUsesAvailableAlternate(t *testing.T) {
+	ctx, cancel := context.WithTimeout(connectivity.IndependentOnly(t.Context()), 12*time.Second)
+	defer cancel()
+	ns, host, device := relay.ID(), relay.ID(), relay.ID()
+	pair := Pairing{Host: host, Key: strings.Repeat("ab", 32)}
+	status := NewHostStatus("test")
+	opts := Options{RelayOnly: true, DisableQUIC: true, ResolveKey: func(id string) (string, bool) { return pair.Key, id == device }}
+	dispatcher := &control.Dispatcher{Network: status.Snapshot}
+	start := func() (*relay.Enrollment, *relay.Enrollment, func()) {
+		t.Helper()
+		room := relay.New(relay.ID())
+		_, key, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		node, err := room.ListenNative("127.0.0.1:0", "", key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner := room.Enroll(ns, host, host, "host", "127.0.0.1", key)[0]
+		peer := room.Enroll(ns, host, device, "client", "127.0.0.1", key)[0]
+		return owner, peer, func() { node.Close(); room.Close() }
+	}
+	_, first, stopFirst := start()
+	owner, second, stopSecond := start()
+	defer stopSecond()
+	stopFirst()
+	go RegisterPaired(ctx, owner, host, opts, dispatcher, status)
+	waitFor(t, func() bool { return status.IsRegistered(owner) })
+	c, err := ConnectRoutes(ctx, pair, opts, device, relay.Routes{Node: first, Alternates: []*relay.Enrollment{second}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if c.Path() != "Relay · TCP" {
+		t.Fatalf("unexpected path %q", c.Path())
+	}
+	if err := c.Call(ctx, control.Request{Method: "network", Fresh: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+}

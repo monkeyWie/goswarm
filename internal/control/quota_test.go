@@ -625,3 +625,104 @@ func TestQuotaWatchWakesControllersOnScheduleAndCancel(t *testing.T) {
 		t.Fatalf("lifecycle watch should omit quotaRevision: %s %+v", lifeResp.Error, life)
 	}
 }
+
+func TestQuotaEditWaitingMessage(t *testing.T) {
+	d, db, p := newQuotaDispatcher(t)
+	ctx := control.WithRemoteIdentity(t.Context(), "host/phone")
+	r := quotaRequest("edit")
+	r.Text = strings.Repeat("长消息\n", 80) + "tail"
+	r.Attachments = []string{"upload"}
+	r.Model = "original"
+	if res := d.HandleRemote(ctx, r); res.Error != "" {
+		t.Fatal(res.Error)
+	}
+	scope := control.QuotaScope{Provider: r.Provider, Session: r.Session}
+	before, err := db.WaitingQuota(ctx, scope, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := control.Request{ID: "read", Method: "quota.read", Provider: r.Provider, Session: r.Session, Params: json.RawMessage(`{"id":"edit"}`)}
+	var detail struct {
+		Text, EditVersion string
+		AttachmentCount   int
+	}
+	resp := d.HandleRequest(t.Context(), read)
+	if resp.Error != "" || json.Unmarshal(resp.Result, &detail) != nil || detail.Text != r.Text || detail.EditVersion == "" || detail.AttachmentCount != 1 || strings.Contains(string(resp.Result), "upload") {
+		t.Fatal("missing full scoped input or leaked upload ID", resp.Error)
+	}
+	read.Session = "other"
+	if d.HandleRemote(ctx, read).Error == "" {
+		t.Fatal("wrong session read")
+	}
+	edit := control.Request{ID: "edit-once", Provider: r.Provider, Session: r.Session, Method: "quota.edit", Text: "更新\n" + r.Text}
+	edit.Params, _ = json.Marshal(map[string]string{"id": "edit", "version": detail.EditVersion})
+	if resp = d.HandleRequest(t.Context(), edit); resp.Error != "" {
+		t.Fatal(resp.Error)
+	}
+	if resp = d.HandleRequest(t.Context(), edit); resp.Error != "" {
+		t.Fatal("replayed edit", resp.Error)
+	}
+	edit.ID = "stale-edit"
+	if d.HandleRemote(ctx, edit).Error == "" {
+		t.Fatal("replaced newer text")
+	}
+	after, err := db.WaitingQuota(ctx, scope, "edit")
+	if err != nil || after.Send.ID == before.Send.ID || after.Send.Text != edit.Text || after.QuotaScope != before.QuotaScope || after.ResetsAt != before.ResetsAt || after.Send.Model != r.Model || !slices.Equal(after.Send.Attachments, r.Attachments) {
+		t.Fatal("reservation changed", err)
+	}
+	if err := db.DB.UpdateQuota(ctx, before.Send.ID, "waiting", "sending", 0); err == nil {
+		t.Fatal("old payload claimed after edit")
+	}
+	rows, err := db.ListQuota(ctx, scope)
+	if err != nil || len(rows) != 1 || rows[0].Text != control.QuotaPreview(edit.Text) {
+		t.Fatal("preview did not refresh", err)
+	}
+	p.submit = func(_ context.Context, session, text, model string, files []string) error {
+		if text != edit.Text || session != r.Session || model != r.Model || !slices.Equal(files, r.Attachments) {
+			t.Error("sent wrong input")
+		}
+		return nil
+	}
+	db.run(t, d, "")
+	if p.sends.Load() != 1 {
+		t.Fatal("edited delivery was not sent exactly once")
+	}
+}
+
+func TestQuotaEditUnexpandedSelection(t *testing.T) {
+	d, db, p := newQuotaDispatcher(t)
+	r := quotaRequest("selection")
+	r.Text = "#Studio"
+	r.Targets = []control.ComposerTarget{{Device: "local"}}
+	r.PromptSpans = provider.PromptSpans{{End: len(r.Text), Label: r.Text, Target: 1}}
+	if res := d.HandleRequest(t.Context(), r); res.Error != "" {
+		t.Fatal(res.Error)
+	}
+	read := control.Request{ID: "read", Provider: r.Provider, Session: r.Session, Method: "quota.read", Params: json.RawMessage(`{"id":"selection"}`)}
+	var detail struct{ Text, EditVersion string }
+	resp := d.HandleRequest(t.Context(), read)
+	if resp.Error != "" || json.Unmarshal(resp.Result, &detail) != nil || detail.Text != r.Text || detail.EditVersion == "" {
+		t.Fatal("missing selection", resp.Error)
+	}
+	edit := control.Request{ID: "edit", Provider: r.Provider, Session: r.Session, Method: "quota.edit", Text: "去掉引用"}
+	edit.Params, _ = json.Marshal(map[string]string{"id": "selection", "version": detail.EditVersion})
+	if res := d.HandleRequest(t.Context(), edit); res.Error == "" {
+		t.Fatal("silently removed selection")
+	}
+	const prefix = "请检查\n"
+	edit.ID, edit.Text = "update", prefix+r.Text
+	if res := d.HandleRequest(t.Context(), edit); res.Error != "" {
+		t.Fatal(res.Error)
+	}
+	p.submit = func(ctx context.Context, session, text, model string, ids []string) error {
+		spans := provider.SelectedSpans(ctx)
+		if text != prefix+(provider.PromptRoute{Device: "local"}).Expand(r.Text, false) || len(spans) != 1 || spans[0].Start != len(prefix) || spans[0].End != len(text) {
+			t.Error("wrong expansion after editing")
+		}
+		return nil
+	}
+	db.run(t, d, "")
+	if p.sends.Load() != 1 {
+		t.Fatal("no edited delivery")
+	}
+}

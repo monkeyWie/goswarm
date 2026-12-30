@@ -216,11 +216,13 @@ func (c *Client) readLoop() {
 		if m.Method == "" {
 			continue
 		}
+		// Long-lived approval callbacks only need the ID, not the request body.
+		id := m.ID
 		reply := func(ctx context.Context, result any) error {
 			if e, ok := result.(*Error); ok {
-				return c.write(ctx, map[string]any{"id": json.RawMessage(m.ID), "error": e})
+				return c.write(ctx, map[string]any{"id": json.RawMessage(id), "error": e})
 			}
-			return c.write(ctx, map[string]any{"id": json.RawMessage(m.ID), "result": result})
+			return c.write(ctx, map[string]any{"id": json.RawMessage(id), "result": result})
 		}
 		if c.observer != nil {
 			c.observer(m, reply)

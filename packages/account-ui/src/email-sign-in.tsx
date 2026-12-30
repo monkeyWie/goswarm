@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "./ui";
 import { friendlyAccountError } from "./errors";
 import { KeyRound, Mail, RotateCw, Send } from "lucide-react";
@@ -21,10 +21,12 @@ const domains = [
 ];
 
 function EmailInput({
+  english,
   value,
   disabled,
   onChange,
 }: {
+  english: boolean;
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
@@ -53,12 +55,18 @@ function EmailInput({
 
   useEffect(() => {
     if (!expanded) return;
+    const dialog = inputRef.current?.closest("dialog");
     const update = () => {
       const rect = inputRef.current?.getBoundingClientRect();
       if (!rect) return;
       const vv = window.visualViewport;
-      const topEdge = vv ? vv.offsetTop : 0;
-      const bottomEdge = topEdge + (vv ? vv.height : window.innerHeight);
+      const bounds = dialog?.getBoundingClientRect();
+      const viewportTop = vv?.offsetTop ?? 0;
+      const topEdge = Math.max(viewportTop, bounds?.top ?? 0);
+      const bottomEdge = Math.min(
+        viewportTop + (vv?.height ?? window.innerHeight),
+        bounds?.bottom ?? Infinity,
+      );
       const spaceAbove = Math.max(0, rect.top - topEdge - 12);
       const spaceBelow = Math.max(0, bottomEdge - rect.bottom - 12);
       const placement =
@@ -73,11 +81,13 @@ function EmailInput({
     };
     update();
     const vv = window.visualViewport;
+    dialog?.addEventListener("scroll", update);
     vv?.addEventListener("resize", update);
     vv?.addEventListener("scroll", update);
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, { passive: true });
     return () => {
+      dialog?.removeEventListener("scroll", update);
       vv?.removeEventListener("resize", update);
       vv?.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
@@ -152,7 +162,7 @@ function EmailInput({
           ref={list}
           data-placement={layout.placement}
           style={layout.maxHeight ? { maxHeight: layout.maxHeight } : undefined}
-          aria-label="补全邮箱地址"
+          aria-label={english ? "Email suggestions" : "补全邮箱地址"}
         >
           {options.map((domain, i) => {
             const address = local + "@" + domain;
@@ -177,10 +187,12 @@ function EmailInput({
 }
 
 function CodeInput({
+  english,
   value,
   onChange,
   disabled,
 }: {
+  english: boolean;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
@@ -208,7 +220,7 @@ function CodeInput({
       <input
         ref={ref}
         id="sign-in-code"
-        aria-label="输入验证码"
+        aria-label={english ? "Enter verification code" : "输入验证码"}
         type="text"
         inputMode="numeric"
         autoComplete="one-time-code"
@@ -253,13 +265,13 @@ function CodeInput({
 }
 
 export function EmailSignIn({
+  english,
   busy,
   setBusy,
   request,
   methods,
-  social,
 }: {
-  social?: ReactNode;
+  english: boolean;
   busy: boolean;
   setBusy: (value: boolean) => void;
   methods: string[];
@@ -269,6 +281,9 @@ export function EmailSignIn({
     secret: string,
   ) => Promise<void>;
 }) {
+  useEffect(() => {
+    document.getElementById("sign-in-email")?.focus();
+  }, []);
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
@@ -311,12 +326,18 @@ export function EmailSignIn({
       }
     } catch (cause) {
       setError(
-        friendlyAccountError(
-          cause,
-          action === "send"
-            ? "验证码发送失败，请稍后重试。"
-            : "登录失败，请稍后重试。",
-        ),
+        english
+          ? action === "send"
+            ? "Could not send the code. Please try again."
+            : action === "verify"
+              ? "Check your code and try again."
+              : "Check your email and password and try again."
+          : friendlyAccountError(
+              cause,
+              action === "send"
+                ? "验证码发送失败，请稍后重试。"
+                : "登录失败，请稍后重试。",
+            ),
       );
     } finally {
       inFlight.current = false;
@@ -333,7 +354,15 @@ export function EmailSignIn({
         void submit(step);
       }}
     >
-      <h1>{step === "verify" ? "输入验证码" : "登录 Goswarm"}</h1>
+      <h2>
+        {step === "verify"
+          ? english
+            ? "Enter code"
+            : "输入验证码"
+          : english
+            ? "Continue with email"
+            : "邮箱登录"}
+      </h2>
       {step === "verify" ? (
         <>
           <div className="sign-in-recipient">
@@ -344,10 +373,11 @@ export function EmailSignIn({
               disabled={busy}
               onClick={() => changeStep("send")}
             >
-              更换邮箱
+              {english ? "Change email" : "更换邮箱"}
             </Button>
           </div>
           <CodeInput
+            english={english}
             value={otp}
             disabled={busy}
             onChange={(value) => {
@@ -361,7 +391,9 @@ export function EmailSignIn({
         <>
           <div>
             <div className="sign-in-recipient">
-              <label htmlFor="sign-in-email">邮箱地址</label>
+              <label htmlFor="sign-in-email">
+                {english ? "Email" : "邮箱地址"}
+              </label>
               {step === "send" && (
                 <Button
                   variant="ghost"
@@ -369,11 +401,12 @@ export function EmailSignIn({
                   disabled={busy || !validEmail}
                   onClick={() => changeStep("verify")}
                 >
-                  已有验证码
+                  {english ? "I have a code" : "已有验证码"}
                 </Button>
               )}
             </div>
             <EmailInput
+              english={english}
               disabled={busy}
               value={email}
               onChange={(value) => {
@@ -386,8 +419,8 @@ export function EmailSignIn({
             <input
               id="sign-in-password"
               className="field"
-              aria-label="密码"
-              placeholder="密码"
+              aria-label={english ? "Password" : "密码"}
+              placeholder={english ? "Password" : "密码"}
               type="password"
               required
               autoComplete="current-password"
@@ -412,7 +445,7 @@ export function EmailSignIn({
             <div
               className="sign-in-progress"
               role="status"
-              aria-label="正在验证"
+              aria-label={english ? "Verifying" : "正在验证"}
             >
               <span className="button-spinner" />
             </div>
@@ -423,11 +456,13 @@ export function EmailSignIn({
                 disabled={busy}
                 onClick={() => submit("send")}
               >
-                <Send size={16} aria-hidden /> 重新发送
+                <Send size={16} aria-hidden />{" "}
+                {english ? "Resend code" : "重新发送"}
               </Button>
               {error && otp.length === codeLength && (
                 <Button type="submit" disabled={busy}>
-                  <RotateCw size={16} aria-hidden /> 重试
+                  <RotateCw size={16} aria-hidden />{" "}
+                  {english ? "Retry" : "重试"}
                 </Button>
               )}
             </>
@@ -441,7 +476,13 @@ export function EmailSignIn({
             aria-busy={Boolean(working)}
             disabled={busy || !validEmail || (step === "password" && !password)}
           >
-            {step === "send" ? "发送验证码" : "登录"}
+            {step === "send"
+              ? english
+                ? "Send code"
+                : "发送验证码"
+              : english
+                ? "Sign in"
+                : "登录"}
           </Button>
           <div className="sign-in-methods">
             {methods.includes("password") && methods.includes("email") && (
@@ -454,17 +495,16 @@ export function EmailSignIn({
                 {step === "password" ? (
                   <>
                     <Mail size={16} aria-hidden />
-                    验证码登录
+                    {english ? "Use a code" : "验证码登录"}
                   </>
                 ) : (
                   <>
                     <KeyRound size={16} aria-hidden />
-                    密码登录
+                    {english ? "Use a password" : "密码登录"}
                   </>
                 )}
               </Button>
             )}
-            {social}
           </div>
         </>
       )}

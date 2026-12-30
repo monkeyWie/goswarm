@@ -14,28 +14,20 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-type connectionStep struct {
-	qroute.Progress
-	at time.Time
-}
-
 type connectAttempt struct {
-	mode                            *connectivity.RouteMode
-	probes                          qroute.ProbeNodes
-	addresses                       qroute.CandidateAddresses
-	candidates                      map[string]qroute.Progress
-	directory, availability         connectionStep
-	signalObserved, signalAttempted bool
-	events                          []connectionStep
-	target                          string
-	complete                        bool
-	savedPairing                    bool
-	params                          Object
-	cancel                          context.CancelFunc
-	step                            qroute.Progress
-	started, finished               time.Time
-	active                          bool
-	err                             string
+	routes                                           routeAttempts
+	mode                                             *connectivity.RouteMode
+	stage, directory, availability                   string
+	presenceAt                                       time.Time
+	signalObserved, signalAttempted, directAttempted bool
+	target                                           string
+	complete                                         bool
+	savedPairing                                     bool
+	params                                           Object
+	cancel                                           context.CancelFunc
+	started, finished                                time.Time
+	active                                           bool
+	err                                              string
 }
 
 func (s *State) connect(p Object) {
@@ -45,32 +37,13 @@ func (s *State) connect(p Object) {
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	ctx, mode := connectivity.WithRouteMode(ctx, flag(p, "relayOnly"))
-	l := s.messages()
-	a := &connectAttempt{mode: mode, params: copyObject(p), cancel: cancel, active: true, started: time.Now(), step: qroute.Progress{Stage: "service", Message: l.ConnStepService(), Timeout: qroute.StageTimeout}}
-	a.inherit(s.connectAttempt)
-	if s.connectAttempt != nil {
-		a.record(qroute.Progress{ID: "retry", Stage: "retry", Message: l.ConnStepManualRetry(), State: "info"})
-	}
-	a.record(a.step)
+	a := &connectAttempt{mode: mode, params: copyObject(p), cancel: cancel, active: true, started: time.Now(), stage: "service"}
 	s.connectAttempt = a
 	s.error = ""
 
 	s.replaceDialog("connecting")
 	s.changed()
-	ctx = qroute.WithProgress(ctx, func(p qroute.Progress) {
-		s.cx.Post(func() {
-			if s.ctx.Err() == nil && a.complete && a.target != "" && s.connection(a.target).attempt != a {
-				s.logConnection(a.target, p.Stage, p.Message, p.Detail, p.State)
-				s.changed()
-				return
-			}
-			if s.ctx.Err() != nil || (s.connectAttempt != a && (a.target == "" || s.connection(a.target).attempt != a)) || !a.active && !a.complete {
-				return
-			}
-			a.record(p)
-			s.changed()
-		})
-	})
+	ctx = s.observeConnection(ctx, a, func() bool { return s.connectAttempt == a })
 	go func() {
 		v, err := s.api.Call(ctx, "client.connect", a.params, "", nil)
 		finished := time.Now()
@@ -81,11 +54,9 @@ func (s *State) connect(p Object) {
 			}
 			a.finish(finished, err)
 			if err != nil {
-				a.err = err.Error()
 				s.changed()
 				return
 			}
-			a.complete = true
 			s.closeDialog()
 			devices := objects(v)
 			for _, d := range devices {
@@ -112,7 +83,7 @@ func (s *State) connect(p Object) {
 func (s *State) closeConnectAttempt() {
 	if a := s.connectAttempt; a != nil {
 		if a.active {
-			a.stop(s.messages().ConnStepCancelled())
+			a.stop()
 		}
 	}
 	s.connectAttempt = nil
@@ -120,78 +91,40 @@ func (s *State) closeConnectAttempt() {
 	s.changed()
 }
 
-func connectionFailure(l locales.Messages, a *connectAttempt) (string, string) {
-	raw := strings.ToLower(a.err)
-	switch {
-	case strings.Contains(raw, "device_limit") || strings.Contains(raw, "远程访问受限"):
-		return l.HostingLimited(), l.HostingWaiting()
-	case strings.Contains(raw, "登录并绑定") || strings.Contains(raw, "account_required"):
-		return l.ConnErrAccountRequiredTitle(), l.ConnErrAccountRequiredDesc()
-	case strings.Contains(raw, "离线") || strings.Contains(raw, "host_offline") || strings.Contains(raw, "offline"):
-		return l.ConnErrHostOfflineTitle(), l.ConnErrHostOfflineDesc()
-	case strings.Contains(raw, "找不到") || strings.Contains(raw, "device_not_found"):
-		return l.ConnErrDeviceNotFoundTitle(), l.ConnErrDeviceNotFoundDesc()
-	case strings.Contains(raw, "主机拒绝") || strings.Contains(raw, "授权被拒绝") || strings.Contains(raw, "密码错误") || strings.Contains(raw, "denied") || strings.Contains(raw, "wrong password"):
-		return l.ConnErrUnauthorizedTitle(), l.ConnErrUnauthorizedDesc()
-	case a.mode != nil && a.mode.RelayOnly() && len(a.candidates) > 0:
-		return l.ConnErrRelayFailedTitle(), l.ConnErrRelayFailedDesc()
-	case strings.Contains(raw, "中继权限") || strings.Contains(raw, "不包含中继") || strings.Contains(raw, "relay access"):
-		return l.ConnErrNoRelayPermTitle(), l.ConnErrNoRelayPermDesc()
-	case a.step.Stage == "approval":
-		return l.ConnErrApprovalTimeoutTitle(), l.ConnErrApprovalTimeoutDesc()
-	case a.directory.Detail == "unreachable":
-		return l.ConnErrServiceUnreachableTitle(), l.ConnErrServiceUnreachableDesc()
-	case a.directory.Detail == "denied":
-		return l.ConnErrServiceDeniedTitle(), l.ConnErrServiceDeniedDesc()
-	case a.directory.Detail == "error":
-		return l.ConnErrServiceErrorTitle(), l.ConnErrServiceErrorDesc()
-	case a.signalAttempted && !a.signalObserved:
-		return l.ConnErrSignalFailedTitle(), l.ConnErrSignalFailedDesc()
-	case a.step.Stage == "direct":
-		return l.ConnErrVerifyFailedTitle(), l.ConnErrVerifyFailedDesc()
-	default:
-		return l.ConnErrGenericTitle(), l.ConnErrGenericDesc()
-	}
-}
-
-// Retain the preceding failure and node results when the user retries.
-func (a *connectAttempt) inherit(previous *connectAttempt) {
-	if previous == nil {
-		return
-	}
-	a.events = append(a.events, previous.events...)
-	if previous.err != "" {
-		a.record(qroute.Progress{Stage: "retry", Message: locales.Current().ConnStepPrevFailed(), Detail: previous.err, State: "warning"})
-	}
-}
-
-func (a *connectAttempt) record(p qroute.Progress) {
-	if p.Stage == "address" {
-		a.addresses.Observe(p.Address, nil)
-		return
-	}
-	a.events = appendDiagnostic(a.events, p)
-	a.probes.Observe(p)
-	if p.Timeout > 0 {
-		a.step = p
-	}
-	switch p.Stage {
-	case "candidate":
-		if a.candidates == nil {
-			a.candidates = map[string]qroute.Progress{}
+// Consume only the state needed for the panel. The route pool owns all
+// diagnostic data, including addresses, errors and per-dial history.
+func (s *State) observeConnection(ctx context.Context, a *connectAttempt, current func() bool) context.Context {
+	return qroute.WithProgress(ctx, func(p qroute.Progress) {
+		switch p.Stage {
+		case "candidate", "directory", "directory-device", "signal", "direct", "approval", "verify", "handshake", "network":
+		default:
+			return
 		}
-		a.candidates[p.ID] = p
-	case "directory":
-		a.directory = connectionStep{p, time.Now()}
-	case "directory-device":
-		a.availability = connectionStep{p, time.Now()}
-	case "signal":
-		a.signalAttempted = true
-		if p.ID == "signal" && p.State == "success" {
-			a.signalObserved = true
-		}
-	}
-
+		s.cx.Post(func() {
+			if s.ctx.Err() != nil || !a.active || !current() {
+				return
+			}
+			if p.Timeout > 0 {
+				a.stage = p.Stage
+			}
+			switch p.Stage {
+			case "candidate":
+				a.routes.observe(p.Path, p.State)
+			case "directory":
+				a.directory = p.Detail
+			case "directory-device":
+				a.availability, a.presenceAt = p.Detail, time.Now()
+			case "signal":
+				a.signalAttempted = true
+				if p.ID == "signal" && p.State == "success" {
+					a.signalObserved = true
+				}
+			case "direct":
+				a.directAttempted = true
+			}
+			s.changed()
+		})
+	})
 }
 
 func (s *State) connectAttemptView(cx *core.Scope) core.Node {
@@ -200,7 +133,7 @@ func (s *State) connectAttemptView(cx *core.Scope) core.Node {
 
 // Pairing, connection status and every retry share this one compact panel.
 // Keep the outer dialog/sheet mounted while attempts start and finish so live
-// route updates never replay entrance animations or discard scroll/disclosure state.
+// route updates never replay entrance animations or discard focus.
 func (s *State) connectionPanel(cx *core.Scope, id string, fixed *connectAttempt, initial bool) core.Node {
 	close := s.closeDialog
 	if initial {
@@ -227,141 +160,153 @@ func (s *State) connectionPanel(cx *core.Scope, id string, fixed *connectAttempt
 				close()
 			}
 		}, Style: core.Style{Width: core.Pt(448), MaxWidth: core.Pct(96)}}
-	if ui.Touch(cx) {
-		// Hold a consistent sheet height on mobile so route state transitions
-		// and metrics updates never bounce the panel frame or footer actions.
-		d.StyleFunc = func() core.Style {
-			return core.Style{Height: core.Pt(min(core.Points(620), bottomSheetMaxHeight(cx)))}
-		}
-	}
-
-	statusKind := core.NewMemo(cx, func() string {
+	local := !initial && (id == "local" || id == "" && s.api.CanHost())
+	ready := core.NewMemo(cx, func() bool {
 		s.read()
-		a := attempt()
-		if a == nil {
-			return ""
+		if local {
+			return str(object(s.host["network"]), "state") == "connected"
 		}
-		if a.active {
-			if a.step.Stage == "approval" {
-				return "approval:" + a.step.Message
+		return id != "" && s.connectionReady(id)
+	}).Get
+	active := core.NewMemo(cx, func() bool { s.read(); a := attempt(); return a != nil && a.active })
+	status := func() string {
+		if ready() {
+			return msgs.NetworkConnected()
+		}
+		if active.Get() || local && s.connectionRecovering("") {
+			return msgs.NetworkChecking()
+		}
+		if !local {
+			switch s.panelPresence(id, attempt()) {
+			case "online":
+				return msgs.NetworkDeviceOnline()
+			case "offline":
+				return msgs.NetworkOffline()
 			}
-			return ""
 		}
-		if a.err != "" && a.err != context.Canceled.Error() {
-			summary, hint := connectionFailure(msgs, a)
-			return "error:" + summary + "\n" + hint
-		}
-		return ""
-	})
-	statusNote := core.Dynamic(func(cx *core.Scope) core.Node {
-		v := statusKind.Get()
-		if tip, ok := strings.CutPrefix(v, "approval:"); ok {
-			return label(cx, tip, 12, true)
-		}
-		if errText, ok := strings.CutPrefix(v, "error:"); ok {
-			summary, hint, _ := strings.Cut(errText, "\n")
-			return core.View{Style: core.Style{Gap: 5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(10, 4)}, Children: []core.Node{label(cx, summary, 13, false), label(cx, hint, 12, true)}}
-		}
-		return nil
-	})
-	ready := func() bool { s.read(); return id != "" && id != "local" && s.connectionReady(id) }
-	diagnostics := core.NewSignal(cx, false)
-	overview := func(cx *core.Scope) core.Node { return s.connectionOverview(cx, id, attempt) }
-	d.Children = []core.Node{statusNote}
-	if !initial && id != "" && id != "local" {
-		d.Children = append(d.Children, s.relayService(cx, id, attempt), core.Show{When: ready, Then: func(cx *core.Scope) core.Node {
-			return core.View{Children: []core.Node{networkDisclosure(cx, core.NewSignal(cx, false), "network-details", msgs.DeviceConnectionDetails(), func(cx *core.Scope) core.Node { return s.networkDetails(cx, id) }), networkDisclosure(cx, diagnostics, "network-diagnostics", msgs.NetworkDiagnostics(), overview)}}
-		}, Else: overview})
-	} else {
-		d.Children = append(d.Children, overview(cx))
+		return msgs.DeviceDisconnected()
 	}
-
-	actionMode := core.NewMemo(cx, func() string {
+	header := s.connectionHeader(cx, id, local, status, ready, d.TestID, close)
+	if local {
+		d.Children = []core.Node{dynamicText(cx, func() string {
+			s.read()
+			if !ready() {
+				if s.connectionRecovering("") {
+					return msgs.NetworkReconnecting()
+				}
+				return msgs.HostingOff()
+			}
+			if len(objects(object(s.host["network"])["peers"])) == 0 {
+				return msgs.NetworkNoPeers()
+			}
+			return msgs.NetworkRemoteActive()
+		}, 14, true)}
+		return modalWithHeader(cx, d, header)
+	}
+	notice := core.NewMemo(cx, func() connectionNotice {
 		s.read()
-		a := attempt()
-		switch {
-		case a != nil && a.active:
-			return "cancel"
-		case initial && a != nil && !a.complete:
-			return "connect-retry"
-		case id != "" && (!ready() || diagnostics.Get() || len(s.connection(id).issues) > 0):
-			return "connection-retry"
-		default:
-			return ""
+		if ready() {
+			return connectionNotice{}
 		}
+		return s.connectionNotice(msgs, id, attempt())
 	})
-	showEdit := core.NewMemo(cx, func() bool {
-		s.read()
-		a := attempt()
-		return initial && a != nil && !a.active && !a.complete
-	})
-	hasControls := initial || fixed != nil || id != "" && id != "local"
-	if hasControls {
-		actions := []core.Node{}
-		if initial {
-			actions = append(actions, core.Show{When: showEdit.Get, Then: func(cx *core.Scope) core.Node {
-				return button(cx, "connect-edit", msgs.NetworkEdit(), nil, "outline", func() {
+	body := core.Show{When: ready, Then: func(cx *core.Scope) core.Node {
+		return s.networkCard(cx, id)
+	}, Else: func(cx *core.Scope) core.Node {
+		return core.Dynamic(func(cx *core.Scope) core.Node { return connectionMessage(cx, active.Get(), notice.Get) })
+	}}
+	d.Children = []core.Node{body}
+	if !ui.Touch(cx) {
+		d.Children = []core.Node{core.Scroll{TestID: "connection-body", Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}, Children: d.Children}}
+	}
+	if initial || id != "" {
+		relay := s.routeModeSwitch(cx, id, attempt)
+		action := func(cx *core.Scope, key, title, variant string, press func()) core.View {
+			b := button(cx, key, title, nil, variant, press).(core.View)
+			if ui.Touch(cx) {
+				b.Style.MinHeight = core.Pt(44)
+			}
+			return b
+		}
+		viewPro := func() { s.replaceDialog("connection-plans") }
+		// Keep the switch mounted as permissions change. The upgrade action is
+		// separate so a disabled control cannot change routes or open billing.
+		switchRow := core.Show{When: func() bool { return !notice.Get().offer && (ready() || !relay.Disabled()) }, Then: func(cx *core.Scope) core.Node {
+			upgrade := core.Show{When: func() bool { return ready() && relay.Disabled() }, Then: func(cx *core.Scope) core.Node {
+				return s.compactProButton(cx, "force-relay-plans", viewPro)
+			}}
+			return row(label(cx, relay.Label, 13, false), relay, upgrade)
+		}}
+		controls := core.Dynamic(func(cx *core.Scope) core.Node {
+			if active.Get() {
+				return action(cx, "connect-cancel", msgs.CancelRemoval(), "outline", func() {
+					if id != "" {
+						s.cancelDeviceAttempt(id)
+						s.connection(id).established = false
+					} else if a := attempt(); a != nil {
+						a.stop()
+					}
+					close()
+					s.changed()
+				})
+			}
+			if initial {
+				return row(action(cx, "connect-edit", msgs.NetworkEdit(), "outline", func() {
 					if a := attempt(); a != nil {
 						s.scanned = a.retryParams()
 					}
 					s.connectAttempt = nil
 					s.replaceDialog("connect")
-				})
-			}})
-		}
-		actions = append(actions, spacer())
-		relay := s.routeModeSwitch(cx, id, attempt)
-		actions = append(actions, core.Show{When: func() bool { return s.relayPolicy(id) != "locked" || relay.Checked() }, Then: func(cx *core.Scope) core.Node { return row(label(cx, relay.Label, 13, false), relay) }})
-		actions = append(actions, core.Dynamic(func(cx *core.Scope) core.Node {
-			switch actionMode.Get() {
-			case "cancel":
-				return button(cx, "connect-cancel", msgs.CancelRemoval(), nil, "outline", func() {
-					if id != "" {
-						s.cancelDeviceAttempt(id, msgs.ConnStepCancelled())
-						s.connection(id).established = false
-					} else if a := attempt(); a != nil {
-						a.stop(msgs.ConnStepCancelled())
-					}
-					close()
-					s.changed()
-				})
-			case "connect-retry":
-				return button(cx, "connect-retry", msgs.NetworkRetry(), lucide.RefreshCw, "primary", func() {
+				}), action(cx, "connect-retry", msgs.NetworkRetry(), "primary", func() {
 					if a := attempt(); a != nil {
 						s.connect(a.retryParams())
 					}
-				})
-			case "connection-retry":
-				return button(cx, "connection-retry", msgs.NetworkRetry(), lucide.RefreshCw, "primary", func() { s.reconnectDevice(id) })
-			default:
-				return nil
+				}))
 			}
-		}))
-		d.Footer = []core.Node{row(actions...)}
+			if ready() {
+				title := msgs.NetworkReconnect()
+				b := action(cx, "connection-retry", title, "ghost", func() { s.reconnectDevice(id) })
+				b.Style.Gap, b.Style.Padding = 5, core.Symmetric(0, 4)
+				b.Children = []core.Node{glyph(cx, lucide.RefreshCw, 13), label(cx, title, 12, false)}
+				return b
+			}
+			retry := action(cx, "connection-retry", msgs.NetworkRetry(), choose(notice.Get().offer, "outline", "primary"), func() { s.reconnectDevice(id) })
+			if !notice.Get().offer {
+				return retry
+			}
+			plans := button(cx, "relay-plans", s.upgradeTitle(cx), s.upgradeMark(), "primary", viewPro).(core.View)
+			plans.Style.MinHeight = retry.Style.MinHeight
+			plans.Style.Gap = 5
+			retry.Style.FlexGrow, plans.Style.FlexGrow = 1, 1
+			retry.Style.FlexBasis, plans.Style.FlexBasis = core.Pt(0), core.Pt(0)
+			r := row(retry, plans).(core.View)
+			r.Style.FlexGrow = 1
+			return r
+		})
+		footer := row(switchRow, core.Show{When: func() bool { return !notice.Get().offer }, Then: func(*core.Scope) core.Node { return spacer() }}, controls).(core.View)
+		footer.Style.Width = core.Pct(100)
+		footer.Style.Wrap = core.Wrap
+		footer.Style.JustifyContent = core.JustifyEnd
+		if initial && ui.Touch(cx) {
+			footer.Style.Direction = core.Column
+			footer.Style.AlignItems = core.AlignStretch
+			footer.Children = []core.Node{switchRow, controls}
+		}
+		d.Footer = []core.Node{footer}
 	}
-	if !ui.Touch(cx) {
-		d.Children = []core.Node{core.Scroll{TestID: "connection-body", Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Gap: 12}, Children: d.Children}}}}
-	}
-	header := core.View{Style: core.Style{Gap: 10, FlexShrink: core.Shrink(0)}, Children: []core.Node{
-		s.connectionHeader(cx, id, attempt, d.TestID, close),
-		core.Show{When: func() bool {
-			s.read()
-			return id != "" && id != "local" && s.connectionReady(id)
-		}, Then: func(cx *core.Scope) core.Node { return s.networkCard(cx, id) }},
-	}}
 	return modalWithHeader(cx, d, header)
 }
 
 func (a *connectAttempt) finish(at time.Time, err error) {
 	a.active, a.complete, a.finished = false, err == nil, at
+	a.routes = routeAttempts{}
 	if err != nil {
 		a.err = err.Error()
 	}
 }
 
-func (a *connectAttempt) stop(reason string) {
+func (a *connectAttempt) stop() {
 	a.finish(time.Now(), context.Canceled)
-	a.record(qroute.Progress{ID: "cancel", Stage: "cancel", Message: reason, State: "info"})
 	if a.cancel != nil {
 		a.cancel()
 	}
@@ -371,7 +316,7 @@ func (a *connectAttempt) stop(reason string) {
 // paired computer can have entirely different relay access.
 func (s *State) relayPolicy(id string) string {
 	entry := s.accountComputer(id)
-	if entry == nil || hostingBlocked(entry) || !flag(s.accountStatus, "linked") || str(entry, "service") != "https://goswarm.ai" || s.accountOrigin != str(entry, "service") {
+	if entry == nil || hostingBlocked(entry) || !s.hasOfficialAccount() || !isOfficialService(str(entry, "service")) {
 		return ""
 	}
 	allowed, ok := object(s.accountStatus["limits"])["allowRelay"].(bool)
@@ -385,53 +330,4 @@ func (s *State) relayPolicy(id string) string {
 		return "locked"
 	}
 	return ""
-}
-func (s *State) relayService(cx *core.Scope, id string, attempt func() *connectAttempt) core.Node {
-	l := locales.For(cx)
-	state := core.NewMemo(cx, func() string {
-		policy := s.relayPolicy(id)
-		if policy == "" {
-			return ""
-		}
-		if s.connectionReady(id) {
-			if strings.HasPrefix(s.networkValue(cx, id, "path"), "Relay") {
-				return "active"
-			}
-			return policy
-		}
-		a := attempt()
-		if policy != "locked" || a == nil || a.active || a.err == "" || s.networkOverview(id, a).device != "online" {
-			return ""
-		}
-		summary, _ := connectionFailure(l, a)
-		if summary == l.ConnErrNoRelayPermTitle() || summary == l.ConnErrVerifyFailedTitle() {
-			return "offer"
-		}
-		return ""
-	})
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		v := state.Get()
-		if v == "" {
-			return nil
-		}
-		var action core.Node
-		if v == "locked" || v == "offer" {
-			action = button(cx, "relay-plans", l.RelayOffer(), lucide.ArrowUpRight, choose(v == "offer", "outline", "ghost"), func() {
-				base.ShowAlertDialog(cx, base.AlertDialog{Title: l.NetworkRelayService(), Description: l.RelayBenefit(), Actions: []core.AlertAction{{Label: l.CancelRemoval(), Role: core.AlertCancel}, {Label: l.UpgradePlan()}}, CloseOnEscape: core.ToggleOn, CloseOnBackdropPress: core.ToggleOn}, func(answer string) {
-					if answer == l.UpgradePlan() {
-						s.plans()
-					}
-				})
-			})
-		} else {
-			action = label(cx, choose(v == "active", l.RelayUsing(), l.RelayAvailable()), 13, true)
-		}
-		line := row(label(cx, l.NetworkRelayService(), 13, false), spacer(), action).(core.View)
-		line.Style.Padding = core.Symmetric(0, 8)
-		line.Style.MinHeight = core.Pt(40)
-		if v == "offer" {
-			return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{line, label(cx, l.RelayBenefit(), 12, true)}}
-		}
-		return line
-	})
 }

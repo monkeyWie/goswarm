@@ -3,6 +3,8 @@ import type { DeviceRow } from "./schema";
 export interface CoreEnv {
   DB: D1Database;
   ROOMS: DurableObjectNamespace;
+  RATE_LIMIT_20?: RateLimit;
+  RATE_LIMIT_60?: RateLimit;
   ALLOWED_ORIGINS?: string;
   EXTERNAL_STUN?: string | string[];
   DISABLE_PUBLIC_STUN?: string | boolean;
@@ -30,7 +32,18 @@ export interface Policy {
     env: CoreEnv,
     host: string,
   ): Promise<{ client: string; public: string; binding: string }[]>;
-  hostOnline?(env: CoreEnv, host: string, decision: Decision): Promise<void>;
+  hostOnline?(
+    env: CoreEnv,
+    host: string,
+    decision: Decision,
+    generation?: string,
+  ): Promise<void>;
+  hostOffline?(
+    env: CoreEnv,
+    host: string,
+    quotaKey: string,
+    generation?: string,
+  ): Promise<void>;
   relayControlUrl?(env: CoreEnv): string;
   useRelay?(
     env: CoreEnv,

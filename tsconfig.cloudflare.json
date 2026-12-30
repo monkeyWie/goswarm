@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "node"]
+  },
+  "include": [
+    "*.config.ts",
+    "apps/*/cloudflare.config.ts",
+    "apps/*/wrangler.config.ts",
+    "sdk/qent/worker/cloudflare.config.ts"
+  ]
+}

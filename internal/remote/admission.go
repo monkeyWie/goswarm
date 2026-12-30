@@ -62,7 +62,7 @@ func laneForRequest(req control.Request) admissionLane {
 	case "attachment.resolve":
 		return laneQuery
 	case "send", "steer", "decide", "interrupt", "create", "session.createMatched",
-		"queue.add", "queue.remove", "queue.resume", "quota.schedule", "quota.cancel", "composer.configure",
+		"queue.add", "queue.edit", "queue.remove", "queue.resume", "quota.schedule", "quota.edit", "quota.cancel", "composer.configure",
 		"session.rename", "session.fork", "session.detach", "session.delete",
 		"project.save", "project.sync", "directory.create", "directory.workspace":
 		return laneInteractive

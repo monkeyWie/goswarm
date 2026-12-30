@@ -456,3 +456,52 @@ func TestPathPoolPrefersNativeRelaysOverWebSocketUnlessMuchSlower(t *testing.T) 
 		}
 	})
 }
+
+func TestPathPoolStopsBackgroundUpgradeRetriesUntilNetworkChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		type peer struct{ name string }
+		relay := &peer{name: "Relay · QUIC"}
+		direct := &peer{name: "P2P · QUIC"}
+		var netKey atomic.Value
+		netKey.Store("wifi-a")
+		var attempts atomic.Int32
+		var settled atomic.Int32
+		var pool *PathPool[*peer]
+		pool = NewPathPool(t.Context(), PathOps[*peer]{
+			Name:       func(p *peer) string { return p.name },
+			Probe:      func(context.Context, *peer) error { return nil },
+			Select:     func(context.Context, *peer, uint64) error { return nil },
+			Close:      func(*peer) {},
+			OnSettled:  func(*peer) { settled.Add(1) },
+			NetworkKey: func() string { return netKey.Load().(string) },
+			Recover: func(ctx context.Context, directOnly bool) {
+				if !directOnly {
+					return
+				}
+				attempts.Add(1)
+				if netKey.Load().(string) == "wifi-b" {
+					pool.AddRoute(ctx, direct, 5*time.Millisecond, "signal/QUIC")
+				}
+			},
+		})
+		defer pool.Close()
+		pool.AddRoute(t.Context(), relay, 20*time.Millisecond, "Relay/QUIC")
+		pool.Seal()
+		// Wait past initial window + 2 failed upgrade attempts (30s + 60s) + 24 hours on the same network.
+		time.Sleep(selectionWindow + initialUpgradeDelay + 2*initialUpgradeDelay + 24*time.Hour)
+		synctest.Wait()
+		if attempts.Load() != maxUpgradeAttempts {
+			t.Fatalf("expected %d bounded upgrade attempts on unchanged network, got %d", maxUpgradeAttempts, attempts.Load())
+		}
+		if settled.Load() == 0 {
+			t.Fatal("OnSettled was not called")
+		}
+		// Switching networks immediately re-enables direct upgrade.
+		netKey.Store("wifi-b")
+		time.Sleep(networkCheckPeriod + 2*time.Second)
+		synctest.Wait()
+		if pool.Active() != direct || attempts.Load() != maxUpgradeAttempts+1 {
+			t.Fatalf("network change did not resume P2P upgrade: active=%v attempts=%d", pool.Active(), attempts.Load())
+		}
+	})
+}

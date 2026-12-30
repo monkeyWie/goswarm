@@ -19,7 +19,6 @@ import (
 )
 
 type acpRuntime struct {
-	account         provider.Usage
 	host            *Provider
 	localID         string
 	fullAccess      bool
@@ -78,7 +77,7 @@ func newACPWithOptions(ctx context.Context, p *Provider, id string, fullAccess b
 	}
 	if err != nil {
 		proc.Close()
-		return nil, r.mapRequestError(err, provider.Usage{})
+		return nil, r.mapRequestError(err)
 	}
 	return r, nil
 }
@@ -91,10 +90,10 @@ func (r *acpRuntime) Alive() bool {
 	}
 }
 func (r *acpRuntime) Capabilities() provider.Capabilities {
-	return provider.Capabilities{Usage: r.host.standardAgyCLI() || r.host.id == "claude-code" && r.init.AgentCapabilities.Meta["authStatus"] != nil, SessionDelete: r.init.AgentCapabilities.SessionCapabilities.Delete != nil, ComposerSettings: true, MaxAttachmentBytes: 20 << 20, Streaming: true, History: true, Create: true, Send: true, QueueInput: true, Interrupt: true, Approvals: true, ImageInput: r.init.AgentCapabilities.PromptCapabilities.Image, FileInput: r.init.AgentCapabilities.PromptCapabilities.EmbeddedContext}
+	return provider.Capabilities{Usage: r.host.standardAgyCLI(), SessionDelete: r.init.AgentCapabilities.SessionCapabilities.Delete != nil, ComposerSettings: true, MaxAttachmentBytes: 20 << 20, Streaming: true, History: true, Create: true, Send: true, QueueInput: true, Interrupt: true, Approvals: true, ImageInput: r.init.AgentCapabilities.PromptCapabilities.Image, FileInput: r.init.AgentCapabilities.PromptCapabilities.EmbeddedContext}
 }
 
-func (r *acpRuntime) deleteSession(ctx context.Context, native string) error {
+func (r *acpRuntime) deleteSession(ctx context.Context, native, _ string) error {
 	if r.init.AgentCapabilities.SessionCapabilities.Delete == nil || native == "" {
 		return errors.New("此 Agent 不支持删除原会话")
 	}
@@ -131,7 +130,7 @@ func (r *acpRuntime) Open(ctx context.Context, cwd, native string) (string, erro
 		r.replayDiffs = nil
 		r.mu.Unlock()
 		if err != nil {
-			return "", r.mapRequestError(err, provider.Usage{})
+			return "", r.mapRequestError(err)
 		}
 		options = resp.ConfigOptions
 		modes = resp.Modes
@@ -148,7 +147,7 @@ func (r *acpRuntime) Open(ctx context.Context, cwd, native string) (string, erro
 	} else {
 		resp, err := r.conn.NewSession(ctx, acp.NewSessionRequest{Cwd: cwd, AdditionalDirectories: directories, McpServers: []acp.McpServer{}})
 		if err != nil {
-			return "", r.mapRequestError(err, provider.Usage{})
+			return "", r.mapRequestError(err)
 		}
 		native = string(resp.SessionId)
 		r.mu.Lock()
@@ -205,7 +204,7 @@ func (r *acpRuntime) Prompt(ctx context.Context, text string, attachments []prov
 	native := r.native
 	r.promptCancel = cancel
 	r.approvalContext = approvalContext
-	account := r.account
+
 	options := append([]acp.SessionConfigOption{}, r.config...)
 	r.mu.Unlock()
 	defer func() {
@@ -234,7 +233,7 @@ func (r *acpRuntime) Prompt(ctx context.Context, text string, attachments []prov
 			if found {
 				resp, err := r.conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{SessionId: native, ConfigId: v.Id, Value: acp.SessionConfigValueId(model)}})
 				if err != nil {
-					return r.mapRequestError(err, provider.Usage{})
+					return r.mapRequestError(err)
 				}
 				r.mu.Lock()
 				r.config = resp.ConfigOptions
@@ -283,7 +282,7 @@ func (r *acpRuntime) Prompt(ctx context.Context, text string, attachments []prov
 	if err == nil && resp.StopReason == "cancelled" {
 		return context.Canceled
 	}
-	return r.mapRequestError(err, account)
+	return r.mapRequestError(err)
 }
 func (r *acpRuntime) Cancel(ctx context.Context) error {
 	r.mu.Lock()
@@ -390,11 +389,9 @@ func (r *acpRuntime) SessionUpdate(ctx context.Context, n acp.SessionNotificatio
 		r.mu.Unlock()
 		return nil
 	}
-	account := r.account
+
 	r.mu.Unlock()
-	if u.UsageUpdate != nil {
-		r.observeUsage(account, u.UsageUpdate.Meta["_claude/rateLimit"])
-	}
+
 	if u.CurrentModeUpdate != nil || u.ConfigOptionUpdate != nil {
 		r.host.log.Publish(provider.StreamEvent{Kind: "composerSettings", SessionID: r.localID})
 	}

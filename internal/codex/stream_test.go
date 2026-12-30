@@ -200,3 +200,28 @@ func TestCompactionSurvivesHistoryAndLiveNormalization(t *testing.T) {
 		t.Fatal("missing name became authoritative session title")
 	}
 }
+
+func TestReasoningSummaryPartsFollowNativeOrder(t *testing.T) {
+	p := &Provider{}
+	log := p.stream().log
+	base, _ := log.Probe(t.Context(), "session", "", 0)
+	p.observeStream(rpc.Message{Method: "item/started", Params: json.RawMessage(`{"threadId":"session","turnId":"turn","item":{"id":"r","type":"reasoning","summary":["**检查文件**","","正在"],"content":["PRIVATE"]}}`)})
+	delta := func(index int, text string) {
+		p.observeStream(rpc.Message{Method: "item/reasoning/summaryTextDelta", Params: rawJSON(map[string]any{
+			"threadId": "session", "turnId": "turn", "itemId": "r", "summaryIndex": index, "delta": text,
+		})})
+	}
+	delta(2, "检查。")
+	delta(1, "说明")
+	delta(-1, "invalid")
+	delta(1025, "invalid")
+	delta(3, strings.Repeat("x", 8193))
+	delta(3, "missing prefix")
+	batch, err := log.Probe(t.Context(), "session", base.Epoch, base.Cursor)
+	if err != nil || len(batch.Events) != 3 {
+		t.Fatalf("unexpected event count %d, err %v", len(batch.Events), err)
+	}
+	if batch.Events[1].Summary != "**检查文件**\n\n正在检查。" || batch.Events[2].Summary != "**检查文件**\n\n说明\n\n正在检查。" {
+		t.Fatal("lost or reordered public summary paragraphs")
+	}
+}

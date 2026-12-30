@@ -74,6 +74,8 @@ type wire struct {
 	progressLast      map[string]qroute.Progress
 	ws                *websocket.Conn
 	signalLost        atomic.Bool
+	signalDetached    atomic.Bool
+	signalCancel      context.CancelFunc
 	relayLink         *relayLink
 	crypto            *secure.Cipher
 	base              *secure.Cipher

@@ -60,6 +60,10 @@ func TestAgentProcessFixture(t *testing.T) {
 	options = append(options, effort)
 	piLevel := "low"
 	piModelID := "model/two"
+	if os.Getenv("GOSWARM_TEST_CURRENT_LOGIN") == "second" {
+		piModelID = "alternate"
+		options[0]["currentValue"] = "model/b"
+	}
 	reader := bufio.NewScanner(os.Stdin)
 	reader.Buffer(make([]byte, 65536), 32<<20)
 	for reader.Scan() {
@@ -527,7 +531,7 @@ func TestExternalAgentHandshake(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p := New(context.Background(), "external-smoke", config.Agent{Name: "External smoke", Protocol: protocol, Command: command, Args: args, Env: map[string]string{"CLAUDE_AGENT_ACP_EXPERIMENTAL_V2": "0", "PI_CODING_AGENT_DIR": t.TempDir()}}, t.TempDir(), nil)
+	p := New(context.Background(), "external-smoke", config.Agent{Name: "External smoke", Protocol: protocol, Command: command, Args: args, Env: map[string]string{"PI_CODING_AGENT_DIR": t.TempDir()}}, t.TempDir(), nil)
 	defer p.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -662,8 +666,8 @@ func TestACPPermissionSemantics(t *testing.T) {
 		agent, category, id string
 		want                provider.PermissionMode
 	}{
-		{"claude-code", "mode", "default", provider.PermissionAsk}, {"claude-code", "mode", "auto", provider.PermissionAutoReview},
-		{"claude-code", "mode", "acceptEdits", provider.PermissionAcceptEdits}, {"gemini", "mode", "auto_edit", provider.PermissionAcceptEdits},
+
+		{"gemini", "mode", "auto_edit", provider.PermissionAcceptEdits},
 		{"gemini", "mode", "yolo", provider.PermissionFull}, {"custom", "mode", "auto", ""}, {"custom", "mode", "plan", ""},
 		{"antigravity", "mode", "default", provider.PermissionAsk}, {"antigravity", "mode", "auto", provider.PermissionAutoReview},
 		{"antigravity", "mode", "plan", ""}, {"custom", "mode", "accept-edits", provider.PermissionAcceptEdits},
@@ -724,5 +728,51 @@ func TestACPRuntimeStartupErrorDoesNotPanic(t *testing.T) {
 	controls, err := p.ComposerControls(ctx, id, "")
 	if err != nil || len(controls) == 0 {
 		t.Fatalf("expected recovery after canceled startup: %v %v", controls, err)
+	}
+}
+
+func TestNewAgentSessionUsesCurrentLoginDefaults(t *testing.T) {
+	for _, protocol := range []string{"pi", "acp"} {
+		t.Run(protocol, func(t *testing.T) {
+			t.Setenv("GOSWARM_TEST_CURRENT_LOGIN", "first")
+			dir := t.TempDir()
+			p := fixtureProvider(t, protocol, dir, false)
+			ctx := t.Context()
+			create := func() string {
+				s, err := p.Create(ctx, provider.CreateOptions{CWD: dir})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return s.ID
+			}
+			current := func(id string) string {
+				controls, err := p.ComposerControls(ctx, id, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, c := range controls {
+					if c.ID == "model" {
+						return c.Selected
+					}
+				}
+				t.Fatal("missing model selection")
+				return ""
+			}
+			source := create()
+			original := current(source)
+			t.Setenv("GOSWARM_TEST_CURRENT_LOGIN", "second")
+			models, err := p.ProjectModels(ctx, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			branch := create()
+			selected := current(branch)
+			if source == branch || selected == "" || selected == original || current(source) != original {
+				t.Fatal("new and existing logins were not isolated")
+			}
+			if protocol == "pi" && (len(models) != 2 || !models[1].Default || models[1].ID != selected) {
+				t.Fatal("preview kept the startup login")
+			}
+		})
 	}
 }

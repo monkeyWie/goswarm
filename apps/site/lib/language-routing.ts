@@ -65,11 +65,9 @@ export async function withSiteLanguage(
   const url = new URL(request.url);
   if (!["GET", "HEAD"].includes(request.method) || !sitePage(url.pathname))
     return serve();
-  // RSC and prefetch fetches must never choose a language or write preferences.
-  const navigation =
-    request.headers.get("RSC") !== "1" &&
-    request.headers.get("Next-Router-Prefetch") !== "1" &&
-    !/prefetch/i.test(request.headers.get("Purpose") || "");
+  const navigation = !/prefetch/i.test(
+    request.headers.get("Purpose") || request.headers.get("Sec-Purpose") || "",
+  );
   const explicit = url.searchParams.get("lang");
   if (navigation && isSiteLocale(explicit)) {
     url.searchParams.delete("lang");

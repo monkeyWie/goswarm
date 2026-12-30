@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/monkeyWie/goswarm/internal/control"
-	"github.com/monkeyWie/goswarm/internal/provider"
 	"github.com/monkeyWie/goswarm/internal/swarm"
 )
 
@@ -44,9 +43,9 @@ func swarmTargets(ctx context.Context, api API) ([]control.ComposerTarget, error
 	return slices.DeleteFunc(result.targets, func(t control.ComposerTarget) bool { return t.Profile != "" || t.Agent == "" || t.Offline }), result.err
 }
 
-func swarmModels(ctx context.Context, api API, device, agent string) ([]provider.Model, error) {
-	models := func(cwd string) ([]provider.Model, error) {
-		return profileResult[[]provider.Model](rpc(ctx, api, device, agent, "", "models", Object{"fresh": true, "options": Object{"cwd": cwd}}))
+func swarmModels(ctx context.Context, api API, device, agent string) ([]Object, error) {
+	models := func(cwd string) ([]Object, error) {
+		return profileResult[[]Object](rpc(ctx, api, device, agent, "", "models", Object{"fresh": true, "options": Object{"cwd": cwd}}))
 	}
 	rows, err := models("")
 	if err != nil || len(rows) > 0 {

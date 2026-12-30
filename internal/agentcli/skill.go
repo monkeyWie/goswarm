@@ -27,12 +27,12 @@ func managed(content []byte) []byte {
 }
 
 // SyncSkills exposes a single rendered Skill through per-Agent directory links.
-func SyncSkills(enable bool) error {
-	_, err := syncSkills(enable)
+func SyncSkills(enable bool, claudeDirs ...string) error {
+	_, err := syncSkills(enable, claudeDirs...)
 	return err
 }
 
-func syncSkills(enable bool) (string, error) {
+func syncSkills(enable bool, claudeDirs ...string) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {
 		return "", os.ErrInvalid
@@ -45,10 +45,10 @@ func syncSkills(enable bool) (string, error) {
 		}
 		content = managed(content)
 	}
-	return reconcileSkills(home, content)
+	return reconcileSkills(home, content, append([]string{os.Getenv("CLAUDE_CONFIG_DIR")}, claudeDirs...)...)
 }
 
-func reconcileSkills(home string, content []byte) (string, error) {
+func reconcileSkills(home string, content []byte, claudeDirs ...string) (string, error) {
 	enable := content != nil
 	source := filepath.Join(home, ".goswarm", "skills", "goswarm")
 	path := filepath.Join(source, "SKILL.md")
@@ -58,8 +58,25 @@ func reconcileSkills(home string, content []byte) (string, error) {
 		}
 	}
 	var result error
-	for _, base := range []string{".agents", ".claude"} {
-		result = errors.Join(result, syncSkillLink(home, base, source, enable))
+	bases := []string{filepath.Join(home, ".agents"), filepath.Join(home, ".claude")}
+	seen := make(map[string]bool)
+	for _, base := range append(bases, claudeDirs...) {
+		if base == "" {
+			continue
+		}
+		if !filepath.IsAbs(base) {
+			if enable {
+				result = errors.Join(result, os.ErrInvalid)
+			}
+			continue
+		}
+		base = filepath.Clean(base)
+		if seen[base] || filepath.Join(base, "skills", "goswarm") == source {
+			continue
+		}
+		seen[base] = true
+		err := syncSkillLink(home, base, source, enable)
+		result = errors.Join(result, err)
 	}
 	// Remove links first. Never leave a live entry pointing at a deleted source.
 	if !enable && result == nil {
@@ -91,7 +108,36 @@ func skillDir(home string, create bool, parts ...string) (string, error) {
 }
 
 func syncSkillLink(home, base, source string, enable bool) error {
-	dir, err := skillDir(home, enable, base, "skills")
+	// Check every component below the home directory, including nested
+	// Claude configurations. For external roots, also check the nearest
+	// existing directory before creating missing configuration directories.
+	parent := home
+	rel, err := filepath.Rel(home, base)
+	if err != nil || !filepath.IsLocal(rel) {
+		parent = base
+		for {
+			info, err := os.Lstat(parent)
+			if err == nil {
+				if !info.IsDir() {
+					return os.ErrPermission
+				}
+				break
+			}
+			if !errors.Is(err, os.ErrNotExist) || filepath.Dir(parent) == parent {
+				return err
+			}
+			if !enable {
+				return nil
+			}
+			parent = filepath.Dir(parent)
+		}
+		rel, err = filepath.Rel(parent, base)
+		if err != nil {
+			return err
+		}
+	}
+	parts := strings.Split(rel, string(filepath.Separator))
+	dir, err := skillDir(parent, enable, append(parts, "skills")...)
 	if !enable && errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

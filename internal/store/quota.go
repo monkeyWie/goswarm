@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 
 	"github.com/monkeyWie/goswarm/internal/control"
+	"github.com/monkeyWie/goswarm/internal/provider"
 )
 
 // A single statement enforces both the host queue bound and session removal
@@ -48,6 +50,32 @@ func (d *DB) ListQuota(ctx context.Context, scope control.QuotaScope) ([]control
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func (d *DB) WaitingQuota(ctx context.Context, scope control.QuotaScope, id string) (control.QuotaJob, error) {
+	job, err := scanQuota(d.QueryRowContext(ctx, waitingQuotaSelect+" AND id=? AND "+quotaScopeWhere, id, scope.Provider, scope.Session))
+	if errors.Is(err, sql.ErrNoRows) {
+		return control.QuotaJob{}, provider.ErrTurnChanged
+	}
+	return job, err
+}
+
+func (d *DB) EditQuota(ctx context.Context, j control.QuotaJob, previous string) error {
+	payload, err := json.Marshal(j.Send)
+	if err != nil || len(payload) > 1<<20 {
+		return errors.New("待发送的消息过大")
+	}
+	result, err := d.ExecContext(ctx, `UPDATE quota_sends SET command=?,payload=?,preview=?
+ WHERE id=? AND command=? AND status='waiting' AND `+quotaScopeWhere+
+		` AND NOT EXISTS(SELECT 1 FROM removed_sessions r WHERE r.provider=quota_sends.provider AND r.session=quota_sends.session)`,
+		j.Send.ID, payload, j.Send.QuotaPreview(), j.ID, previous, j.Provider, j.Session)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return provider.ErrTurnChanged
+	}
+	return nil
 }
 
 func (d *DB) CancelQuota(ctx context.Context, scope control.QuotaScope, id string) error {
@@ -99,11 +127,18 @@ func (d *DB) UpcomingQuota(ctx context.Context) ([]control.QuotaDue, error) {
 	return items, rows.Err()
 }
 
+const waitingQuotaSelect = `SELECT id,command,provider,session,peer,grant_id,account_key,resets_at,attempts,payload
+	FROM quota_sends WHERE status='waiting'`
+
 func (d *DB) LoadQuota(ctx context.Context, command string) (control.QuotaJob, error) {
+	return scanQuota(d.QueryRowContext(ctx, waitingQuotaSelect+" AND command=?", command))
+}
+
+func scanQuota(row *sql.Row) (control.QuotaJob, error) {
 	var j control.QuotaJob
+	var command string
 	var payload []byte
-	err := d.QueryRowContext(ctx, `SELECT id,provider,session,peer,grant_id,account_key,resets_at,attempts,payload FROM quota_sends
-	WHERE command=? AND status='waiting'`, command).Scan(&j.ID, &j.Provider, &j.Session, &j.Peer, &j.Grant, &j.AccountKey, &j.ResetsAt, &j.Attempts, &payload)
+	err := row.Scan(&j.ID, &command, &j.Provider, &j.Session, &j.Peer, &j.Grant, &j.AccountKey, &j.ResetsAt, &j.Attempts, &payload)
 	if err != nil {
 		return j, err
 	}

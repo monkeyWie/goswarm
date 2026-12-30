@@ -17,7 +17,7 @@ export function legalLinks(locale: Locale) {
       return undefined;
     }
   };
-  const terms = resolve(process.env.NEXT_PUBLIC_TERMS_URL);
-  const privacy = resolve(process.env.NEXT_PUBLIC_PRIVACY_URL);
+  const terms = resolve(import.meta.env.VITE_TERMS_URL);
+  const privacy = resolve(import.meta.env.VITE_PRIVACY_URL);
   return terms && privacy ? { terms, privacy } : undefined;
 }

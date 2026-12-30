@@ -28,6 +28,8 @@ import (
 // Embedded runs the host in the caller's process. Calls go straight to the
 // dispatcher; there is no helper executable or local HTTP control listener.
 type Embedded struct {
+	ClaudeConfigDirs []string
+
 	Dispatcher *control.Dispatcher
 	Directory  *syncstate.Index
 	ctx        context.Context
@@ -51,10 +53,14 @@ func StartEmbedded(ctx context.Context, c config.Config, factories ...terminal.F
 	backend := codex.New(c, key, events.New(), attachments)
 	providers := map[string]provider.Provider{"codex-app": backend}
 	closers := []func() error{backend.Close}
+	var claudeDirs []string
 	for id, def := range agents.Catalog(c.Agents) {
 		if err := agents.Validate(id, def); err != nil {
 			log.Printf("Agent %s: %v", id, err)
 			continue
+		}
+		if dir := def.Env["CLAUDE_CONFIG_DIR"]; def.Protocol == "claude" && dir != "" {
+			claudeDirs = append(claudeDirs, dir)
 		}
 		p := agents.New(ctx, id, def, c.DataDir, attachments)
 		agents.UseZCodeLogin(p)
@@ -72,6 +78,7 @@ func StartEmbedded(ctx context.Context, c config.Config, factories ...terminal.F
 		}
 		return nil, err
 	}
+	r.ClaudeConfigDirs = claudeDirs
 	r.closers = append(r.closers, closers...)
 	return r, nil
 }

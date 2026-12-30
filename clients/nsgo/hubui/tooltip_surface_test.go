@@ -10,6 +10,42 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+func TestHoverPreviewWhileAnotherWindowIsKey(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("simulates two visible windows in the active app")
+	}
+	var focused *core.Signal[bool]
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		focused = core.NewSignal(cx, true)
+		hoverWindowFocused.Provide(cx, focused.Get)
+		return labelledIconButton(cx, "hint", "Workspace hint", lucide.Plus, func() {})
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Lifecycle: core.LifecycleActive}))
+	setFocus := func(key bool) {
+		app.Post(func() { focused.Set(key) })
+		app.Settle()
+	}
+	// The WebView takes the keyboard during the workspace's hover delay.
+	app.Hover("id:hint")
+	app.Advance(100 * time.Millisecond)
+	setFocus(false)
+	app.Advance(450 * time.Millisecond)
+	if app.Exists("text:Workspace hint") {
+		t.Fatal("delayed workspace hint opened over the preview")
+	}
+	setFocus(true)
+	if app.Exists("text:Workspace hint") {
+		t.Fatal("replayed the old hover on return")
+	}
+	app.HoverOut()
+	app.Hover("id:hint")
+	app.Advance(450 * time.Millisecond)
+	app.WaitFor("text:Workspace hint", time.Second)
+	setFocus(false)
+	if app.Exists("text:Workspace hint") {
+		t.Fatal("visible workspace hint survived the switch to the preview")
+	}
+}
+
 func TestHoverPreviewsRequireActiveWindow(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("drives simulated window lifecycle")

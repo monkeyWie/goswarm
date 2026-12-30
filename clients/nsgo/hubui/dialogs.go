@@ -20,12 +20,29 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/camera"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	qrcode "github.com/skip2/go-qrcode"
 )
 
 func (s *State) dialogView(cx *core.Scope, kind string) core.Node {
+	if kind == featureTourID {
+		return s.featureTour(cx)
+	}
+	if kind == "subscriptions" {
+		return s.subscriptionsDialog(cx, s.closeDialog)
+	}
+	if panel, ok := strings.CutPrefix(kind, "hosting-plans:"); ok {
+		return s.subscriptionsDialog(cx, func() { s.replaceDialog(panel) })
+	}
+	if kind == "connection-plans" {
+		// Keep the device list as the connection panel's own return destination.
+		return s.subscriptionsDialog(cx, func() { s.replaceDialog("connection-status") })
+	}
+	if kind == "queue-edit" && s.queueEditor != nil {
+		return s.queuedEditDialog(cx, s.queueEditor)
+	}
 	if kind == "quota-send" {
 		return s.quotaSendDialog(cx)
 	}
@@ -187,42 +204,14 @@ func (s *State) dialogView(cx *core.Scope, kind string) core.Node {
 		children = append(children, label(cx, l.CodexConnectGuideHint(), 12, true))
 		footer = []core.Node{button(cx, "session-help-done", l.DialogGotIt(), nil, "primary", close)}
 	case kind == "connect":
-		title = l.ConnectDeviceTitle()
-		_, origin := s.accountEndpoint()
-		service := core.NewSignal(cx, origin)
-		code := core.NewSignal(cx, "")
-		password := core.NewSignal(cx, "")
-		relay := core.NewSignal(cx, false)
-		if s.scanned != nil {
-			service.Set(str(s.scanned, "service"))
-			relay.Set(flag(s.scanned, "relayOnly"))
-			initialCode := str(s.scanned, "connectionId")
-			if initialCode == "" {
-				initialCode = str(s.scanned, "code")
-			}
-			code.Set(strings.NewReplacer(" ", "", "-", "").Replace(initialCode))
-		}
-		if !isWeb() {
-			children = append(children, field("connection-service", l.ServiceAddressHTTP(), service, false))
-		}
-		children = append(children, codeField(cx, "connection-code", l.PairingDeviceID(), code, nil, nil, nil), field("connection-password", l.AccessPasswordOptional(), password, true), ui.Checkbox{TestID: "relay-only", Text: l.NetworkRelayOnly(), Checked: relay.Get, OnChange: confirmRouteMode(cx, relay.Get, relay.Set)}, label(cx, l.TrustedDeviceCacheHint(), 12, true))
-		submit := button(cx, "connect-submit", l.ConnectDevice(), nil, "primary", func() {
-			p := Object{"service": strings.TrimRight(strings.TrimSpace(service.Get()), "/"), "code": code.Get(), "password": password.Get(), "relayOnly": relay.Get(), "name": s.clientName}
-			if s.scanned != nil {
-				p["public"] = s.scanned["public"]
-			}
-			s.scanned = nil
-			s.connect(p)
-		}).(core.View)
-		submit.Disabled = func() bool { return !completeCode(code.Get()) }
-		footer = append(footer, submit)
+		return s.pairingDialog(cx, d, close)
 	case kind == "service-settings" && !s.api.CanHost():
-		title = l.ConfigureService()
+		title = l.ServerSettings()
 		_, origin := s.accountEndpoint()
 		value := core.NewSignal(cx, origin)
 		normalized := func() string { return controllerServiceURL(value.Get()) }
-		children = append(children, formField(cx, l.LoginService(), loginField(formInput{
-			TestID: "server-url", Label: l.LoginService(), Placeholder: serviceOrigin(),
+		children = append(children, formField(cx, l.ServerAddress(), loginField(formInput{
+			TestID: "server-url", Label: l.ServerAddress(), Placeholder: serviceOrigin(),
 			Value: value.Get, OnChange: value.Set, NoAutoCorrect: true,
 		})), core.Show{When: func() bool { return normalized() == "" }, Then: func(cx *core.Scope) core.Node {
 			return label(cx, l.ServiceURLInvalid(), 13, true)
@@ -233,7 +222,16 @@ func (s *State) dialogView(cx *core.Scope, kind string) core.Node {
 			}
 		}).(core.View)
 		save.Disabled = func() bool { return normalized() == "" || s.loginPending() || s.actionPending("account-logout") }
-		footer = append(footer, save)
+		reset := button(cx, "restore-server", l.RestoreServer(), nil, "ghost", func() { value.Set(serviceOrigin()) }).(core.View)
+		reset.Disabled = func() bool { return value.Get() == serviceOrigin() }
+		d.Label = title
+		d.Style.Width = core.Pt(408)
+		d.Children, d.Footer = children, []core.Node{reset, save}
+		var tools []core.Node
+		if ui.Touch(cx) {
+			tools = append(tools, dialogCloseButton(cx, "dialog-service-settings-close", close))
+		}
+		return modalWithHeader(cx, d, dialogHeader(cx, "dialog-service-settings-close", title, close, tools...))
 	case kind == "service-settings" || kind == "password":
 		url := str(s.host, "serviceUrl")
 		if url == "" {
@@ -290,6 +288,15 @@ func (s *State) dialogView(cx *core.Scope, kind string) core.Node {
 		footer = nil
 	case kind == "draft-device" || kind == "draft-folder":
 		return core.Untracked(cx, func() core.Node { return s.destinationDialog(cx, d, kind, close) })
+	case kind == "desktop-setup":
+		title = l.SessionsDesktopSetup()
+		d.Style.Width = core.Pt(368)
+		children = append(children, s.desktopSetupSteps(cx))
+		footer = nil
+	case kind == "remote-agent-setup":
+		title = l.SessionsRemoteAgent()
+		children = append(children, label(cx, l.SettingsAgentHostHint(), 14, false))
+		footer = []core.Node{button(cx, "dialog-done", l.DialogDone(), nil, "primary", close)}
 	case kind == "devices":
 		return s.devicesDialog(cx, d, close)
 	case kind == "device":
@@ -444,7 +451,10 @@ func (s *State) dialogView(cx *core.Scope, kind string) core.Node {
 		title, footer = locales.For(cx).Downloads(), nil
 		children = []core.Node{s.downloadList(cx, func() core.Length { return core.Pct(100) })}
 	case kind == "scan":
-		return s.scanView(cx, close)
+		return scanView(cx, close, func(code Object) {
+			s.scanned = code
+			s.replaceDialog("connect")
+		})
 	case kind == "preview":
 		return s.imagePreview(cx, close)
 	default:
@@ -481,6 +491,46 @@ func pairingQRImage(cx *core.Scope, payload func() string, size core.Points) cor
 		}
 		return label(cx, locales.For(cx).PairingQRUnavailable(), 12, true)
 	})
+}
+
+func (s *State) desktopSetupSteps(cx *core.Scope) core.Node {
+	l := locales.For(cx)
+	step := func(icon func() *core.SVG, title string, detail core.Node) core.View {
+		mark := core.View{Style: core.Style{Width: core.Pt(32), Height: core.Pt(32), FlexShrink: core.NoShrink, CornerRadius: 16, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			StyleFunc: func() core.Style { return core.Style{Background: palette(cx).muted} },
+			Children:  []core.Node{glyph(cx, icon, 17)}}
+		lines := []core.Node{label(cx, title, 14, false)}
+		if detail != nil {
+			lines = append(lines, detail)
+		}
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(44), CornerRadius: 9, Padding: core.Symmetric(5, 0)},
+			Children: []core.Node{mark, core.View{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: lines}}}
+	}
+	// A short address is easier to type on the computer. Tapping the row
+	// opens the localized page directly on the current device.
+	address := strings.TrimPrefix(officialServiceOrigin, "https://") + "/download"
+	link := label(cx, address, 12, true)
+	link.Style.TextDecoration = core.TextDecorationUnderline
+	arrow := core.Icon{SVG: lucide.ArrowUpRight(), Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)},
+		StyleFunc: func() core.Style { return core.Style{Color: palette(cx).mutedText} }}
+	install := step(lucide.MonitorDown, l.SessionsInstallDesktop(), core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{link, arrow}})
+	install.TestID, install.Role = "open-desktop-download", core.RoleLink
+	install.Label, install.Hint = l.SessionsInstallDesktop(), l.SessionsDownloadPage()
+	install.StyleFunc = func() core.Style { return pressStyle(cx).Merge(core.Style{Cursor: core.CursorPointer}) }
+	install.OnPress = func(core.PressEvent) {
+		target := officialServiceOrigin + choose(i18n.Language(cx) == "zh-Hans", "/zh-CN/download", "/download")
+		cx.OpenURL(target, func(ok bool) {
+			if !ok {
+				s.showNotice(l.OpenRemoteDesktopFailed())
+			}
+		})
+	}
+	return core.View{TestID: "desktop-setup-steps", Style: core.Style{Gap: 8}, Children: []core.Node{
+		core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(15.5), Width: core.Pt(1), Top: core.Pt(28), Bottom: core.Pt(28)},
+			StyleFunc: func() core.Style { return core.Style{Background: palette(cx).border} }},
+		install, step(lucide.CircleUserRound, l.SessionsSignInDesktop(), nil),
+		step(lucide.Bot, l.SessionsEnableAgent(), label(cx, l.SessionsDesktopSync(), 12, true)),
+	}}
 }
 
 // Desktop dialogs keep dismissal in the header. Touch sheets use native gestures.
@@ -711,15 +761,34 @@ func (s *State) imagePreview(cx *core.Scope, close func()) core.Node {
 	actionWidth := core.NewSignal(cx, core.Points(0))
 	closeButton := tool(cx, "preview-close", l.PreviewCloseImage(), lucide.X, close)
 	photoFocus := new(core.Ref)
-	actions := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexShrink: core.Shrink(0)},
-		OnLayout: func(b core.Bounds) { actionWidth.Set(b.Size.Width) },
-		Children: []core.Node{reveal, download, screenButton, closeButton}}
-	leading := core.View{StyleFunc: func() core.Style {
-		width := actionWidth.Get()
-		if edgeToEdge() {
-			width = min(width, max(0, cx.Env().Window().Width-width-162))
+	actions := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style { return core.Style{Gap: choose(touch && !edgeToEdge(), core.Points(0), 8)} },
+		OnLayout:  func(b core.Bounds) { actionWidth.Set(b.Size.Width) },
+		Children: []core.Node{reveal, s.downloadButtonMenu(cx, download, func() {
+			if owner == s.key() && index.Get() < len(s.preview) {
+				s.startDownload(s.preview[index.Get()], downloadOrigin(ref), true)
+			}
+		}), screenButton, closeButton}}
+	name := func() string {
+		if len(s.preview) == 0 {
+			return ""
 		}
-		return core.Style{MinWidth: core.Pt(width)}
+		return str(s.preview[index.Get()], "name")
+	}
+	const titleSize = 13
+	const gap = 6
+	toolbarWidth := core.NewSignal(cx, core.Points(0))
+	leading := core.View{StyleFunc: func() core.Style {
+		// Balance the actions for short names. Give that space back to a
+		// longer filename before truncating it, keeping the page count visible.
+		width := toolbarWidth.Get()
+		if edgeToEdge() {
+			inset := cx.Env().SafeArea()
+			width -= inset.Left + inset.Right + 12
+		}
+		titleWidth := cx.MeasureText(name(), core.Font{Size: core.Points(titleSize * cx.Env().FontScale())}).Width
+		room := width - actionWidth.Get() - 2*gap - core.Points(titleWidth)
+		return core.Style{MinWidth: core.Pt(max(0, min(actionWidth.Get(), room))), FlexShrink: core.NoShrink}
 	}}
 	if count > 1 {
 		page := dynamicText(cx, func() string { return fmt.Sprintf("%d / %d", index.Get()+1, count) }, 12, true)
@@ -728,21 +797,30 @@ func (s *State) imagePreview(cx *core.Scope, close func()) core.Node {
 		}
 		leading.Children = []core.Node{page}
 	}
-	filename := dynamicText(cx, func() string {
-		if len(s.preview) == 0 {
-			return ""
-		}
-		return str(s.preview[index.Get()], "name")
-	}, 13, false)
+	filename := singleLine(cx, name, titleSize, false)
 	filename.TestID = "preview-filename"
+	filename.EllipsizeMode = core.EllipsizeMiddle
+	filename.Style.Width, filename.Style.TextAlign = core.Pct(100), core.TextAlignCenter
 	filename.StyleFunc = func() core.Style {
 		return core.Style{Color: choose(edgeToEdge(), core.RGB(0xffffff), palette(cx).foreground)}
 	}
-	filename.Style.WhiteSpace, filename.Style.TextAlign = core.WhiteSpaceNormal, core.TextAlignCenter
-	filename.Style.Width = core.Pct(100)
-	nameArea := core.Scroll{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0)},
-		StyleFunc: func() core.Style { return core.Style{MaxHeight: core.Pt(cx.Env().Window().Height * .2)} }, Children: []core.Node{filename}}
+	fullName := dynamicText(cx, name, titleSize, false)
+	fullName.TestID = "preview-full-name"
+	fullName.Style.WhiteSpace = core.WhiteSpaceNormal
+	fullName.StyleFunc = func() core.Style {
+		return core.Style{MaxWidth: core.Pt(tooltipMaxWidth(cx) - 2*tooltipInset), Color: palette(cx).foreground}
+	}
+	tip := tooltipCard(cx, fullName)
+	nameStyle := fill.Merge(core.Style{FlexBasis: core.Pt(0), JustifyContent: core.JustifyCenter})
+	var nameArea core.Node = core.View{Style: nameStyle, Tooltip: tip, Children: []core.Node{filename}}
+	if touch {
+		nameStyle.MinHeight = core.Pt(44)
+		nameArea = base.Popover{TestID: "preview-name-details", LabelFunc: name, Style: nameStyle,
+			Trigger: filename, Placement: core.PlaceBottom, Offset: tip.Offset, Margin: tip.Margin,
+			PopupStyle: tip.PopupStyle, PopupStyleFunc: tip.PopupStyleFunc, Children: tip.Children}
+	}
 	toolbar := row(leading, nameArea, actions).(core.View)
+	toolbar.Style.Gap = gap
 	toolbar.TestID = "preview-toolbar"
 	toolbar.StyleFunc = func() core.Style {
 		if !edgeToEdge() {
@@ -753,7 +831,10 @@ func (s *State) imagePreview(cx *core.Scope, close func()) core.Node {
 			Padding:   core.Edges{Top: inset.Top + 2, Left: inset.Left + 6, Right: inset.Right + 6, Bottom: 10},
 			Gradients: []core.Gradient{core.LinearGradient(180, core.RGB(0x000000).Faded(.72), core.RGB(0x000000).Faded(0))}}
 	}
-	toolbar.OnLayout = func(b core.Bounds) { toolbarHeight.Set(b.Size.Height) }
+	toolbar.OnLayout = func(b core.Bounds) {
+		toolbarWidth.Set(b.Size.Width)
+		toolbarHeight.Set(b.Size.Height)
+	}
 	content := core.Dynamic(func(cx *core.Scope) core.Node {
 		if len(s.preview) == 0 {
 			return nil
@@ -857,7 +938,7 @@ func (s *State) imagePreview(cx *core.Scope, close func()) core.Node {
 					Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 				}, Children: []core.Node{
 					core.View{Style: core.Style{Width: core.Pt(38), Height: core.Pt(38), CornerRadius: 19, Background: core.RGB(0).Faded(.55), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{
-						ui.Spinner{TestID: "preview-loading", Label: locales.For(cx).PreviewLoading(), Size: 20, LineWidth: 2, Tint: func() core.Color { return core.RGB(0xffffff) }},
+						loadingRing{id: "preview-loading", label: locales.For(cx).PreviewLoading(), size: 20, tint: func() core.Color { return core.RGB(0xffffff) }},
 					}},
 				}}
 			}}
@@ -877,7 +958,9 @@ func (s *State) imagePreview(cx *core.Scope, close func()) core.Node {
 			if cx.Env().Desktop() && !s.mobileClient {
 				copyError := core.NewSignal(cx, "")
 				copyItem := copyImageMenuItem(func() { s.copyImage(a, original.GetUntracked(), copyError) })
-				items := attachmentMenuActions(copyItem, canReveal, func() { s.revealAttachment(a) }, func() { s.download(a, downloadOrigin(ref)) })
+				items := s.attachmentMenuActions(cx, copyItem, canReveal, func() { s.revealAttachment(a) },
+					func() { s.download(a, downloadOrigin(ref)) },
+					func() { s.startDownload(a, downloadOrigin(ref), true) })
 				imageView = ui.ContextMenu{TestID: "preview-image-menu", Style: imageStyle,
 					Trigger: core.View{Style: imageStyle, Children: []core.Node{surface, imageCopyErrorIndicator(cx, copyError)}}, Children: items}
 			}
@@ -979,7 +1062,7 @@ func (s *State) imagePreview(cx *core.Scope, close func()) core.Node {
 	}, Children: []core.Node{core.Show{When: showTools, Then: func(*core.Scope) core.Node { return toolbar }}, gallery, hint}}
 }
 
-func (s *State) scanPhoto(cx *core.Scope, done func(string)) {
+func scanPhoto(cx *core.Scope, acceptCode func(Object), done func(string)) {
 	l := locales.For(cx)
 	accept := func(files []core.PickedFile) {
 		if len(files) == 0 {
@@ -1000,7 +1083,7 @@ func (s *State) scanPhoto(cx *core.Scope, done func(string)) {
 					return
 				}
 				for _, c := range codes {
-					if s.acceptQR(string(c.Payload)) {
+					if acceptQR(string(c.Payload), acceptCode) {
 						return
 					}
 				}
@@ -1010,7 +1093,7 @@ func (s *State) scanPhoto(cx *core.Scope, done func(string)) {
 	}
 	cx.PickImages(core.PickOptions{Limit: 1}, accept)
 }
-func (s *State) acceptQR(code string) bool {
+func acceptQR(code string, accept func(Object)) bool {
 	if !strings.HasPrefix(code, "goswarm2:") {
 		return false
 	}
@@ -1022,7 +1105,6 @@ func (s *State) acceptQR(code string) bool {
 	if json.Unmarshal(b, &v) != nil || str(v, "service") == "" || str(v, "connectionId") == "" || str(v, "public") == "" {
 		return false
 	}
-	s.scanned = v
-	s.dialog.Set("connect")
+	accept(v)
 	return true
 }

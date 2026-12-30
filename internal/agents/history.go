@@ -46,8 +46,11 @@ func (p *Provider) restoreDirectory(ctx context.Context) error {
 		if err = json.Unmarshal(raw, &ref); err != nil {
 			return err
 		}
-		s := &session{Named: ref.Named, NativeID: ref.NativeID, Imported: ref.Imported, acpSettings: ref.ACPSettings, persisted: true, revision: revision, start: ref.NextTurn}
+		s := &session{Named: ref.Named, NativeID: ref.NativeID, Imported: ref.Imported, claude: ref.Claude, acpSettings: ref.ACPSettings, persisted: true, revision: revision, start: ref.NextTurn}
 		s.Session = ref.Session
+		if p.def.Protocol == "claude" {
+			s.Session.SourceKind = p.sessionSourceKind(ref.NativeID)
+		}
 		s.pending, s.paused = ref.Pending, len(ref.Pending) > 0
 		if len(project) > 0 {
 			if err := json.Unmarshal(project, &s.Session.Project); err != nil {
@@ -91,7 +94,7 @@ func fields(v any) (persistence.Object, error) {
 
 // Called with p.mu held. Only dirty item bodies cross the encoding boundary.
 func (p *Provider) historyPatch(s *session) (persistence.HistoryPatch, error) {
-	meta, err := fields(sessionRef{Pending: s.pending, Named: s.Named, Session: s.Session, NativeID: s.NativeID, Imported: s.Imported, ACPSettings: s.acpSettings})
+	meta, err := fields(sessionRef{Pending: s.pending, Named: s.Named, Session: s.Session, NativeID: s.NativeID, Imported: s.Imported, Claude: s.claude, ACPSettings: s.acpSettings})
 	if err != nil {
 		return persistence.HistoryPatch{}, err
 	}

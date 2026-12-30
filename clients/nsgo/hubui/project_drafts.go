@@ -167,8 +167,9 @@ func (s *State) warnUnsupportedDraftAttachment() {
 func (s *State) loadProjectModels(d *projectDraft, refresh bool) {
 	key := composerDestination{d.Target, d.Agent, d.Path}
 	if !refresh {
-		// A cached list is usable at once; a stale one refreshes on its own.
-		if models, ok := s.draftModels.lookup(s.api, key); ok {
+		// A fork may follow a login change. Refresh even a recent list
+		// without holding up the picker.
+		if models, ok := s.draftModels.lookupForDraft(s.api, key, d.History != nil); ok {
 			s.applyProjectModels(d, models, nil)
 			s.changed()
 			return
@@ -264,9 +265,15 @@ func (s *State) bindProjectDraft(d *projectDraft) {
 	}
 	s.pendingSends[d.key()] = "prepare"
 	first := draftState{References: s.references(false), Text: s.draft.GetUntracked(), Model: s.model, Uploads: slices.Clone(s.uploads)}
+	options := Object{"cwd": d.Path, "model": d.Model}
+	if d.History != nil {
+		// The displayed default can include a provider or account channel.
+		// Only an explicit choice should override the new runtime's default.
+		first.Model = d.Model
+		options["portableFork"] = true
+	}
 	target, agent := d.Target, d.Agent
 	owner, projectID := d.ProjectAgent, d.ProjectID
-	options := Object{"cwd": d.Path, "model": d.Model}
 	if id := d.nativeProjectID(); id != "" {
 		options["projectId"] = id
 	}

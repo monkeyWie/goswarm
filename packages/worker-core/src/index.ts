@@ -3,6 +3,7 @@ export {
   externalRelays,
   relayWebSocketEndpoint,
 } from "./external-relay";
+export { validEndpoint } from "./endpoint";
 export { handleConsole } from "./console";
 import { stunServers } from "./stun-servers";
 import { drizzle } from "drizzle-orm/d1";
@@ -205,7 +206,19 @@ async function rateLimit(
   limit: number,
 ): Promise<void> {
   const ip = request.headers.get("CF-Connecting-IP") || "local";
-  const keyHash = await hash(key + ":" + ip);
+  const bucket = key + ":" + ip;
+  const edge =
+    limit <= 20
+      ? env.RATE_LIMIT_20
+      : limit <= 60
+        ? env.RATE_LIMIT_60
+        : undefined;
+  if (edge) {
+    if (!(await edge.limit({ key: bucket })).success)
+      throw new APIError("RATE_LIMITED", "操作过于频繁，请稍后重试", 429);
+    return;
+  }
+  const keyHash = await hash(bucket);
   const result = await roomCall(env, "rate:" + keyHash, "/limit", { limit });
   if (!result.ok)
     throw new APIError("RATE_LIMITED", "操作过于频繁，请稍后重试", 429);

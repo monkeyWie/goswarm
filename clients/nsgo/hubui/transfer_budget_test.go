@@ -352,7 +352,7 @@ func TestDownloadQueuesAreScopedPerConnection(t *testing.T) {
 	var s *State
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		s = newState(cx, api)
-		s.downloads.pick = func(_ *core.Scope, done func(string, error)) { done(dir, nil) }
+		s.downloads.usePicker(func(_ *core.Scope, done func(string, error)) { done(dir, nil) })
 		return core.View{Style: fill, Children: []core.Node{s.downloadButton(cx)}}
 	})
 	startDL := func(target, id string) {

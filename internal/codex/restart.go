@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
+	"github.com/monkeyWie/goswarm/internal/rpc"
 	"github.com/monkeyWie/goswarm/internal/system"
 )
 
@@ -21,6 +23,7 @@ func (p *Provider) RestartRuntime(ctx context.Context) error {
 	defer cancel()
 	p.mu.Lock()
 	c, endpoint := p.client, p.endpoint
+	active := maps.Clone(p.runtimes)
 	p.mu.Unlock()
 	if c == nil || !c.Alive() {
 		return errors.New("Codex 后台连接已变化，请等待重新连接后重试")
@@ -32,9 +35,22 @@ func (p *Provider) RestartRuntime(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	switch endpoint {
+	if len(active) == 0 {
+		active = map[*rpc.Client]privateExecutor{c: {endpoint: endpoint}}
+	}
+	for client, state := range active {
+		if err := p.stopExecutor(ctx, cli, client, state); err != nil {
+			return err
+		}
+	}
+	p.clearRoute("service")
+	return p.connectAppServer(ctx)
+}
+
+func (p *Provider) stopExecutor(ctx context.Context, cli string, c *rpc.Client, state privateExecutor) error {
+	switch state.endpoint {
 	case "local-socket":
-		path, err := privateSocketPath(p.cfg.DataDir)
+		path, err := privateSocketPath(p.cfg.DataDir, state.slot)
 		if err != nil {
 			return err
 		}
@@ -55,6 +71,6 @@ func (p *Provider) RestartRuntime(ctx context.Context) error {
 	case <-timer.C:
 		return errors.New("Codex 后台仍在退出，请稍后查看状态")
 	}
-	p.clearRoute("service")
-	return p.connectAppServer(ctx)
+	p.clearRuntime(c)
+	return nil
 }

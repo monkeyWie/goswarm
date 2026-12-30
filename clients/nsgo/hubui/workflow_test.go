@@ -48,7 +48,7 @@ func TestWorkflowLayout(t *testing.T) {
 func workflowFixtureLinks() []Object {
 	var links []Object
 	add := func(key, title, state, agent, device, session string, deps ...string) {
-		links = append(links, Object{"id": "id-" + key, "workflow": "release", "node": key, "title": title, "order": len(links), "dependsOn": deps,
+		links = append(links, Object{"id": "id-" + key, "workflow": "release", "workflowTitle": "验证同步逻辑的变更", "node": key, "title": title, "order": len(links), "dependsOn": deps,
 			"parentAgent": "codex-app", "parentSession": "build", "parentTurn": "fixture", "agent": agent, "target": device, "session": session, "state": state})
 	}
 	add("plan", "制定验证方案", "completed", "codex-app", "local", "plan-child")
@@ -101,7 +101,7 @@ func checkWorkflow(t *testing.T, theme string, phone bool) {
 	}
 	header := globalBounds(app.Find("id:" + toggle))
 	folded := globalBounds(app.Find(panel))
-	title := globalBounds(app.Find("id:" + toggle + " >> text:协同任务"))
+	title := globalBounds(app.Find("id:" + toggle + " >> text:验证同步逻辑的变更"))
 	progress := globalBounds(app.Find("id:" + toggle + " >> id:workflow-agents"))
 	if folded.Size.Height != activityCardHeight || title.Origin.Y+title.Size.Height > progress.Origin.Y || title.Origin.X != progress.Origin.X {
 		t.Fatalf("workflow header %v, title %v, progress %v", header, title, progress)
@@ -169,7 +169,7 @@ func checkWorkflow(t *testing.T, theme string, phone bool) {
 	app.WaitFor("id:workflow-graph-release", 2*time.Second)
 	activateTestControl(app, toggle)
 	app.WaitForGone("id:workflow-graph-release", time.Second)
-	if collapsed := globalBounds(app.Find(panel)); collapsed.Size.Height != folded.Size.Height || collapsed.Size.Width >= expanded.Size.Width || app.Find("id:"+toggle).Props.Expanded {
+	if collapsed := globalBounds(app.Find(panel)); collapsed.Size != folded.Size || collapsed.Size.Width >= expanded.Size.Width || app.Find("id:"+toggle).Props.Expanded {
 		t.Fatalf("workflow did not collapse to a compact card: %v", collapsed)
 	}
 }
@@ -183,5 +183,58 @@ func TestWorkflowAgentOrder(t *testing.T) {
 	}
 	if agents := workflowAgents(cards); !slices.Equal(agents, []string{"codex-app", "antigravity", "zcode"}) {
 		t.Fatal(agents)
+	}
+}
+
+func TestWorkflowPair(t *testing.T) {
+	for _, tc := range []struct {
+		theme, locale, title string
+		width                core.Points
+	}{
+		{"dark", "zh-Hans", "设计远程访问面板", 820},
+		{"light", "en", "Verify offline recovery for unsent messages after reconnect", 320},
+	} {
+		t.Run(tc.theme, func(t *testing.T) {
+			links := workflowFixtureLinks()[1:3]
+			for _, link := range links {
+				link["dependsOn"], link["state"], link["workflowTitle"] = nil, "completed", tc.title
+			}
+			links[0]["agent"] = "antigravity"
+			app := startRenderedView(t, func(cx *core.Scope) core.Node {
+				s := workspaceLayoutFixture(cx)
+				s.setAppearance(tc.theme)
+				cx.SetLocale(tc.locale)
+				s.selected = s.sessions[0]
+				s.setDelegationLinks(links)
+				s.rebuildMessages()
+				return core.View{Style: fill.Merge(core.Style{JustifyContent: core.JustifyCenter, Background: palette(cx).background}), Children: []core.Node{s.activityBar(cx, "fixture")}}
+			}, nsgotest.Size(tc.width, 320), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+			const toggle = "id:delegation-toggle-release"
+			app.WaitFor(toggle, time.Second)
+			header := app.Find(toggle)
+			if !strings.HasPrefix(header.Props.Label, tc.title+" · ") || strings.Contains(header.Props.Label, "审查代码") {
+				t.Fatal(header.Props.Label)
+			}
+			title := globalBounds(app.Find(toggle + " >> text:" + tc.title))
+			icons := globalBounds(app.Find("id:workflow-agents"))
+			status := globalBounds(app.Find("id:workflow-result"))
+			card := globalBounds(app.Find("id:delegation-group-release"))
+			if card.Size.Height != activityCardHeight || card.Origin.X+card.Size.Width > tc.width || title.Origin.X != icons.Origin.X || title.Origin.Y+title.Size.Height > icons.Origin.Y || title.Origin.X+title.Size.Width > status.Origin.X {
+				t.Fatalf("workflow heading overlaps: %v %v %v %v", card, title, icons, status)
+			}
+			app.Screenshot("workflow-summary-" + tc.theme)
+			if nsgotest.Target() == "" {
+				app.Hover("id:workflow-title")
+				app.Advance(500 * time.Millisecond)
+				app.WaitFor("id:task-tooltip-text", time.Second)
+				if got := app.Find("id:task-tooltip-text").Text; got != tc.title {
+					t.Fatalf("tooltip %q, want %q", got, tc.title)
+				}
+				app.HoverOut()
+			}
+			activateTestControl(app, "delegation-toggle-release")
+			app.WaitFor("id:delegation-id-test", 2*time.Second)
+			app.Find("id:delegation-id-review >> text:审查代码")
+		})
 	}
 }

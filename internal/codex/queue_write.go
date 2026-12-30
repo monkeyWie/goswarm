@@ -15,10 +15,11 @@ var _ provider.InputQueue = (*Provider)(nil)
 func (p *Provider) queueClient(id string) (*rpc.Client, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !safeThreadID(id) || p.client == nil || !p.client.Alive() {
+	c := p.threadBackendLocked(id)
+	if !safeThreadID(id) || c == nil || !c.Alive() {
 		return nil, provider.ErrUnavailable
 	}
-	return p.client, nil
+	return c, nil
 }
 
 func (p *Provider) Enqueue(ctx context.Context, id, turn, text string, attachments []string) error {

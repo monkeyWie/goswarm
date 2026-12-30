@@ -64,6 +64,52 @@ func lockedConversation(t *testing.T, f API, width core.Points, fork, dark bool)
 	return app, s
 }
 
+func TestClaudeReadOnlyGuidance(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, hint string
+		width            core.Points
+		dark             bool
+	}{
+		{"code-phone", "custom", "请在 Claude Desktop 查看是否需要确认。", 320, true},
+		{"cowork-desktop", "cowork", "这里只能查看 Cowork 历史。请在 Claude Desktop 中继续对话。", 960, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := newLockedChatAPI()
+			app := startRenderedView(t, func(cx *core.Scope) core.Node {
+				cx.SetTheme(core.DefaultTheme())
+				s := newState(cx, api)
+				s.setAppearance(choose(tc.dark, "dark", "light"))
+				s.width.Set(tc.width)
+				s.target, s.selected = "demo-device", Object{"id": "demo-chat", "providerId": "claude-code", "sourceKind": tc.kind, "writeAccess": "readOnly"}
+				s.devices = []Object{{"id": s.target, "connected": true}}
+				s.providers = []Object{{"id": "claude-code", "capabilities": Object{"send": true}}}
+				s.applyCataloguePage("claude-code", []Object{s.selected}, true)
+				return s.conversation(cx, tc.width < compactBreakpoint)
+			}, nsgotest.Size(tc.width, 720), nsgotest.Environment(core.Environment{Locale: "zh-CN", Dark: tc.dark}))
+			app.Settle()
+			hint := globalBounds(app.Find("text:" + tc.hint))
+			card := globalBounds(app.Find("id:locked-composer"))
+			if hint.Size.Height <= 0 || hint.Origin.X+hint.Size.Width > card.Origin.X+card.Size.Width || hint.Origin.Y+hint.Size.Height > card.Origin.Y+card.Size.Height {
+				t.Fatalf("hint outside card %v %v", hint, card)
+			}
+			app.Screenshot("claude-locked-" + tc.name)
+			if tc.kind == "cowork" {
+				if app.Exists("id:retry-chat") || app.Exists("id:chat-input") {
+					t.Fatal("Cowork offered a write or retry")
+				}
+				return
+			}
+			retry := globalBounds(app.Find("id:retry-chat"))
+			if retry.Origin.Y < hint.Origin.Y+hint.Size.Height {
+				t.Fatal("retry overlaps hint")
+			}
+			app.Press("id:retry-chat")
+			api.retries <- nil
+			app.WaitFor("id:chat-input", 2*time.Second)
+		})
+	}
+}
+
 func TestRestoredCodexComposerWaitsForLiveWriterCheck(t *testing.T) {
 	for _, cachedLock := range []bool{true, false} {
 		t.Run(choose(cachedLock, "cached-locked", "cached-writable"), func(t *testing.T) {

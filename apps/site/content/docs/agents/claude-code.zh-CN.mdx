@@ -1,11 +1,11 @@
 ---
 title: Claude Code
-description: 先登录 Claude Code，再安装供 Goswarm 连接的适配器。
+description: 连接本机 Claude Code CLI，查看和继续已有会话。
 ---
 
 ## 安装并登录 Claude Code
 
-能在终端运行 `claude` 并正常对话，可以跳到下一步。否则按 [Anthropic 官方指南](https://code.claude.com/docs/en/quickstart) 安装。
+如果能在终端运行 `claude` 并正常对话，可以跳到下一步。在 macOS 和 Windows 上，也可以打开 Claude Desktop 的 **Code** 页面，等待 Claude Code 下载完成。否则按 [Anthropic 官方指南](https://code.claude.com/docs/en/quickstart) 安装。
 
 **macOS 或 Linux**
 
@@ -21,24 +21,22 @@ irm https://claude.ai/install.ps1 | iex
 
 打开新终端，运行 `claude`，按提示登录。要切换账号，在 Claude Code 里输入 `/login`。
 
-## 安装适配器
-
-安装 [Node.js](https://nodejs.org/) 22 或更新版本，然后在终端安装 [Claude Agent ACP](https://github.com/agentclientprotocol/claude-agent-acp)。
-
-```sh
-npm install -g @agentclientprotocol/claude-agent-acp
-```
-
-在 macOS 或 Linux 运行 `command -v claude-agent-acp`，应能看到安装路径。Windows 用户请看下方的 npm 配置说明。
-
 ## 在 Goswarm 中启用
 
-1. 在安装 Claude Code 的电脑上完全退出 Goswarm，再重新打开。
-2. 进入 **设置 → Agent 管理**，找到 **Claude Code**。默认已开启，之前关闭过就打开开关。
-3. 新建会话，选中这台电脑和工作目录，点击输入框里的模型选择器，选择 **Claude Code**。发送“只回复 OK”，收到回复就能用了。
+1. 安装后重启这台电脑上的 Goswarm。在 **设置 → Agent 管理** 中启用 **Claude Code**。
+2. 新建会话，选择电脑和工作目录，再从模型选择器选择 **Claude Code**。Goswarm 直接运行 `claude`。
+3. 如果仍显示“安装”，在 Agent 设置中填写可执行文件的完整路径。Windows 请使用 `claude.exe`。
 
-## 遇到问题
+## 继续已有会话
 
-如果 `claude` 可用但仍显示“安装”，检查 `claude-agent-acp`。Goswarm 启动的是这个适配器。编辑配置时保留 `CLAUDE_AGENT_ACP_EXPERIMENTAL_V2=0`。
+Goswarm 从 `~/.claude/projects` 读取本机会话。若使用独立配置目录，在 Agent 的环境变量中将 `CLAUDE_CONFIG_DIR` 设为相同的绝对路径。刷新列表后，新记录最多需要约一分钟才能显示。
 
-Windows 上若只找到 `.cmd`，按 [Windows npm 配置](/docs/agents/acp#windows-npm) 选择 `node.exe`，脚本路径为 `@agentclientprotocol/claude-agent-acp/dist/index.js`。
+打开会话只会读取历史。发送时，Goswarm 在原工作目录使用原会话 ID 继续对话。请先在终端或 Claude Desktop 中结束该会话，避免同时写入。
+
+在 macOS 和 Windows 上，保存在 CLI 项目目录中的本地 Code 会话可以在 Goswarm 中继续。Desktop 显示会话忙碌或等待确认时，Goswarm 会暂时将它设为只读。请在 Desktop 中处理提示后重试。在 Goswarm 发起的任务可以在这里审批工具请求和停止执行。发送前请确认 CLI 的账号、网关和权限模式。
+
+默认配置还会列出本地 Cowork 会话，仅供查看。设置独立的 `CLAUDE_CONFIG_DIR` 后，列表会隐藏 Cowork 会话。
+
+## 使用第三方网关
+
+Goswarm 沿用 CLI 的设置。只在某个终端中导出的变量可能无法传给桌面应用。请按 [Claude Code 网关指南](https://code.claude.com/docs/en/llm-gateway-connect) 配置用户级设置。Claude Desktop 的[第三方推理配置](https://code.claude.com/docs/en/llm-gateway-connect#desktop-app)需要单独设置。

@@ -39,7 +39,9 @@ type Provider struct {
 	broker           *events.Broker
 	mu               sync.Mutex
 	endpoint         string
-	loaded           map[string]bool
+	loaded           map[string]*rpc.Client
+	runtimes         map[*rpc.Client]privateExecutor
+	reconnect        bool
 	client           *rpc.Client
 	ready            chan struct{}
 	created          map[string]*rpc.Client
@@ -79,14 +81,19 @@ func (p *Provider) Close() error {
 	p.connectMu.Lock()
 	defer p.connectMu.Unlock()
 	p.mu.Lock()
-	c, b := p.client, p.ipc
-	p.client = nil
+	c, b, runtimes := p.client, p.ipc, p.runtimes
+	p.client, p.runtimes, p.reconnect = nil, nil, false
 	p.notifyReadyWaitersLocked()
 	p.ipc = nil
 	p.created, p.loaded = nil, nil
 	p.composerSettings = nil
 	p.pending = map[string]pending{}
 	p.mu.Unlock()
+	for other := range runtimes {
+		if other != c {
+			_ = other.Close()
+		}
+	}
 	if c != nil {
 		_ = c.Close()
 		select {
@@ -143,7 +150,10 @@ func (p *Provider) Status(ctx context.Context) provider.Status {
 // It never launches an external Codex application or a shared CLI daemon.
 func (p *Provider) AutoConnect(ctx context.Context) error {
 	s := p.Status(ctx)
-	if s.Ready() || !s.Installed || s.State == "unsupported" {
+	p.mu.Lock()
+	reconnect := p.reconnect
+	p.mu.Unlock()
+	if s.Ready() && !reconnect || !s.Installed || s.State == "unsupported" {
 		return nil
 	}
 	err := p.Start(ctx)
@@ -171,8 +181,15 @@ func (p *Provider) session(t thread) provider.Session {
 }
 
 func (p *Provider) call(ctx context.Context, method string, params, out any) error {
+	var id string
+	switch args := params.(type) {
+	case map[string]any:
+		id, _ = args["threadId"].(string)
+	case map[string]string:
+		id = args["threadId"]
+	}
 	p.mu.Lock()
-	c := p.client
+	c := p.threadBackendLocked(id)
 	p.mu.Unlock()
 	if c == nil || !c.Alive() {
 		return provider.ErrUnavailable
@@ -436,6 +453,22 @@ func (p *Provider) transcript(ctx context.Context, id, cursor string) (provider.
 	}
 	return out, nil
 }
+
+// The public summary consists of ordered paragraphs. Use the same projection
+// for live events, App follower revisions and completed history.
+func displaySummary(parts []string) string {
+	var body strings.Builder
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			if body.Len() != 0 {
+				body.WriteString("\n\n")
+			}
+			body.WriteString(part)
+		}
+	}
+	return body.String()
+}
+
 func normalizeTurn(raw json.RawMessage) provider.Turn {
 	var t struct {
 		Error                      turnError
@@ -523,11 +556,7 @@ func normalizeTurn(raw json.RawMessage) provider.Turn {
 			// reasoning.content has a different shape from user input and must
 			// never be used as a fallback for the visible generation status.
 			item.Text = ""
-			for _, summary := range i.Summary {
-				if summary = strings.TrimSpace(summary); summary != "" {
-					item.ReasoningSummary = summary
-				}
-			}
+			item.ReasoningSummary = displaySummary(i.Summary)
 		case "contextCompaction":
 			item.Role, item.Text = "system", ""
 		case "functionCallOutput", "hookPrompt", "enteredReviewMode", "exitedReviewMode", "steered":
@@ -617,7 +646,7 @@ func (p *Provider) create(ctx context.Context, o provider.CreateOptions, workspa
 			params["cwd"] = roots[0]
 		}
 		params["projectId"], params["runtimeWorkspaceRoots"] = project.ID, roots
-		session, err := p.createThread(ctx, params, "")
+		session, err := p.createThread(ctx, params, "", o.PortableFork)
 		if err != nil {
 			return provider.Session{}, err
 		}
@@ -625,7 +654,7 @@ func (p *Provider) create(ctx context.Context, o provider.CreateOptions, workspa
 		session.ProjectAssigned = true
 		return session, nil
 	}
-	return p.createThread(ctx, params, "")
+	return p.createThread(ctx, params, "", o.PortableFork)
 }
 
 func (p *Provider) RenameSession(ctx context.Context, id, title string) error {
@@ -633,7 +662,7 @@ func (p *Provider) RenameSession(ctx context.Context, id, title string) error {
 		return errors.New("无效 Codex 会话 ID")
 	}
 	p.mu.Lock()
-	client := p.client
+	client := p.threadBackendLocked(id)
 	p.mu.Unlock()
 	if client == nil || !client.Alive() {
 		return provider.ErrUnavailable
@@ -645,20 +674,23 @@ func (p *Provider) ForkSession(ctx context.Context, source string) (provider.Ses
 	if !safeThreadID(source) {
 		return provider.Session{}, errors.New("无效 Codex 会话 ID")
 	}
-	return p.createThread(ctx, map[string]any{"threadId": source, "excludeTurns": true}, source)
+	return p.createThread(ctx, map[string]any{"threadId": source, "excludeTurns": true, "deferGoalContinuation": true}, source, false)
 }
 
-func (p *Provider) createThread(ctx context.Context, params map[string]any, source string) (provider.Session, error) {
+func (p *Provider) createThread(ctx context.Context, params map[string]any, source string, portableFork bool) (provider.Session, error) {
 	method := "thread/start"
 	if source != "" {
 		method = "thread/fork"
 	}
-	p.mu.Lock()
-	c := p.client
-	p.mu.Unlock()
-	if c == nil || !c.Alive() {
-		return provider.Session{}, provider.ErrUnavailable
+	c, err := p.creationBackend(ctx, source != "" || portableFork)
+	if err != nil {
+		return provider.Session{}, err
 	}
+	release, err := p.reserveCreation(c)
+	if err != nil {
+		return provider.Session{}, err
+	}
+	defer release()
 	var out struct {
 		Thread                thread
 		RuntimeWorkspaceRoots []string
@@ -682,7 +714,7 @@ func (p *Provider) createThread(ctx context.Context, params map[string]any, sour
 	}
 	p.mu.Lock()
 	b := p.ipc
-	if p.client == c {
+	if p.attachedLocked(c) {
 		if p.created == nil {
 			p.created = make(map[string]*rpc.Client)
 		}
@@ -703,15 +735,15 @@ func (p *Provider) createThread(ctx context.Context, params map[string]any, sour
 func (p *Provider) isCreatedThread(id string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.client != nil && p.created[id] == p.client && p.client.Alive()
+	return p.attachedLocked(p.created[id])
 }
 
 // Only this private server's in-memory catalogue authorizes reattachment.
 func (p *Provider) loadedRuntimeClient(id string) *rpc.Client {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.loaded[id] && p.client != nil && p.client.Alive() {
-		return p.client
+	if c := p.loaded[id]; p.attachedLocked(c) {
+		return c
 	}
 	return nil
 }
@@ -735,7 +767,7 @@ func (p *Provider) rejoinLoaded(ctx context.Context, id string) (*rpc.Client, er
 		return client, err
 	default:
 		p.mu.Lock()
-		if p.client == c {
+		if p.loaded[id] == c {
 			delete(p.loaded, id)
 		}
 		p.mu.Unlock()
@@ -750,7 +782,7 @@ func unmaterializedTurns(err error, id string) bool {
 
 func (p *Provider) threadClient(ctx context.Context, id string) (*rpc.Client, error) {
 	p.mu.Lock()
-	c := p.client
+	c := p.threadBackendLocked(id)
 	created := c != nil && p.created[id] == c
 	p.mu.Unlock()
 	if c == nil || !c.Alive() {
@@ -775,7 +807,7 @@ func (p *Provider) resumeThread(ctx context.Context, c *rpc.Client, id string) (
 
 func (p *Provider) registerSubscription(c *rpc.Client, id string, resumed json.RawMessage, empty bool) (*rpc.Client, error) {
 	p.mu.Lock()
-	if p.client != c || empty && !p.loaded[id] && p.created[id] != c {
+	if !p.attachedLocked(c) || empty && p.loaded[id] != c && p.created[id] != c {
 		p.mu.Unlock()
 		return nil, provider.ErrUnavailable
 	}
@@ -1104,6 +1136,24 @@ func (p *Provider) hidePending(id string) {
 	}
 }
 func (p *Provider) observe(m rpc.Message, reply func(context.Context, any) error) {
+	p.observeFrom(nil, m, reply)
+}
+
+func (p *Provider) observeFrom(c *rpc.Client, m rpc.Message, reply func(context.Context, any) error) {
+	if c != nil && (m.Method == "thread/closed" || m.Method == "thread/settings/updated" || len(m.ID) != 0) {
+		var meta struct{ ThreadID string }
+		if json.Unmarshal(m.Params, &meta) == nil && meta.ThreadID != "" {
+			p.mu.Lock()
+			owner := p.created[meta.ThreadID]
+			if owner == nil {
+				owner = p.loaded[meta.ThreadID]
+			}
+			p.mu.Unlock()
+			if owner != nil && owner != c {
+				return
+			}
+		}
+	}
 	switch m.Method {
 	case "account/updated":
 		p.usageCache.Invalidate()
@@ -1178,7 +1228,7 @@ func (p *Provider) resolvePending(route string, m rpc.Message) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for id, a := range p.pending {
-		resolved := m.Method == "serverRequest/resolved" && a.route == route && a.requestID == string(meta.RequestID)
+		resolved := m.Method == "serverRequest/resolved" && a.route == route && a.approval.SessionID == meta.ThreadID && a.requestID == string(meta.RequestID)
 		completed := m.Method == "turn/completed" && meta.Turn.ID != "" && a.approval.SessionID == meta.ThreadID && a.approval.TurnID == meta.Turn.ID && a.approval.Method != asyncQuestionMethod
 		closed := m.Method == "thread/closed" && (a.route == route || route == "service" && a.route == serverQuestionRoute) && a.approval.SessionID == meta.ThreadID
 		if resolved || completed || closed {

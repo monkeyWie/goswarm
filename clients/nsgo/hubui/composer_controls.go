@@ -281,6 +281,10 @@ func (s *State) writeComposerChoice(control, value string) {
 		c := s.composerControl(control)
 		switch {
 		case effortControl(c):
+			if d.History != nil {
+				// Effort choices belong to the model the user saw.
+				d.Model = s.model
+			}
 			d.Effort = value
 		case str(c, "kind") == "permission":
 			d.PermissionControl, d.Permission = control, value

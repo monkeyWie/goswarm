@@ -34,7 +34,7 @@ const result = spawnSync(
   {
     cwd: root,
     stdio: "inherit",
-    env: process.env,
+    env: { ...process.env, GOSWARM_SITE_CONSOLE: String(!selfHosted) },
   },
 );
 if (result.status !== 0) process.exit(result.status ?? 1);
@@ -50,8 +50,6 @@ const { boot, data, lazy } = config.wasmChunks;
 const modules = [config, ...boot, ...Object.values(lazy ?? {})];
 const chunks = [...modules.map((m) => m.wasmGzip), ...data.map((d) => d.gzip)];
 for (const file of [
-  "nsgo.json",
-  config.loader,
   config.exec,
   config.worker,
   ...Object.values(config.resources ?? {}),
@@ -62,19 +60,41 @@ for (const file of [
 ]) {
   cpSync(join(built, file), join(assets, file));
 }
-const css = readFileSync(
-  join(root, "apps/site/components/console-loading.css"),
+// Keep the observer module-local, leaving fetch for the rest of the app untouched.
+// The loader and its observation code share one content-addressed URL.
+const loader = [
+  readFileSync(join(root, "clients/nsgo/web/download.mjs"), "utf8"),
+  readFileSync(join(built, config.loader), "utf8"),
+].join("\n");
+config.loader =
+  "nsgo." +
+  createHash("sha256").update(loader).digest("hex").slice(0, 10) +
+  ".js";
+writeFileSync(join(assets, config.loader), loader);
+writeFileSync(join(assets, "nsgo.json"), JSON.stringify(config));
+// Lazy modules load after startup and must not be included in the denominator.
+const downloads = Object.fromEntries(
+  [
+    config.wasmGzip,
+    ...boot.map((m) => m.wasmGzip),
+    ...data.map((d) => d.gzip),
+  ].map((name) => [name, statSync(join(assets, name)).size]),
 );
-const cssFile =
-  "loading." +
-  createHash("sha256").update(css).digest("hex").slice(0, 10) +
-  ".css";
-writeFileSync(join(assets, cssFile), css);
+const mark = readFileSync(join(root, "apps/site/public/studio/mark.svg"));
+const css = [
+  ':root{--goswarm-mark:url("data:image/svg+xml;base64,' +
+    mark.toString("base64") +
+    '")}',
+  ...["loading-mark.css", "console-loading.css"].map((name) =>
+    readFileSync(join(root, "apps/site/components", name), "utf8"),
+  ),
+].join("\n");
 cpSync(join(root, "apps/site/app/icon.png"), join(assets, "icon.png"));
 const html = readFileSync(join(root, "clients/nsgo/web/index.html"), "utf8")
   .replace("__LOADER__", config.loader)
   .replace("__PRIMARY__", config.wasmGzip)
-  .replace("__LOADING_CSS__", cssFile)
+  .replace("__LOADING_CSS__", () => css)
+  .replace("__DOWNLOAD_SIZES__", JSON.stringify(downloads))
   .replace(
     "__NSGO_CONFIG__",
     JSON.stringify(config).replaceAll("<", "\\u003c"),

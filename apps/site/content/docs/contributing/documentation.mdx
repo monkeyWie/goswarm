@@ -5,7 +5,7 @@ description: Edit Markdown/MDX in the repository and review it with code.
 
 ## Content location and languages
 
-User documentation lives in `apps/site/content/docs/`, built with Fumadocs MDX and Next.js. Use ordinary Markdown in `.mdx`; add JSX only for components such as cards and callouts.
+User documentation lives in `apps/site/content/docs/`, built with Fumadocs MDX and TanStack Start. Use ordinary Markdown in `.mdx`; add JSX only for components such as cards and callouts.
 
 English uses `page.mdx`; Simplified Chinese uses `page.zh-CN.mdx`. Each language has matching sidebar metadata (`meta.json` / `meta.zh-CN.json`). Keep slugs and code examples aligned. Missing translations return 404 rather than silently showing another language.
 
@@ -48,6 +48,6 @@ pnpm --filter @goswarm/site check
 SITE_URL=https://goswarm.example.com pnpm build:site
 ```
 
-With the website Worker running using `--config apps/site/wrangler.jsonc`, execute `pnpm exec tsx scripts/platform/smoke-site.mts http://localhost:8787` to check bilingual links, unknown-page 404s, localized search and SEO output. The separate official website CI runs these checks too.
+With the website Worker running using `pnpm --filter @goswarm/site preview --port 8787`, execute `pnpm exec tsx scripts/platform/smoke-site.mts http://localhost:8787` to check bilingual links, unknown-page 404s, localized search and SEO output. The separate official website CI runs these checks too.
 
 Check desktop, narrow screens, dark mode, language switching and search after UI changes. Documentation PRs follow the same checks as code.

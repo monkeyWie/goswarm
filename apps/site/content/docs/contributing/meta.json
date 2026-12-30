@@ -1,4 +1,11 @@
 {
   "title": "Contributing",
-  "pages": ["index", "development", "standards", "providers", "documentation"]
+  "pages": [
+    "index",
+    "development",
+    "social-login",
+    "standards",
+    "providers",
+    "documentation"
+  ]
 }

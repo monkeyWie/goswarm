@@ -89,6 +89,30 @@ func (p *Provider) enrichSessionActivity(ctx context.Context, sessions []provide
 		if ss.ID == "" || filepath.Base(ss.ID) != ss.ID || ss.ID == "." || ss.ID == ".." {
 			continue
 		}
+		// thread/list only knows the live status of its own executor.
+		p.mu.Lock()
+		owner := p.threadBackendLocked(ss.ID)
+		other := owner != nil && owner != p.client
+		p.mu.Unlock()
+		if other {
+			ss.Status = "unknown"
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				continue
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				defer func() { <-slots }()
+				var meta struct{ Thread thread }
+				if owner.Call(ctx, "thread/read", map[string]string{"threadId": ss.ID}, &meta) == nil && meta.Thread.ID == ss.ID {
+					ss.Status = meta.Thread.session().Status
+					ss.WriteAccess = provider.WriteAllowed
+				}
+			}()
+			continue
+		}
 		if b.owns(ss.ID) || ss.Status != "notLoaded" && p.loadedRuntimeClient(ss.ID) != nil {
 			ss.WriteAccess = provider.WriteAllowed
 			continue // The private backend owns this thread and its list status.

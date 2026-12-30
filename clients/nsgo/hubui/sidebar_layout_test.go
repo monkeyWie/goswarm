@@ -45,6 +45,72 @@ func workspaceLayoutFixture(cx *core.Scope) *State {
 	return s
 }
 
+func TestSidebarBrand(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("uses simulated platform and title bar settings")
+	}
+	for _, os := range []core.OS{core.OSMacOS, core.OSWindows, core.OSLinux, core.OSWeb, core.OSIOS, core.OSAndroid} {
+		t.Run(string(os), func(t *testing.T) {
+			mobile := os == core.OSIOS || os == core.OSAndroid
+			env := core.Environment{OS: os, Idiom: choose(mobile, core.IdiomPhone, core.IdiomDesktop)}
+			if os == core.OSMacOS {
+				env.TitleBar.Left = 84
+			}
+			var s *State
+			app := startRenderedView(t, func(cx *core.Scope) core.Node {
+				s = workspaceLayoutFixture(cx)
+				s.sessionWidth.Set(260)
+				return s.workspaceView(cx)
+			}, nsgotest.Size(1060, 800), nsgotest.Environment(env))
+			check := func() {
+				t.Helper()
+				brand := app.Find("id:brand-home")
+				if len(brand.Children) == 0 || brand.Children[0].Bounds().Size.Width != 20 {
+					t.Fatal("missing 20-point sidebar mark")
+				}
+				if app.Exists("id:brand-home >> text:Goswarm") != (os != core.OSMacOS) {
+					t.Fatal("unexpected sidebar name visibility")
+				}
+				if mobile && brand.Bounds().Size.Height < 44 {
+					t.Fatal("sidebar home button is too short for touch")
+				}
+				if app.Exists("id:toggle-sidebar") {
+					b := globalBounds(brand)
+					if b.Origin.X+b.Size.Width > globalBounds(app.Find("id:toggle-sidebar")).Origin.X {
+						t.Fatal("sidebar brand overlaps navigation")
+					}
+				}
+			}
+			check()
+			if mobile {
+				app.Resize(320, 720)
+				app.Press("id:mobile-menu")
+				app.WaitFor("id:session-sidebar", time.Second)
+				app.Advance(time.Second)
+				check()
+			} else {
+				app.Post(func() { s.sessionWidth.Set(360) })
+				env.FullScreen = true
+				app.SetEnvironment(env)
+				app.Settle()
+				check()
+				app.Hover("id:brand-home")
+				app.Advance(450 * time.Millisecond)
+				if count := len(app.Query(`text:"Goswarm"`)); count != 1 {
+					t.Fatalf("hover should show the name exactly once, got %d", count)
+				}
+				app.HoverOut()
+				app.Advance(450 * time.Millisecond)
+				if os == core.OSMacOS && app.Exists(`text:"Goswarm"`) {
+					t.Fatal("Mac tooltip stayed open")
+				}
+			}
+			app.Press("id:brand-home")
+			app.WaitFor("id:home-input", time.Second)
+		})
+	}
+}
+
 func TestSidebarTogglePreservesWorkspace(t *testing.T) {
 	var s *State
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {

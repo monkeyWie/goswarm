@@ -159,7 +159,7 @@ func TestPhoneDownloadFromCachedAgentLink(t *testing.T) {
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		s := newState(cx, api)
 		s.target, s.selected = "remote", Object{"providerId": agent, "id": session}
-		s.downloads.pick = func(_ *core.Scope, done func(string, error)) { pick = done }
+		s.downloads.usePicker(func(_ *core.Scope, done func(string, error)) { pick = done })
 		message := Message{ID: turn + "|" + item, Turn: turn, Role: "assistant", Text: text}
 		return core.View{Style: fill, Children: []core.Node{s.message(cx, func() Message { return message }), s.downloadButton(cx)}}
 	}, nsgotest.Size(360, 780), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}))
@@ -206,4 +206,67 @@ func TestInlineImageFromArchivedExportWithoutMetadata(t *testing.T) {
 	app.Press(selector)
 	app.WaitFor("id:preview-image", time.Second)
 	app.WaitUntil(3*time.Second, func() bool { return bytes.Equal(app.Find("id:preview-image").Image.Source.Data, data) })
+}
+
+func TestReopenUnavailableImageLinks(t *testing.T) {
+	const agent, session = "codex-app", "chat"
+	dir := t.TempDir()
+	store := assets.New(t.TempDir())
+	body := ""
+	originals := make([][]byte, 2)
+	for i, name := range []string{"inline.png", "linked.png"} {
+		file := filepath.Join(dir, name)
+		originals[i] = gridPhotoPNG(t, 200+i*40, 160)
+		if err := os.WriteFile(file, originals[i], 0600); err != nil {
+			t.Fatal(err)
+		}
+		body += choose(i == 0, "!", "") + "[" + name + "](<" + filepath.ToSlash(file) + ">)\n\n"
+	}
+	item := provider.Item{ID: "answer", Type: "agentMessage", Role: "assistant", Text: body}
+	store.ExportMessageLinks(t.Context(), assets.Scope(agent, session), t.TempDir(), "turn", &item, nil)
+	m := Message{ID: "turn|answer", Role: "assistant", Turn: "turn", Text: body}
+	for _, a := range item.Attachments {
+		m.Attachments = append(m.Attachments, Object{"id": a.ID, "source": a.Source, "name": a.Name, "kind": "image", "inline": a.Inline, "state": "unavailable"})
+	}
+	if len(m.Attachments) != 2 {
+		t.Fatal("fixture requires both an embedded image and a regular link")
+	}
+	api := &linkHost{demoAPI: newDemoAPI(), host: &control.Dispatcher{Providers: map[string]provider.Provider{agent: codex.New(config.Config{}, "", nil, store)}, Assets: store}}
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := newState(cx, api)
+		s.target, s.selected = "remote", Object{"id": session, "providerId": agent}
+		return core.View{Style: fill, Children: []core.Node{s.message(cx, func() Message { return m }), core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })}}
+	}, nsgotest.Size(360, 740), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}))
+	for _, a := range item.Attachments {
+		app.WaitFor("id:attachment-"+a.ID, 3*time.Second)
+	}
+	for i, a := range item.Attachments {
+		selector := "id:attachment-" + a.ID
+		if app.Exists("id:image-" + a.ID) {
+			selector = "id:image-" + a.ID
+		}
+		app.PressAt(selector, core.Point{X: 22, Y: 22})
+		app.WaitFor("id:preview-image", 3*time.Second)
+		app.Find(fmt.Sprintf("text:%d / 2", i+1))
+		app.WaitUntil(3*time.Second, func() bool { return bytes.Equal(app.Find("id:preview-image").Image.Source.Data, originals[i]) })
+		app.Press("id:preview-close")
+	}
+	if app.Exists("id:retry-linked-image") {
+		t.Fatal("a stale failed attachment still appears in the message")
+	}
+}
+
+func TestOverBudgetImageShowsDownload(t *testing.T) {
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := newState(cx, newDemoAPI())
+		m := Message{ID: "turn|answer", Role: "assistant", Turn: "turn", Text: "![Screenshot](screenshot.png)", Attachments: []Object{
+			{"id": "large", "state": "ready", "name": "screenshot.png", "kind": "image", "size": 2048, "width": 8000, "height": 6001, "inline": true, "source": "screenshot.png"},
+		}}
+		return core.View{Style: fill, Children: []core.Node{s.message(cx, func() Message { return m })}}
+	}, nsgotest.Size(740, 420), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.WaitFor("id:attachment-name-large", time.Second)
+	if app.Exists("id:attachment-files-turn|answer") || app.Exists("id:retry-linked-image") {
+		t.Fatal("expected one in-place file card")
+	}
+	app.Find("id:download-large")
 }

@@ -3,7 +3,6 @@ package hubui
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 type usageSource struct {
 	target, id, name string
 	revision         int64
+	snapshotOnly     bool
 }
 type usageEntry struct {
 	usageSource
@@ -37,89 +37,124 @@ func (s *State) usageSources() []usageSource {
 	var sources []usageSource
 	for _, device := range s.devices {
 		target := str(device, "id")
-		if !s.connectionReady(target) {
-			continue
-		}
+		connected := s.connectionReady(target)
 		agents := s.workspace(target).providers
 		if target == "local" && len(s.localProviders) > 0 {
 			agents = s.localProviders
 		}
+		// A paired device can be offline or still loading its catalogue when
+		// the controller starts. Only its own persisted meters are eligible.
+		var cached []string
+		if !connected || len(agents) == 0 {
+			for route, u := range s.usageSnapshots {
+				if route.target == target && len(u.Windows) > 0 {
+					cached = append(cached, route.provider)
+				}
+			}
+			slices.Sort(cached)
+		}
 		for _, p := range agents {
-			if agentAvailable(p) && flag(object(p["capabilities"]), "usage") {
-				id := str(p, "id")
-				name := cmp.Or(str(p, "name"), s.providerName(target, id))
-				sources = append(sources, usageSource{target, id, name, number(p, "usageRevision")})
+			id := str(p, "id")
+			if p["enabled"] == false {
+				continue
+			}
+			live := connected && agentAvailable(p) && flag(object(p["capabilities"]), "usage")
+			if !live && len(s.usageSnapshots[usageRoute{target, id}].Windows) == 0 {
+				continue
+			}
+			sources = append(sources, usageSource{target: target, id: id, name: cmp.Or(str(p, "name"), s.providerName(target, id)), revision: number(p, "usageRevision"), snapshotOnly: !live})
+		}
+		for _, id := range cached {
+			if !slices.ContainsFunc(agents, func(p Object) bool { return str(p, "id") == id }) {
+				sources = append(sources, usageSource{target: target, id: id, name: s.providerName(target, id), snapshotOnly: true})
 			}
 		}
 	}
 	return sources
 }
 
-func (v usageView) plans() ([]usageEntry, bool) {
-	var plans []usageEntry
-	byAccount := map[string]int{}
-	failed := false
-	for _, entry := range v.entries {
-		// Only a missing plan needs panel-level recovery. Cached cards own
-		// their refresh warning, including transport failures.
-		failed = failed || entry.failed && entry.empty()
-		if entry.AccountKey != "" {
-			account := entry.id + "|" + entry.AccountKey
-			if i, ok := byAccount[account]; ok {
-				prev := plans[i]
-				if prev.empty() || len(entry.Windows) > 0 && (len(prev.Windows) == 0 || entry.ObservedAt > prev.ObservedAt) {
-					plans[i] = entry
-				}
-				if entry.ObservedAt == prev.ObservedAt {
-					plans[i].failed = prev.failed || entry.failed
-				}
-				plans[i].loading = prev.loading || entry.loading
-				continue
-			}
-			byAccount[account] = len(plans)
-		}
-		plans = append(plans, entry)
-	}
-	return slices.DeleteFunc(plans, usageEntry.empty), failed
-}
-
-// displayPlans keeps available Agents visible immediately while their quota is
-// still loading, collapsing multi-device entries for one provider into a single
-// skeleton card until distinct accounts resolve.
+// A failed lookup without an identity or reading is not evidence of a
+// second subscription. Keep one fallback only if the Agent has no plans.
 func (v usageView) displayPlans() ([]usageEntry, bool) {
-	resolved, failed := v.plans()
-	byProvider := map[string][]usageEntry{}
-	for _, plan := range resolved {
-		byProvider[plan.id] = append(byProvider[plan.id], plan)
-	}
-	pendingProvider := map[string]bool{}
-	var order []usageSource
-	seen := map[string]bool{}
+	var order []string
+	byAgent := map[string][]usageEntry{}
 	for _, entry := range v.entries {
-		if entry.loading {
-			pendingProvider[entry.id] = true
-		}
-		if !seen[entry.id] {
-			seen[entry.id] = true
-			order = append(order, entry.usageSource)
-		}
-	}
-	var items []usageEntry
-	for _, src := range order {
-		plans := byProvider[src.id]
-		if len(plans) > 0 {
-			items = append(items, plans...)
+		// Codex returns an empty successful read for non-ChatGPT logins,
+		// including API keys. A ChatGPT snapshot always has an observation time.
+		if entry.id == "codex-app" && !entry.loading && !entry.failed && !entry.NeedsRead &&
+			entry.ObservedAt == 0 && entry.Issue == "" && !entry.hasPlan() {
 			continue
 		}
-		if pendingProvider[src.id] {
-			items = append(items, usageEntry{usageSource: src, loading: true})
+		if _, seen := byAgent[entry.id]; !seen {
+			order = append(order, entry.id)
+		}
+		byAgent[entry.id] = append(byAgent[entry.id], entry)
+	}
+	slices.SortStableFunc(order, provider.CompareDefaultOrder)
+	var plans []usageEntry
+	partial := false
+	for _, id := range order {
+		entries := byAgent[id]
+		first := len(plans)
+		byAccount := map[string]int{}
+		fallback := usageEntry{usageSource: entries[0].usageSource}
+		for _, entry := range entries {
+			if !entry.hasPlan() {
+				fallback.loading = fallback.loading || entry.loading
+				fallback.failed = fallback.failed || entry.failed
+				if entry.Issue != "" && fallback.Issue == "" {
+					fallback.usageSource, fallback.Usage = entry.usageSource, entry.Usage
+				}
+				continue
+			}
+			if entry.AccountKey != "" {
+				if i, ok := byAccount[entry.AccountKey]; ok {
+					prev := plans[i]
+					if prev.empty() || len(entry.Windows) > 0 && (len(prev.Windows) == 0 || entry.ObservedAt > prev.ObservedAt ||
+						entry.ObservedAt == prev.ObservedAt && prev.snapshotOnly && !entry.snapshotOnly) {
+						plans[i] = entry
+					}
+					if entry.ObservedAt == prev.ObservedAt {
+						plans[i].failed = prev.failed || entry.failed
+					}
+					plans[i].loading = prev.loading || entry.loading
+					continue
+				}
+				byAccount[entry.AccountKey] = len(plans)
+			}
+			plans = append(plans, entry)
+		}
+		if len(plans) == first {
+			if fallback.loading || fallback.failed || fallback.Issue != "" {
+				plans = append(plans, fallback)
+			}
+		} else if fallback.failed {
+			// An unidentified device failed alongside a known account. Don't
+			// attach its warning to the other device's successful reading.
+			partial = true
 		}
 	}
-	return items, failed
+	return plans, partial
+}
+
+func (e usageEntry) hasPlan() bool {
+	return e.AccountKey != "" || e.Account != "" || e.Plan != "" || len(e.Windows) > 0
 }
 
 func (e usageEntry) empty() bool {
 	return len(e.Windows) == 0 && e.Plan == "" && e.Issue == ""
+}
+
+// The freshest copy may come from another device on the next refresh.
+type usageIdentity struct {
+	agent, account, target string
+}
+
+func (p usageEntry) identity() usageIdentity {
+	if p.AccountKey != "" {
+		return usageIdentity{agent: p.id, account: p.AccountKey}
+	}
+	return usageIdentity{agent: p.id, target: p.target}
 }
 
 func (s *State) usageButton(cx *core.Scope) core.Node {
@@ -145,7 +180,7 @@ func (s *State) usageButton(cx *core.Scope) core.Node {
 		now := time.Now()
 		for _, source := range sources {
 			r := usageRoute{source.target, source.id}
-			item := usageEntry{usageSource: source, Usage: s.usageSnapshots[r], loading: s.usageNeedsRead(source, manual, now)}
+			item := usageEntry{usageSource: source, Usage: s.usageSnapshots[r], loading: !source.snapshotOnly && s.usageNeedsRead(source, manual, now)}
 			if item.loading {
 				v.pending++
 			}
@@ -168,9 +203,8 @@ func (s *State) usageButton(cx *core.Scope) core.Node {
 				}
 				item.loading = false
 				item.failed = !ok
-				if !s.connectionReady(item.target) {
-					item.Usage = provider.Usage{}
-				} else if !ok {
+				if !s.connectionReady(item.target) || !ok {
+					item.failed = true
 					item.Usage = s.usageSnapshots[usageRoute{item.target, item.id}]
 				} else {
 					route := usageRoute{item.target, item.id}
@@ -208,9 +242,10 @@ func (s *State) usageButton(cx *core.Scope) core.Node {
 			state.Set(&usageView{})
 		}
 	}
-	headerAction := func(cx *core.Scope, id, title string, icon func() *core.SVG, size core.Points, disabled func() bool, onPress func()) core.View {
-		btn := labelledIconButton(cx, id, title, icon, onPress).(core.View)
-		btn.Disabled = disabled
+	headerAction := func(cx *core.Scope, id string, title func() string, icon core.Node, size core.Points, onPress func()) core.View {
+		btn := button(cx, id, "", nil, "ghost", onPress).(core.View)
+		btn.LabelFunc = title
+		btn.Tooltip = tooltipCard(cx, dynamicText(cx, title, 12, false))
 		btn.Style.Width, btn.Style.Height, btn.Style.MinHeight = core.Pt(size), core.Pt(size), core.Pt(size)
 		btn.Style.Padding, btn.Style.CornerRadius = core.All(0), 8
 		btn.StyleFunc = func() core.Style {
@@ -219,51 +254,71 @@ func (s *State) usageButton(cx *core.Scope) core.Node {
 				Color:        c.mutedText,
 				Hover:        &core.Style{Background: c.muted, Color: c.foreground},
 				Active:       &core.Style{Background: c.selected, Color: c.foreground},
-				Disabled:     &core.Style{Color: c.mutedText, Opacity: core.Alpha(.34)},
+				Disabled:     &core.Style{Color: c.mutedText, Opacity: core.Alpha(.8)},
 				FocusVisible: &core.Style{OutlineWidth: 2, OutlineColor: c.focus},
 			}
 		}
-		btn.Children = []core.Node{glyph(cx, icon, 15)}
+		btn.Children = []core.Node{icon}
 		return btn
 	}
 	body := func(cx *core.Scope, phone bool) core.Node {
-		pad := core.Edges{Top: 12, Bottom: 14, Left: 14, Right: 14}
+		pad := core.Edges{Top: 10, Bottom: 12, Left: 16, Right: 16}
 		if phone {
-			pad = core.Edges{Top: 4, Bottom: 8}
+			pad = core.Edges{Top: 4, Bottom: 8, Right: 12}
 		}
-		return core.Dynamic(func(cx *core.Scope) core.Node {
-			items, failed := state.Get().displayPlans()
-			if len(items) == 0 {
-				return s.usageEmptyState(cx, failed, manualRefresh)
+		return core.Func(func(cx *core.Scope) core.Node {
+			// Only the countdown text observes the panel clock.
+			now := core.NewSignal(cx, cx.WallTime())
+			cx.Effect(func() {
+				_ = now.Get()
+				cx.AfterFunc(time.Minute, func() { now.Set(cx.WallTime()) })
+			})
+			type usagePage struct {
+				items   []usageEntry
+				partial bool
 			}
-			rows := make([]core.Node, 0, len(items)+1)
-			for i, plan := range items {
-				rows = append(rows, s.planView(cx, plan, i))
-			}
-			if failed && !busy() {
-				warn := ui.Icon(lucide.TriangleAlert, 13, func() core.Color { return cx.Palette().Warning })
-				note := label(cx, m.UsageStale(), 12, true)
-				rows = append(rows, core.View{
-					Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, Padding: core.Edges{Top: 4, Bottom: 2}},
-					Children: []core.Node{warn, note},
+			page := core.NewMemoFunc(cx, func() usagePage {
+				items, partial := state.Get().displayPlans()
+				return usagePage{items, partial}
+			}, nil)
+			items := func() []usageEntry { return page.Get().items }
+			return core.Show{When: func() bool { return len(items()) != 0 }, Then: func(cx *core.Scope) core.Node {
+				rows := core.Each(items, usageEntry.identity, func(cx *core.Scope, get func() usageEntry, index func() int) core.Node {
+					divider := core.Show{When: func() bool { return index() > 0 }, Then: func(cx *core.Scope) core.Node { return usageDivider(cx) }}
+					plan := core.Dynamic(func(cx *core.Scope) core.Node {
+						return s.planView(cx, get(), now.Get)
+					})
+					return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{divider, plan}}
 				})
-			}
-			return core.View{Style: core.Style{Padding: pad, Gap: 10}, Children: rows}
+				stale := core.Show{When: func() bool { return page.Get().partial && !busy() }, Then: func(cx *core.Scope) core.Node {
+					return row(ui.Icon(lucide.TriangleAlert, 13, func() core.Color { return cx.Palette().Warning }), label(cx, m.UsageStale(), 12, true))
+				}}
+				return core.View{Style: core.Style{Padding: pad, Gap: 10}, Children: []core.Node{rows, stale}}
+			}, Else: func(cx *core.Scope) core.Node {
+				return s.usageEmptyState(cx)
+			}}
 		})
 	}
 	trigger := sidebarIconButton(cx, "usage", m.UsageTitle(), lucide.ChartNoAxesColumn, func() { setOpen(true, base.ReasonTriggerPress) })
 	// Keep pointer events in the panel even when its contents resize.
 	return core.Group{trigger, core.Dynamic(func(cx *core.Scope) core.Node {
 		win := cx.Env().Window()
-		phone := win.Width < 430
-		btnSize := choose(phone, core.Points(40), 30)
-		heading := label(cx, m.UsageTitle(), 15, false)
+		phone := win.Width < 430 || cx.Env().Idiom() == core.IdiomPhone
+		btnSize := choose(phone, core.Points(44), 28)
+		heading := label(cx, m.UsagePanelTitle(), 14, false)
 		heading.Role, heading.Style.FontWeight = core.RoleHeader, core.FontWeightSemibold
-		refreshButton := headerAction(cx, "usage-refresh", m.UsageRefresh(), lucide.RefreshCw, btnSize, busy, manualRefresh)
-		closeButton := headerAction(cx, "usage-close", m.CloseDialog(), lucide.X, btnSize, nil, func() { setOpen(false, base.ReasonCancel) })
-		divider := core.View{Style: core.Style{Height: core.Pt(1), FlexShrink: core.Shrink(0)}, StyleFunc: func() core.Style {
-			return core.Style{Background: palette(cx).border.Faded(.7)}
-		}}
+		refreshLabel := func() string { return choose(busy(), m.UsageRefreshing(), m.UsageRefresh()) }
+		refreshIcon := core.Show{When: busy, Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID:   "usage-refreshing",
+				Style:    core.Style{Animated: s.loadingMotion.join(cx)},
+				Children: []core.Node{glyph(cx, lucide.RefreshCw, 15)},
+			}
+		}, Else: func(cx *core.Scope) core.Node { return glyph(cx, lucide.RefreshCw, 15) }}
+		refreshButton := headerAction(cx, "usage-refresh", refreshLabel, refreshIcon, btnSize, manualRefresh)
+		refreshButton.Busy, refreshButton.Disabled = busy, busy
+		closeButton := headerAction(cx, "usage-close", m.CloseDialog, glyph(cx, lucide.X, 15), btnSize, func() { setOpen(false, base.ReasonTriggerPress) })
+		divider := usageDivider(cx)
 		if phone {
 			header := core.View{
 				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Top: 0, Bottom: 2}, FlexShrink: core.Shrink(0)},
@@ -271,7 +326,7 @@ func (s *State) usageButton(cx *core.Scope) core.Node {
 			}
 			scroll := core.Scroll{
 				TestID:   "usage-plans",
-				Style:    core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), MaxHeight: core.Pt(min(520, win.Height*.68))},
+				Style:    core.Style{Margin: core.Edges{Right: -12}, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), MaxHeight: core.Pt(min(520, win.Height*.68))},
 				Children: []core.Node{body(cx, true)},
 			}
 			return bottomSheet(cx, base.Sheet{
@@ -282,26 +337,22 @@ func (s *State) usageButton(cx *core.Scope) core.Node {
 				Children:     []core.Node{header, divider, scroll},
 			})
 		}
-		panelWidth := min(388, win.Width-24)
+		panelWidth := min(336, win.Width-24)
 		header := core.View{
-			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Top: 14, Bottom: 12, Left: 18, Right: 14}, FlexShrink: core.Shrink(0)},
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Top: 8, Bottom: 8, Left: 16, Right: 10}, FlexShrink: core.Shrink(0)},
 			Children: []core.Node{heading, spacer(), refreshButton, closeButton},
 		}
 		scroll := core.Scroll{
-			TestID: "usage-plans",
-			StyleFunc: func() core.Style {
-				w := min(388, cx.Env().Window().Width-24)
-				return core.Style{Width: core.Pt(w - 2), MaxHeight: core.Pt(min(540, cx.Env().Window().Height*.66))}
-			},
+			TestID:   "usage-plans",
+			Style:    core.Style{Width: core.Pt(panelWidth - 2), MaxHeight: core.Pt(min(540, win.Height*.76))},
 			Children: []core.Node{body(cx, false)},
 		}
 		panelStyle := func() core.Style {
 			c := palette(cx)
-			w := min(388, cx.Env().Window().Width-24)
 			shadowAlpha := choose(cx.Dark(), float32(.44), .12)
 			ambientAlpha := choose(cx.Dark(), float32(.26), .05)
 			return core.Style{
-				Width:       core.Pt(w),
+				Width:       core.Pt(panelWidth),
 				Background:  c.elevated,
 				BorderColor: c.border,
 				Shadows: []core.BoxShadow{
@@ -325,267 +376,197 @@ func (s *State) usageButton(cx *core.Scope) core.Node {
 	})}
 }
 
-func (s *State) usageEmptyState(cx *core.Scope, failed bool, retry func()) core.Node {
-	m := locales.For(cx)
-	iconFn := lucide.ChartNoAxesColumn
-	text := m.UsageEmpty()
-	if failed {
-		iconFn = lucide.CircleAlert
-		text = m.UsageFailed()
-	}
+func (s *State) usageEmptyState(cx *core.Scope) core.Node {
 	badge := core.View{
 		Style: core.Style{Width: core.Pt(40), Height: core.Pt(40), CornerRadius: 999, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: palette(cx).muted}
 		},
-		Children: []core.Node{ui.Icon(iconFn, 18, func() core.Color { return palette(cx).mutedText })},
+		Children: []core.Node{ui.Icon(lucide.ChartNoAxesColumn, 18, func() core.Color { return palette(cx).mutedText })},
 	}
-	message := label(cx, text, 13, true)
+	message := label(cx, locales.For(cx).UsageEmpty(), 13, true)
 	message.Style.TextAlign = core.TextAlignCenter
-	children := []core.Node{badge, message}
-	if failed {
-		children = append(children, button(cx, "usage-retry", m.RetryChat(), nil, "outline", retry))
-	}
 	return core.View{
 		Style:    core.Style{MinHeight: core.Pt(164), Padding: core.Symmetric(24, 20), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 10},
-		Children: children,
+		Children: []core.Node{badge, message},
 	}
 }
 
-func usageSkeletonBlock(cx *core.Scope, width, height core.Length, radius core.Points, index int) core.Node {
-	s := core.Style{Width: width, Height: height, CornerRadius: radius}
-	if !ui.ReduceMotion(cx) {
-		s.Animation = core.KeyframeAnimation{Keyframes: core.KeyframesPulse, Delay: time.Duration(index) * 90 * time.Millisecond}
-	}
-	return core.View{
-		Style: s,
-		StyleFunc: func() core.Style {
-			c := palette(cx)
-			return core.Style{Background: c.foreground.Faded(choose(cx.Dark(), float32(.14), .095))}
-		},
-	}
+func usageDivider(cx *core.Scope) core.View {
+	return core.View{Style: core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+		return core.Style{Background: palette(cx).border.Faded(.7)}
+	}}
 }
 
-func usageSkeletonMeters(cx *core.Scope, providerID, label string, baseIndex int) core.Node {
-	meter := func(titleW, resetW, figureW core.Points, idx int) core.Node {
-		meta := core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-			Children: []core.Node{
-				usageSkeletonBlock(cx, core.Pt(titleW), core.Pt(11), 4, idx),
-				usageSkeletonBlock(cx, core.Pt(resetW), core.Pt(10), 4, idx+1),
-				spacer(),
-				usageSkeletonBlock(cx, core.Pt(figureW), core.Pt(11), 4, idx+2),
-			},
-		}
-		bar := usageSkeletonBlock(cx, core.Pct(100), core.Pt(6), 999, idx+3)
-		return core.View{Style: core.Style{Gap: 7}, Children: []core.Node{meta, bar}}
-	}
-	return core.View{
-		TestID:     "usage-skeleton-" + providerID,
-		Accessible: true,
-		Label:      label,
-		Style:      core.Style{Gap: 12},
-		Children: []core.Node{
-			meter(46, 74, 52, baseIndex),
-			meter(36, 86, 48, baseIndex+2),
-		},
-	}
-}
+const usageRingSize = 16
 
-func (s *State) planView(cx *core.Scope, p usageEntry, order int) core.Node {
-	m := locales.For(cx)
-	skeleton := p.loading && p.empty()
+func (s *State) planView(cx *core.Scope, p usageEntry, now func() time.Time) core.Node {
 	name := singleLine(cx, func() string { return p.name }, 13.5, false)
-	name.Style.FontWeight = core.FontWeightSemibold
-	caption := []core.Node{name}
-	if p.Account != "" {
-		caption = append(caption, singleLine(cx, func() string { return p.Account }, 11.5, true))
-	} else if skeleton {
-		caption = append(caption, usageSkeletonBlock(cx, core.Pt(104), core.Pt(10), 4, order*3))
-	}
-	iconWell := core.View{
-		Style: core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 10, BorderWidth: 1, FlexShrink: core.Shrink(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		StyleFunc: func() core.Style {
-			c := palette(cx)
-			bg := c.background
-			if cx.Dark() {
-				bg = c.foreground.Faded(.055)
-			}
-			return core.Style{Background: bg, BorderColor: c.border.Faded(.6)}
-		},
-		Children: []core.Node{agentGlyph(cx, p.id, 18)},
-	}
-	header := []core.Node{iconWell, core.View{Style: fill.Merge(core.Style{Gap: 2}), Children: caption}}
-	if p.Plan != "" {
-		tier := singleLine(cx, func() string { return p.Plan }, 11, false)
-		tier.Style.FontWeight = core.FontWeightMedium
-		tier.StyleFunc = func() core.Style { return core.Style{Color: palette(cx).readingText} }
+	name.Role, name.Style.FontWeight = core.RoleHeader, core.FontWeightSemibold
+	header := []core.Node{agentGlyph(cx, p.id, 16), name, spacer()}
+	if plan := strings.TrimSpace(p.Plan); plan != "" {
+		tier := singleLine(cx, func() string { return plan }, 11, false)
+		tier.TestID = "usage-tier-" + p.id
+		tier.Style.FontWeight, tier.Style.LineHeight = core.FontWeightMedium, 15
 		header = append(header, core.View{
-			Style: core.Style{CornerRadius: 999, BorderWidth: 1, Padding: core.Symmetric(2.5, 9), MaxWidth: core.Pct(44), FlexShrink: core.Shrink(0)},
-			StyleFunc: func() core.Style {
-				c := palette(cx)
-				bg := c.background
-				if cx.Dark() {
-					bg = c.foreground.Faded(.075)
-				}
-				return core.Style{Background: bg, BorderColor: c.border.Faded(.75)}
+			Style: core.Style{
+				Direction: core.Row, MaxWidth: core.Pct(44), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1),
+				Padding: core.Symmetric(2, 7), CornerRadius: 10,
 			},
-			Children: []core.Node{tier},
+			StyleFunc: func() core.Style { return core.Style{Background: palette(cx).selected} },
+			Children:  []core.Node{tier},
 		})
-	} else if skeleton {
-		header = append(header, usageSkeletonBlock(cx, core.Pt(42), core.Pt(20), 999, order*3+1))
+	} else if !p.loading && len(p.Windows) == 0 {
+		status := label(cx, locales.For(cx).UsageNoData(), 12, true)
+		status.TestID = "usage-unavailable-" + p.id
+		header = append(header, status)
 	}
-	if p.ObservedAt == 0 && !p.loading && (p.failed || p.Issue != "") {
-		header = append(header, s.usageWarning(cx, p))
+	if info := s.usageInfo(cx, p); info != nil {
+		header = append(header, info)
 	}
-
-	rows := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: header}}
-	if skeleton {
-		rows = append(rows, usageSkeletonMeters(cx, p.id, m.UsageRefresh(), order*3+2))
-	} else {
-		rows = append(rows, s.usageWindowGroups(cx, p)...)
-		if status := s.usagePlanNotice(cx, p); status != nil {
-			rows = append(rows, status)
-		}
+	headerStyle := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}
+	if ui.Touch(cx) && !p.loading && len(p.Windows) == 0 {
+		// Keep the whole alert target inside the scroll viewport on a single-row sheet.
+		headerStyle.MinHeight = core.Pt(40)
 	}
-	return core.View{
-		TestID: "usage-plan-" + p.id,
-		Style:  core.Style{CornerRadius: 13, Padding: core.Edges{Top: 13, Bottom: 14, Left: 14, Right: 14}, Gap: 12},
-		StyleFunc: func() core.Style {
-			c := palette(cx)
-			surface := ui.Mix(c.elevated, c.muted, choose(cx.Dark(), float32(.48), .68))
-			return core.Style{Background: surface}
-		},
-		Children: rows,
+	rows := []core.Node{core.View{Style: headerStyle, Children: header}}
+	if len(p.Windows) > 0 {
+		rows = append(rows, usageWindowGroups(cx, p, now)...)
+	} else if p.loading {
+		rows = append(rows, usageSkeleton(cx, p.id))
 	}
+	return core.View{TestID: "usage-plan-" + p.id, Style: core.Style{Gap: 7}, Children: rows}
 }
 
-func (s *State) usageWindowGroups(cx *core.Scope, p usageEntry) []core.Node {
-	if len(p.Windows) == 0 {
-		return nil
-	}
-	type windowGroup struct {
-		title   string
-		windows []provider.UsageWindow
-	}
-	var groups []windowGroup
+func usageWindowGroups(cx *core.Scope, p usageEntry, now func() time.Time) []core.Node {
+	var groups []core.Node
+	var lastTitle string
+	var rows []core.Node
 	for _, w := range p.Windows {
 		title := ""
-		if p.id == "antigravity" && w.Name != "" {
-			title = w.Name
-			w.Name = ""
+		if p.id == "antigravity" {
+			title, w.Name = w.Name, ""
 		}
-		if len(groups) == 0 || groups[len(groups)-1].title != title {
-			groups = append(groups, windowGroup{title: title})
+		if lastTitle != title && len(rows) > 0 {
+			groups = append(groups, core.View{Style: core.Style{Gap: 5}, Children: rows})
+			rows = nil
 		}
-		last := &groups[len(groups)-1]
-		last.windows = append(last.windows, w)
+		if len(rows) == 0 && title != "" {
+			heading := label(cx, title, 12, true)
+			heading.Role, heading.Style.FontWeight = core.RoleHeader, core.FontWeightSemibold
+			heading.Style.LineHeight = 17
+			rows = append(rows, heading)
+		}
+		rows = append(rows, usageMeter(cx, w, now))
+		lastTitle = title
 	}
-	var out []core.Node
-	for i, g := range groups {
-		var children []core.Node
-		if g.title != "" {
-			if i > 0 {
-				children = append(children, core.View{
-					Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Bottom: 2}},
-					StyleFunc: func() core.Style {
-						return core.Style{Background: palette(cx).border.Faded(.6)}
-					},
-				})
-			}
-			title := g.title
-			eyebrow := singleLine(cx, func() string { return title }, 11, true)
-			eyebrow.Style.FontWeight = core.FontWeightSemibold
-			eyebrow.Style.LetterSpacing = 0.3
-			children = append(children, eyebrow)
-		}
-		for _, w := range g.windows {
-			children = append(children, s.usageMeter(cx, w))
-		}
-		out = append(out, core.View{Style: core.Style{Gap: 9}, Children: children})
+	if len(rows) > 0 {
+		groups = append(groups, core.View{Style: core.Style{Gap: 5}, Children: rows})
 	}
-	return out
+	return groups
 }
 
-// Status stays in the same quiet footer as the last successful reading.
-func (s *State) usagePlanNotice(cx *core.Scope, p usageEntry) core.Node {
+func (s *State) usageIssueText(cx *core.Scope, p usageEntry) string {
 	m := locales.For(cx)
-	var parts []core.Node
-	if p.ObservedAt > 0 {
-		at := s.localTime(time.UnixMilli(p.ObservedAt))
-		stamp := at.Format("01/02 15:04:05")
-		now := s.localTime(time.Now())
-		if at.Year() != now.Year() {
-			stamp = at.Format("2006/01/02 15:04")
-		} else if at.YearDay() == now.YearDay() {
-			stamp = at.Format("15:04:05")
-		}
-		updated := ui.Tabular(label(cx, m.UsageUpdated(stamp), 11, true))
-		updated.TestID = "usage-updated-" + p.id
-		parts = append(parts, updated)
+	retry := func() string {
+		return s.localTime(time.UnixMilli(p.RetryAt)).Format("01/02 15:04:05")
 	}
-	var message string
-	switch {
-	case p.loading:
-		parts = append(parts, actionSpinner(cx, "usage-refreshing-"+p.id, m.UsageRefresh(), false, 12))
-	case p.failed || p.Issue != "":
-		if p.ObservedAt > 0 {
-			parts = append(parts, s.usageWarning(cx, p))
-		}
-	case len(p.Windows) == 0:
-		message = m.UsageWaiting()
-	}
-	if message != "" {
-		text := label(cx, message, 11, true)
-		text.Style.FlexShrink, text.Style.MinWidth = core.Shrink(1), core.Pt(0)
-		parts = append(parts, core.View{TestID: "usage-status-" + p.id, Role: core.RoleStatus, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MaxWidth: core.Pct(100)}, Children: []core.Node{ui.Icon(lucide.Clock, 12, func() core.Color { return palette(cx).mutedText }), text}})
-	}
-	if len(parts) == 0 {
-		return nil
-	}
-	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6}, Children: parts}
-}
-
-func (s *State) usageWarning(cx *core.Scope, p usageEntry) core.Node {
-	m := locales.For(cx)
-	reason := m.UsageFailed()
 	switch p.Issue {
 	case provider.UsageLimited:
 		if p.RetryAt > 0 {
-			reason = m.UsageLimited(s.localTime(time.UnixMilli(p.RetryAt)).Format("01/02 15:04:05"))
+			return m.UsageLimited(retry())
 		}
+		return m.UsageRateLimited()
 	case provider.UsageDenied:
-		reason = m.UsageDenied()
+		return m.UsageDenied()
 	case provider.UsageUnsupported:
-		reason = m.UsageUnsupported()
+		return m.UsageUnsupported()
 	}
-	tip := tooltipCard(cx, label(cx, reason, 12, false))
+	if p.RetryAt > 0 {
+		return m.UsageRetryAfter(retry())
+	}
+	return m.UsageFailed()
+}
+
+// One header control keeps account details and refresh errors available on
+// hover, keyboard focus and tap without adding a footer to every plan.
+func (s *State) usageInfo(cx *core.Scope, p usageEntry) core.Node {
+	m := locales.For(cx)
+	warning := !p.loading && (p.snapshotOnly || p.failed || p.Issue != "")
+	var lines []string
+	if p.snapshotOnly {
+		lines = append(lines, m.UsageCached())
+	} else if warning {
+		lines = append(lines, s.usageIssueText(cx, p))
+	} else if !p.loading && len(p.Windows) == 0 {
+		lines = append(lines, m.UsageNoReading())
+	}
+	if account := strings.TrimSpace(strings.Join([]string{p.Account, p.Plan}, " ")); account != "" {
+		lines = append(lines, account)
+	}
+	if p.ObservedAt > 0 {
+		at := s.localTime(time.UnixMilli(p.ObservedAt))
+		lines = append(lines, m.UsageUpdated(at.Format("2006/01/02 15:04:05")))
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	id, icon := "usage-info-"+p.id, lucide.Info
+	if warning {
+		id, icon = "usage-status-"+p.id, lucide.CircleAlert
+	}
+	content := func() []core.Node {
+		var nodes []core.Node
+		for i, line := range lines {
+			t := label(cx, line, 12, i > 0)
+			if warning && i == 0 {
+				t.TestID = "usage-reason-" + p.id
+			}
+			if p.ObservedAt > 0 && i == len(lines)-1 {
+				t.TestID = "usage-updated-" + p.id
+			}
+			nodes = append(nodes, t)
+		}
+		return nodes
+	}
+	tip := tooltipCard(cx, content()...)
 	open := core.NewSignal(cx, false)
 	tipOpen, change := tip.Open, tip.OnOpenChange
 	tip.Open = func() bool { return !open.Get() && tipOpen() }
 	tip.OnOpenChange = func(show bool, why base.Reason) { change(show && !open.GetUntracked(), why) }
-	details := label(cx, reason, 12, false)
-	details.TestID = "usage-reason-" + p.id
-	size := choose(ui.Touch(cx), core.Points(40), 22)
+	size := choose(ui.Touch(cx), core.Points(40), 24)
 	return base.Popover{
-		TestID: "usage-status-" + p.id, Label: reason, Open: open.Get, Tooltip: tip,
-		OnOpenChange: func(show bool, why base.Reason) {
-			change(false, why)
-			open.Set(show)
-		},
-		Placement: tip.Placement, Offset: tip.Offset, Margin: tip.Margin,
-		PopupStyle: tip.PopupStyle, PopupStyleFunc: tip.PopupStyleFunc,
-		Style: core.Style{
-			Width: core.Pt(size), Height: core.Pt(size), Margin: core.Symmetric((16-size)/2, (16-size)/2),
-			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: size / 2, FlexShrink: core.Shrink(0),
-		},
+		TestID: id, Label: strings.Join(lines, "\n"), Open: open.Get, Tooltip: tip,
+		OnOpenChange: func(show bool, why base.Reason) { change(false, why); open.Set(show) },
+		Placement:    tip.Placement, Offset: tip.Offset, Margin: tip.Margin, PopupStyle: tip.PopupStyle, PopupStyleFunc: tip.PopupStyleFunc,
+		Style:     core.Style{Width: core.Pt(size), Height: core.Pt(size), Margin: core.Symmetric((16-size)/2, (16-size)/2), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: size / 2, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style { return pressStyle(cx) },
-		Trigger:   ui.Icon(lucide.CircleAlert, 14, func() core.Color { return cx.Palette().Warning }),
-		Children:  []core.Node{details},
+		Trigger:   ui.Icon(icon, 14, func() core.Color { return choose(warning, cx.Palette().Warning, palette(cx).mutedText) }),
+		Children:  content(),
 	}
 }
 
-func (s *State) usageMeter(cx *core.Scope, w provider.UsageWindow) core.Node {
+func usageResetText(m locales.Messages, remaining time.Duration) string {
+	if remaining <= 0 {
+		return m.UsageResetDue()
+	}
+	minutes := int(math.Ceil(remaining.Minutes()))
+	hours := minutes / 60
+	switch {
+	case hours >= 24 && hours%24 != 0:
+		return m.UsageResetDaysHours(hours/24, hours%24)
+	case hours >= 24:
+		return m.UsageResetDays(hours / 24)
+	case hours > 0 && minutes%60 != 0:
+		return m.UsageResetHoursMinutes(hours, minutes%60)
+	case hours > 0:
+		return m.UsageResetHours(hours)
+	default:
+		return m.UsageResetMinutes(minutes)
+	}
+}
+
+func usageMeter(cx *core.Scope, w provider.UsageWindow, now func() time.Time) core.Node {
 	m := locales.For(cx)
 	name := m.UsageLimit()
 	switch {
@@ -594,76 +575,109 @@ func (s *State) usageMeter(cx *core.Scope, w provider.UsageWindow) core.Node {
 	case w.Minutes == 7*24*60:
 		name = m.UsageWeekly()
 	case w.Minutes > 0 && w.Minutes%60 == 0:
-		name = m.UsageHours(strconv.FormatInt(w.Minutes/60, 10))
+		name = m.UsageHours(int(w.Minutes / 60))
 	case w.Minutes > 0:
-		name = fmt.Sprintf("%d min", w.Minutes)
+		name = m.UsageMinutes(int(w.Minutes))
 	}
 	if w.Name != "" {
 		name = strings.TrimSpace(w.Name + " · " + name)
 	}
 	percent := max(0, min(100, 100-w.UsedPercent))
-	value := m.UsageRemaining(strconv.FormatFloat(math.Round(percent*10)/10, 'f', -1, 64))
-	title := singleLine(cx, func() string { return name }, 12.5, false)
-	title.Style.FontWeight = core.FontWeightMedium
-	title.StyleFunc = func() core.Style { return core.Style{Color: palette(cx).readingText} }
-	meta := []core.Node{title}
+	amount := strconv.Itoa(int(math.Round(percent)))
+	var timer core.Node = spacer()
+	resetText := func() string { return "" }
 	if w.ResetsAt > 0 {
-		reset := s.localTime(time.Unix(w.ResetsAt, 0))
-		stamp := reset.Format("01/02 15:04")
-		if reset.Format("2006-01-02") == s.localTime(time.Now()).Format("2006-01-02") {
-			stamp = reset.Format("15:04")
+		reset := time.Unix(w.ResetsAt, 0)
+		duration := func() string { return usageResetText(m, reset.Sub(now())) }
+		resetText = func() string {
+			if !reset.After(now()) {
+				return m.UsageResetDue()
+			}
+			return m.UsageResetIn(duration())
 		}
-		resetText := ui.Tabular(singleLine(cx, func() string { return m.UsageReset(stamp) }, 11.5, true))
-		meta = append(meta, resetText)
+		timer = usageTimer(cx, duration, resetText)
 	}
-	left := core.View{
-		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-		Children: meta,
+	return usageMeterRow(cx, name, timer, usageReading(cx, percent, m.UsagePercent(amount)), func() string {
+		return strings.TrimSpace(name + " " + m.UsageRemaining(amount) + " " + resetText())
+	})
+}
+
+// Reserve the same column widths as populated meters. The header refresh
+// icon is the only animation, including when several Agents load together.
+func usageSkeleton(cx *core.Scope, id string) core.Node {
+	block := func(w, h core.Points) core.Node {
+		return core.View{
+			Style:     core.Style{Width: core.Pt(w), Height: core.Pt(h), CornerRadius: h / 2},
+			StyleFunc: func() core.Style { return core.Style{Background: palette(cx).foreground.Faded(.11)} },
+		}
 	}
-	barColor := func() core.Color {
+	meter := func(labelWidth, timerWidth core.Points) core.Node {
+		return core.View{
+			Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, Height: core.Pt(20)},
+			Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pct(34)}, Children: []core.Node{block(labelWidth, 10)}},
+				block(timerWidth, 10), spacer(), block(32, 10), block(usageRingSize, usageRingSize),
+			},
+		}
+	}
+	return core.View{
+		TestID: "usage-skeleton-" + id, Accessible: true, Label: locales.For(cx).UsageRefreshing(),
+		Style: core.Style{Gap: 5}, Children: []core.Node{meter(48, 66), meter(34, 50)},
+	}
+}
+
+func usageTimer(cx *core.Scope, duration, resetText func() string) core.Node {
+	countdown := ui.Tabular(singleLine(cx, duration, 12, true))
+	countdown.Style.LineHeight = 18
+	return core.View{Style: fill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}),
+		Tooltip:  tooltipCard(cx, dynamicText(cx, resetText, 12, false)),
+		Children: []core.Node{ui.Icon(lucide.Clock, 12, func() core.Color { return palette(cx).mutedText }), countdown}}
+}
+
+func usageMeterRow(cx *core.Scope, name string, timer, reading core.Node, describe func() string) core.Node {
+	title := singleLine(cx, func() string { return name }, 12.5, false)
+	title.Style.LineHeight = 18
+	title.StyleFunc = func() core.Style { return core.Style{Color: palette(cx).readingText} }
+	// Match the column starts across Agents, even for windows with no reset.
+	period := core.View{Style: core.Style{Width: core.Pct(34), MinWidth: core.Pt(0)}, Children: []core.Node{title}}
+	return core.View{Accessible: true, LabelFunc: describe,
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(20)},
+		Children: []core.Node{period, timer, reading}}
+}
+
+func usageReading(cx *core.Scope, percent float64, value string) core.Node {
+	figure := ui.Tabular(label(cx, value, 12.5, false))
+	figure.Style.LineHeight, figure.Style.FlexShrink = 18, core.NoShrink
+	ink := func() core.Color {
 		switch {
 		case percent <= 5:
 			return cx.Palette().Danger
 		case percent <= 20:
-			if !cx.Dark() {
-				return ui.Mix(cx.Palette().Warning, core.RGB(0xf59e0b), .55)
-			}
 			return cx.Palette().Warning
 		default:
 			return palette(cx).brand
 		}
 	}
-	figure := ui.Tabular(label(cx, value, 12.5, false))
-	figure.Style.FontWeight = core.FontWeightSemibold
-	figure.Style.FlexShrink = core.NoShrink
-	figure.StyleFunc = func() core.Style {
-		switch {
-		case percent <= 5:
-			return core.Style{Color: cx.Palette().Danger}
-		case percent <= 20:
-			return core.Style{Color: cx.Palette().Warning}
-		default:
-			return core.Style{Color: palette(cx).foreground}
-		}
+	if percent <= 20 {
+		figure.StyleFunc = func() core.Style { return core.Style{Color: ink()} }
 	}
-	track := core.View{
-		Style: core.Style{Height: core.Pt(6), Overflow: core.Hidden, CornerRadius: 999},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: palette(cx).foreground.Faded(choose(cx.Dark(), float32(.10), .08))}
+	// The text carries the value for assistive technology. The ring is a
+	// static reading of remaining capacity, including a truly empty track.
+	ring := core.Canvas{
+		Style: core.Style{Width: core.Pt(usageRingSize), Height: core.Pt(usageRingSize), FlexShrink: core.NoShrink},
+		Draw: func(d *core.Drawing, size core.Size) {
+			x, y := float32(size.Width)/2, float32(size.Height)/2
+			r := min(x, y) - 1
+			if r <= 0 {
+				return
+			}
+			d.SetLineWidth(2)
+			d.BeginPath().Arc(x, y, r, 0, 2*math.Pi, false).SetStrokeColor(palette(cx).foreground.Faded(.15)).Stroke()
+			if percent > 0 {
+				const start = -math.Pi / 2
+				d.BeginPath().Arc(x, y, r, start, float32(start+2*math.Pi*percent/100), false).SetStrokeColor(ink()).Stroke()
+			}
 		},
 	}
-	if percent > 0 {
-		fillStyle := core.Style{Height: core.Pt(6), Width: core.Pct(float32(percent)), MinWidth: core.Pt(6), CornerRadius: 999}
-		track.Children = []core.Node{core.View{
-			Style: fillStyle,
-			StyleFunc: func() core.Style {
-				col := barColor()
-				return core.Style{Gradients: []core.Gradient{core.LinearGradient(90, col.Faded(.78), col)}}
-			},
-		}}
-	}
-	return core.View{
-		Style:    core.Style{Gap: 6},
-		Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{left, figure}}, track},
-	}
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, FlexShrink: core.NoShrink}, Children: []core.Node{figure, ring}}
 }

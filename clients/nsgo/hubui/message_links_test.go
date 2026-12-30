@@ -293,7 +293,7 @@ func TestEditedLocalMarkdownCardRetriesAndSavesDisplayedFile(t *testing.T) {
 		cx.SetTheme(core.DefaultTheme())
 		s := newState(cx, f)
 		s.target, s.selected = "local", Object{"id": "fixture", "providerId": "codex-app", "cwd": dir}
-		s.downloads.pick = func(_ *core.Scope, done func(string, error)) { done(destination, nil) }
+		s.downloads.usePicker(func(_ *core.Scope, done func(string, error)) { done(destination, nil) })
 		return core.View{Style: fill, Children: []core.Node{s.fileTile(cx, func() Object { return a }), core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })}}
 	}, nsgotest.Size(760, 640), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "zh-CN"}))
 	card := "id:text-apk"

@@ -106,7 +106,7 @@ try {
       "/docs",
       "/zh-CN/docs",
       "/download",
-      "/_next/static/missing.js",
+      "/assets/missing.js",
       "/api/releases",
     ]) {
       assert.equal((await fetch(origin + path)).status, 404, path);

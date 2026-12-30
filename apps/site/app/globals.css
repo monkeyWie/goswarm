@@ -1,3 +1,4 @@
+@import "../../../packages/account-ui/src/confirmation.css";
 @layer theme, base, components, utilities;
 
 :root {
@@ -1215,6 +1216,15 @@
   font-weight: 550;
   margin: 0 0 18px;
 }
+.account-plan-title {
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.account-plan-title svg {
+  flex: none;
+}
 .account-section table {
   width: 100%;
   border-collapse: collapse;
@@ -1268,32 +1278,20 @@
 }
 .email-sign-in {
   display: grid;
-  gap: 8px;
-  margin-top: 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
 }
 .email-sign-in label {
   font-weight: 550;
-}
-.email-sign-in .field,
-.email-sign-in .button {
-  min-height: 44px;
 }
 .email-sign-in .field {
   width: 100%;
   font-size: 16px;
 }
-.email-sign-in .field:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 .email-sign-in p {
   margin: 0;
   font-size: 13px;
-}
-.sign-in-panel .email-sign-in {
-  margin: 0;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
 }
 .sign-in-panel .field,
 .sign-in-panel .button {
@@ -1347,23 +1345,32 @@
   }
 }
 .sign-in-methods {
-  display: flex;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
 .sign-in-methods:empty {
   display: none;
 }
-.sign-in-methods .button {
-  flex: 1;
-  gap: 6px;
-  padding-inline: 4px;
-  font-size: 13px;
+.sign-in-panel .email-sign-in > .button,
+.sign-in-panel .sign-in-methods .button:not(.ghost) {
+  width: 100%;
+  min-height: 52px;
+  border-radius: 13px;
+  font-size: 16px;
+}
+.sign-in-methods .social-spinner {
+  position: static;
+  width: 20px;
+  height: 20px;
+}
+.github-mark {
+  fill: #1f2328;
+}
+html.dark .github-mark {
+  fill: white;
 }
 @media (max-width: 400px) {
-  .sign-in-panel .sign-in-methods .button {
-    gap: 4px;
-    font-size: 12px;
-  }
   .account-page:has(.sign-in-panel) {
     padding-inline: 12px;
   }
@@ -1838,4 +1845,337 @@ html.dark .account-page {
 }
 .account-page .account-section {
   border-radius: 18px;
+}
+
+.billing-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0 auto 22px;
+}
+.billing-controls:empty {
+  display: none;
+}
+.billing-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 100%;
+}
+.billing-switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  background: transparent;
+  color: var(--muted);
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 7px;
+}
+.billing-switch button[aria-pressed="true"] {
+  color: var(--fg);
+  background: var(--bg);
+  border-color: var(--border);
+  font-weight: 600;
+}
+.billing-switch span {
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .billing-switch button {
+    min-height: 40px;
+  }
+}
+.offer-banner {
+  padding: 13px 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 10px;
+  font-size: 14px;
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+}
+.offer-banner b {
+  margin-right: 10px;
+}
+.plan-saving,
+.plan-renewal {
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.55;
+  letter-spacing: 0;
+  margin-top: 6px;
+}
+.plan-saving s,
+.plan-renewal {
+  color: var(--muted);
+}
+.plan li,
+.pricing-card li {
+  overflow-wrap: anywhere;
+}
+.plan .plan-price {
+  font-size: 24px;
+  font-weight: 600;
+}
+.plan .plan-price span {
+  font-size: 14px;
+  font-weight: 400;
+}
+.plan ul {
+  display: grid;
+  gap: 9px;
+  margin: 16px 0;
+  list-style: none;
+  padding: 0;
+  font-size: 13px;
+}
+.plan li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.plan li svg {
+  color: #47964e;
+  flex: none;
+}
+.account-page .billing-controls {
+  margin-top: 18px;
+}
+@media (max-width: 600px) {
+  .pricing-cards .pricing-card.featured,
+  .plan-grid .plan:last-child {
+    order: -1;
+  }
+  .billing-switch button {
+    padding-inline: 8px;
+  }
+}
+
+.billing-history > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  gap: 6px 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.billing-history small {
+  grid-column: 1/-1;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.redeem-form {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.account-section .redeem-form .field {
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 360px;
+}
+@media (max-width: 480px) {
+  .redeem-form .button,
+  .account-section .redeem-form .field {
+    width: 100%;
+    max-width: none;
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+
+html:has(.account-dialog[open]) {
+  overflow: hidden;
+}
+.account-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  width: min(400px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 28px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 22px;
+  box-shadow: 0 24px 90px #0003;
+}
+.account-dialog::backdrop {
+  background: rgb(12 14 18 / 0.42);
+  backdrop-filter: blur(4px);
+}
+.account-dialog .sign-in-panel {
+  position: relative;
+  display: grid;
+  gap: 18px;
+  max-width: none;
+  margin: 0;
+  padding: 36px clamp(20px, 5vw, 30px) 26px;
+  border: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+.account-dialog .auth-title {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+.account-dialog h2 {
+  font-size: 21px;
+  font-weight: 600;
+  margin: 0;
+  line-height: 1.4;
+  letter-spacing: -0.03em;
+  text-align: center;
+}
+.account-dialog .auth-back,
+.account-dialog .auth-close {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 9px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 50%;
+}
+.auth-close {
+  right: 9px;
+}
+.auth-back {
+  left: 9px;
+}
+.account-dialog .auth-close:hover,
+.account-dialog .auth-back:hover {
+  color: var(--fg);
+  background: var(--hover);
+}
+.account-dialog .sign-in-methods {
+  margin: 0;
+  gap: 10px;
+}
+.account-dialog .sign-in-methods .button {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+.account-dialog .sign-in-panel .account-legal {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.account-dialog .account-legal a:hover {
+  text-decoration: underline;
+}
+.account-dialog .email-sign-in h2 {
+  margin: 3px 0 10px;
+}
+.account-dialog .email-sign-in {
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.account-dialog .sign-in-panel .button,
+.account-dialog .field {
+  min-width: 0;
+  min-height: 46px;
+  margin: 0;
+  border-radius: 11px;
+}
+.account-dialog .email-sign-in > .button,
+.account-dialog .purchase-review > .button {
+  font-size: 15px;
+}
+.account-dialog .account-message {
+  margin: 14px 0 0;
+  overflow-wrap: anywhere;
+}
+.account-dialog .auth-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px 0;
+}
+.auth-progress .button-spinner {
+  position: static;
+}
+.purchase-review {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.purchase-review .account-plan-title {
+  justify-content: center;
+  padding-inline: 16px;
+}
+.purchase-review p {
+  margin: 0;
+  font-size: 14px;
+}
+.purchase-review .muted {
+  text-align: center;
+}
+.upgrade-prices {
+  margin: 6px 0;
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.upgrade-prices > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+.upgrade-prices dd {
+  margin: 0;
+}
+.upgrade-prices > div:last-child {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+}
+.upgrade-prices > div:last-child dd {
+  font-size: 22px;
+}
+.purchase-review .plan-price {
+  margin: 0;
+  font-size: 30px;
+}
+.purchase-review ul {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  list-style: none;
+}
+.purchase-review li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.purchase-review li svg {
+  flex: none;
 }

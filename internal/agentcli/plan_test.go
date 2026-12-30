@@ -116,7 +116,7 @@ func sendPlan(t *testing.T, nodes []planNode, profile string) planResult {
 			argv = append(argv, "remote", "codex", deviceWorkspace)
 		}
 	}
-	input, _ := json.Marshal(map[string]any{"nodes": nodes})
+	input, _ := json.Marshal(planInput{Title: "  验证同步功能  ", Nodes: nodes})
 	reply := execute(argv, strings.NewReader(string(input)))
 	if reply.Error != "" {
 		t.Fatal(reply.Error)
@@ -146,6 +146,9 @@ func TestPlanParallelJoinAndRestart(t *testing.T) {
 	review := waitNode(t, ctx, s, "review", "needsApproval")
 	test := waitNode(t, ctx, s, "test", "needsApproval")
 	join := waitNode(t, ctx, s, "join", "queued")
+	if review.WorkflowTitle != "验证同步功能" || test.WorkflowTitle != review.WorkflowTitle || join.WorkflowTitle != review.WorkflowTitle || review.Title != "审查" {
+		t.Fatal("missing plan title or changed node title")
+	}
 	if review.ProfileName != "Reviewer" || len(join.DependsOn) != 2 || join.Session != "" || join.Workflow != plan.Workflow || join.ID != plan.Tasks[2].Task {
 		t.Fatal("wrong workflow projection")
 	}
@@ -182,7 +185,9 @@ func TestPlanParallelJoinAndRestart(t *testing.T) {
 		t.Fatal("retained queued prompt", err)
 	}
 	s = restartController(t, s, h)
-	waitNode(t, ctx, s, "join", "completed")
+	if restored := waitNode(t, ctx, s, "join", "completed"); restored.WorkflowTitle != "验证同步功能" {
+		t.Fatal("lost plan title on restart")
+	}
 	if h.sent.Load() != 3 || s.activityLockedForTest().Running != 0 {
 		t.Fatal("duplicated submission on restore")
 	}
@@ -225,6 +230,23 @@ func TestPlanFailureAndCancellation(t *testing.T) {
 	}
 }
 
+func TestPlanTitle(t *testing.T) {
+	r := request{Args: []string{"plan", "--child", "remote", "codex", "auto", "remote", "codex", "auto"}}
+	for _, title := range []string{"", "  ", "a\nb", "a\u2028b", strings.Repeat("测", 61), strings.Repeat("测", 60)} {
+		input, err := json.Marshal(planInput{Title: title, Nodes: []planNode{
+			{ID: "a", Title: "First", Prompt: "one"}, {ID: "b", Title: "Second", Prompt: "two"},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Prompt = string(input)
+		_, err = parsePlan(r)
+		if (err == nil) != (title == strings.Repeat("测", 60)) {
+			t.Fatalf("unexpected validation for %q: %v", title, err)
+		}
+	}
+}
+
 func TestPlanValidation(t *testing.T) {
 	s, h, ctx := flowFixture(t)
 	for _, tc := range []struct {
@@ -238,7 +260,7 @@ func TestPlanValidation(t *testing.T) {
 		if tc.back {
 			nodes[0].DependsOn = []string{"b"}
 		}
-		data, _ := json.Marshal(map[string]any{"nodes": nodes})
+		data, _ := json.Marshal(planInput{Title: "  验证同步功能  ", Nodes: nodes})
 		r := request{Args: []string{"plan", "--child", "remote", "codex", "auto", "remote", "codex", "auto"}, Prompt: string(data), Origin: delegation.Origin("claude-code", "parent")}
 		if reply := s.plan(ctx, r); reply.Error == "" {
 			t.Fatal("accepted invalid graph", tc)

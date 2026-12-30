@@ -90,8 +90,13 @@ func (s *Store) exportMessageLinks(ctx context.Context, scope, cwd, turn string,
 		if requested != "" && requested != source {
 			return ast.WalkContinue, nil
 		}
-		for _, a := range item.Attachments {
+		replace := -1
+		for i, a := range item.Attachments {
 			if a.Source == source {
+				if agent && a.Kind == "image" && a.State == "unavailable" {
+					replace = i
+					break
+				}
 				return ast.WalkContinue, nil
 			}
 		}
@@ -151,7 +156,11 @@ func (s *Store) exportMessageLinks(ctx context.Context, scope, cwd, turn string,
 			return ast.WalkContinue, nil
 		}
 		a.Source = source
-		item.Attachments = append(item.Attachments, a)
+		if replace >= 0 {
+			item.Attachments[replace] = a
+		} else {
+			item.Attachments = append(item.Attachments, a)
+		}
 		return ast.WalkContinue, nil
 	})
 }

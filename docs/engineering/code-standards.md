@@ -20,7 +20,7 @@ Keep rules in their owning reference. Comments explain reasons and constraints. 
 
 Use workspace checks and Prettier. Validate external input from `unknown`; do not use `any` or assertions to bypass protocol/authentication checks. Handle cancellation and errors, and release browser resources with their owning component/connection.
 
-Follow installed Next.js documentation for the website. Keep server secrets out of client bundles. Use the shared controller UI and [frontend design rules](frontend-design.md), including immediate action feedback, shared responsive breakpoints and scrolling-only indicators.
+Use TanStack Start file routes and the shared Vite configuration for the website. Keep server secrets out of client bundles. Use the shared controller UI and [frontend design rules](frontend-design.md), including immediate action feedback, shared responsive breakpoints and scrolling-only indicators.
 
 ## Data and failure semantics
 

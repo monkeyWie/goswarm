@@ -47,7 +47,7 @@ func (p *Provider) startAppServer(ctx context.Context) error {
 // The caller holds connectMu across backend replacement and reconnection.
 func (p *Provider) connectAppServer(ctx context.Context) error {
 	p.mu.Lock()
-	b, c := p.ipc, p.client
+	b, c, reconnect := p.ipc, p.client, p.reconnect
 	p.mu.Unlock()
 	if b == nil {
 		b = newAppIPC(p)
@@ -62,7 +62,7 @@ func (p *Provider) connectAppServer(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if c != nil && c.Alive() {
+	if c != nil && c.Alive() && !reconnect {
 		return nil
 	}
 	app := system.FindApp(p.cfg.CodexApp)
@@ -75,36 +75,7 @@ func (p *Provider) connectAppServer(ctx context.Context) error {
 	}
 	setup, stop := context.WithTimeout(ctx, 12*time.Second)
 	defer stop()
-	observe, publish := p.runtimeObserver()
-	c, endpoint, err := privateRuntime(setup, cli, p.cfg.DataDir, observe)
-	if err != nil {
-		return fmt.Errorf("连接 Codex 私有后端失败: %w", err)
-	}
-	var loaded map[string]bool
-	if endpoint == "local-socket" {
-		loaded, err = loadedRuntimeThreads(setup, c)
-		if err != nil {
-			_ = c.Close()
-			return err
-		}
-	}
-	b.mu.Lock()
-	b.owned = map[string]*ownedThread{}
-	b.mu.Unlock()
-	p.mu.Lock()
-	p.usageCache.Invalidate()
-	p.client, p.endpoint, p.loaded = c, endpoint, loaded
-	p.notifyReadyWaitersLocked()
-	p.created = map[string]*rpc.Client{}
-	p.composerSettings = nil
-	p.lastError = ""
-	p.mu.Unlock()
-	publish(c)
-	go func() {
-		<-c.Done()
-		p.clearRuntime(c)
-	}()
-	return nil
+	return p.attachExecutors(setup, cli)
 }
 
 func appIPCConnectionError(err error) error {
@@ -131,23 +102,15 @@ func (p *Provider) runtimeObserver() (rpc.Observer, func(*rpc.Client)) {
 		defer p.observeMu.Unlock()
 		p.mu.Lock()
 		client := bound.Load()
-		current := client != nil && client == p.client
+		current := p.attachedLocked(client)
+		if client != p.client && (m.Method == "account/updated" || m.Method == "account/rateLimits/updated") {
+			current = false
+		}
 		p.mu.Unlock()
 		if current {
-			p.observe(m, reply)
+			p.observeFrom(client, m, reply)
 		}
 	}, bound.Store
-}
-
-func (p *Provider) clearRuntime(client *rpc.Client) {
-	p.observeMu.Lock()
-	defer p.observeMu.Unlock()
-	p.mu.Lock()
-	current := p.client == client
-	p.mu.Unlock()
-	if current {
-		p.clearRoute("service")
-	}
 }
 
 type serverWriteOutcome struct{ error }

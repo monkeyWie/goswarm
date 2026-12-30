@@ -11,10 +11,13 @@ import (
 	qroute "github.com/monkeyWie/qent/route"
 )
 
-// ConnectionHTTPClient keeps TCP and TLS setup within the same per-stage
-// budget as HTTP and WebSocket setup, instead of Go's shorter default limits.
-// WebSocket lifetime is owned by its context after the upgrade succeeds.
-var ConnectionHTTPClient = newConnectionHTTPClient(false)
+// ServiceRequestTimeout bounds an ordinary service API call, including
+// connection setup and reading the response. Callers may cancel sooner.
+const ServiceRequestTimeout = 60 * time.Second
+
+// ServiceHTTPClient shares connections across account, registration and
+// directory API requests. Only recoverable lookup pools rotate independently.
+var ServiceHTTPClient = NewServiceHTTPClient()
 
 // NewServiceHTTPClient creates an independent pool with the service transport policy.
 func NewServiceHTTPClient() *http.Client {
@@ -27,7 +30,9 @@ var ConnectionWebSocketClient = newConnectionHTTPClient(true)
 
 func newConnectionHTTPClient(websocket bool) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	timeout := ServiceRequestTimeout
 	if websocket {
+		timeout = qroute.StageTimeout
 		transport.Protocols = new(http.Protocols)
 		transport.Protocols.SetHTTP1(true)
 		transport.ForceAttemptHTTP2 = false
@@ -42,11 +47,14 @@ func newConnectionHTTPClient(websocket bool) *http.Client {
 		// WebAssembly must use the browser Fetch transport, not a TCP dialer.
 		transport.DialContext = nil
 	} else {
-		transport.DialContext = (&net.Dialer{Timeout: qroute.StageTimeout, KeepAlive: 30 * time.Second}).DialContext
+		transport.DialContext = (&net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}).DialContext
 		transport.DialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-			return dialTLSWithFallback(ctx, network, address, transport.TLSClientConfig)
+			// net/http may detach a pooled dial from the request's deadline.
+			setup, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			return dialTLSWithFallback(setup, network, address, transport.TLSClientConfig)
 		}
 	}
-	transport.TLSHandshakeTimeout = qroute.StageTimeout
-	return &http.Client{Timeout: qroute.StageTimeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	transport.TLSHandshakeTimeout = timeout
+	return &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }

@@ -316,3 +316,45 @@ func TestRemoteCodexRemovalNeedsHostCapability(t *testing.T) {
 		t.Fatal("offered an unsupported removal")
 	}
 }
+
+func TestClaudeSessionRemovalDialog(t *testing.T) {
+	for _, tc := range []struct {
+		theme, kind, access string
+		allow               bool
+	}{
+		{"light", "custom", "writable", true}, {"dark", "custom", "writable", true}, {"light", "cowork", "readOnly", false}, {"dark", "custom", "readOnly", false},
+	} {
+		t.Run(tc.theme+"-"+tc.kind+"-"+tc.access, func(t *testing.T) {
+			f := &sessionRemovalFixture{newDemoAPI(), make(chan string, 1), make(chan error, 1)}
+			app := startRenderedView(t, func(cx *core.Scope) core.Node {
+				s := sidebarInteractionFixture(cx)
+				s.setAppearance(tc.theme)
+				s.api = f
+				ss := s.sessions[1]
+				ss["sourceKind"], ss["writeAccess"], ss["status"] = tc.kind, tc.access, "idle"
+				s.sessionMenuCapabilities(ss)["sessionDelete"] = true
+				s.requestSessionRemoval(ss)
+				return core.View{Style: fill, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })}}
+			}, nsgotest.Size(365, 730), nsgotest.Environment(core.Environment{Locale: "zh-CN", Idiom: core.IdiomPhone, OS: core.OSAndroid}))
+			app.WaitFor("id:confirm-remove-session", time.Second)
+			if app.Exists("id:delete-original-session") != tc.allow {
+				t.Fatal("wrong original deletion availability")
+			}
+			if !tc.allow {
+				return
+			}
+			app.Press("id:delete-original-session")
+			app.WaitFor("text:永久删除会话", time.Second)
+			app.Advance(400 * time.Millisecond)
+			app.Settle()
+			app.Screenshot("claude-removal-" + tc.theme)
+			app.Press("id:confirm-remove-session")
+			app.WaitUntil(time.Second, func() bool { return len(f.calls) == 1 })
+			if got := <-f.calls; got != "session.delete/remote/claude-code/review" {
+				t.Fatal(got)
+			}
+			f.result <- nil
+			app.WaitUntil(time.Second, func() bool { return !app.Exists("id:confirm-remove-session") })
+		})
+	}
+}

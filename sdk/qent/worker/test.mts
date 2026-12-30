@@ -1,4 +1,4 @@
-import { unstable_dev } from "wrangler";
+import { setTimeout as delay } from "node:timers/promises";
 import { spawn } from "node:child_process";
 import { URL, fileURLToPath } from "node:url";
 import { once } from "node:events";
@@ -7,25 +7,53 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
-const listener = createServer();
-listener.listen(0, "127.0.0.1");
-await once(listener, "listening");
-const addr = listener.address();
-if (!addr || typeof addr === "string") throw Error("unavailable listener");
-const port = addr.port;
-listener.close();
-await once(listener, "close");
+async function localPort() {
+  const listener = createServer();
+  listener.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const addr = listener.address();
+  if (!addr || typeof addr === "string") throw Error("unavailable listener");
+  const port = addr.port;
+  listener.close();
+  await once(listener, "close");
+  return port;
+}
+const [port, workerPort] = await Promise.all([localPort(), localPort()]);
 const dir = await mkdtemp(join(tmpdir(), "qent-"));
-const worker = await unstable_dev("index.ts", {
-  config: "wrangler.jsonc",
-  local: true,
-  port: 0,
-  persistTo: dir,
-  vars: { ALLOWED_ORIGINS: "http://127.0.0.1:" + port },
-  experimental: { disableExperimentalWarning: true },
-});
+// Run the same config loader as production instead of recreating bindings here.
+const worker = spawn(
+  process.execPath,
+  [
+    fileURLToPath(import.meta.resolve("wrangler")),
+    "dev",
+    "--experimental-new-config",
+    "--local",
+    "--ip",
+    "127.0.0.1",
+    "--port",
+    String(workerPort),
+    "--inspector-port",
+    "0",
+    "--persist-to",
+    dir,
+    "--var",
+    "ALLOWED_ORIGINS:http://127.0.0.1:" + port,
+  ],
+  { stdio: ["ignore", "inherit", "inherit"] },
+);
+const exit = once(worker, "exit");
 try {
-  const server = "http://" + worker.address + ":" + worker.port;
+  const server = "http://127.0.0.1:" + workerPort;
+  const deadline = Date.now() + 30000;
+  while (true) {
+    if (worker.exitCode !== null || worker.signalCode || Date.now() >= deadline)
+      throw Error("Qent Worker failed to start");
+    const res = await fetch(server + "/qent/" + "a".repeat(43), {
+      signal: AbortSignal.timeout(1000),
+    }).catch(() => null);
+    if (res?.status === 426) break;
+    await delay(150);
+  }
   const child = spawn(
     "go",
     [
@@ -52,6 +80,9 @@ try {
   const [code] = await once(child, "exit");
   process.exitCode = code ?? 1;
 } finally {
-  await worker.stop();
+  worker.kill();
+  const stop = setTimeout(() => worker.kill("SIGKILL"), 5000);
+  await exit;
+  clearTimeout(stop);
   await rm(dir, { recursive: true, force: true });
 }

@@ -22,7 +22,7 @@ pnpm run deploy
 ## 数据备份
 
 ```sh
-pnpm exec wrangler d1 export DB --remote --output ./goswarm-backup.sql
+pnpm exec wrangler d1 export DATABASE_NAME --remote --output ./goswarm-backup.sql
 ```
 
 把备份放在私有位置，不要提交 Git。D1 虽不保存聊天明文，但包含设备元数据、凭据哈希、配对记录及服务签名身份。
@@ -34,8 +34,8 @@ pnpm exec wrangler d1 export DB --remote --output ./goswarm-backup.sql
 在 Cloudflare 控制台查看版本和域名状态，也可以使用命令行：
 
 ```sh
-pnpm exec wrangler deployments list
-pnpm exec wrangler versions list
+pnpm exec cf workers deployments list --worker goswarm
+pnpm exec cf workers versions list --worker goswarm
 ```
 
 部署后访问 `/healthz` 和 `/p2p/v1/config`，再通过 `/chat` 完成一次设备连接。升级异常时，可在 Cloudflare 控制台回滚到上一个可用版本。

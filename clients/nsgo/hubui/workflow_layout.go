@@ -10,14 +10,14 @@ import (
 // The watch contract limits each task to four declared predecessors.
 // Keep the metadata comparable so unrelated stream updates stay out of the graph.
 type workflowNode struct {
-	workflow, node, title string
-	order                 int
-	deps                  [4]string
-	invalid               bool
+	workflow, workflowTitle, node, title string
+	order                                int
+	deps                                 [4]string
+	invalid                              bool
 }
 
 func workflowMetadata(link Object) workflowNode {
-	n := workflowNode{workflow: str(link, "workflow"), node: str(link, "node"), title: str(link, "title"), order: int(number(link, "order"))}
+	n := workflowNode{workflow: str(link, "workflow"), workflowTitle: str(link, "workflowTitle"), node: str(link, "node"), title: str(link, "title"), order: int(number(link, "order"))}
 	switch deps := link["dependsOn"].(type) {
 	case nil:
 	case []string:

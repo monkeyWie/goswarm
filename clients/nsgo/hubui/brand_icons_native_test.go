@@ -63,3 +63,19 @@ func TestNativeAgentArtworkRetainsBrandColors(t *testing.T) {
 		}
 	}
 }
+
+func TestGoogleSignInBrandPalette(t *testing.T) {
+	for _, ink := range []core.Color{core.RGB(0x1f2328), core.RGB(0xffffff)} {
+		var drawing core.Drawing
+		drawing.SetFillColor(ink).DrawSVGIn(brandLogos["google"], 0, 0, 20, 20)
+		for _, shade := range []uint32{0x4285f4, 0x34a853, 0xfbbc05, 0xea4335} {
+			seen := false
+			for _, op := range drawing.Ops {
+				seen = seen || op.Color == core.RGB(shade)
+			}
+			if !seen {
+				t.Errorf("missing Google sign-in color #%06x", shade)
+			}
+		}
+	}
+}

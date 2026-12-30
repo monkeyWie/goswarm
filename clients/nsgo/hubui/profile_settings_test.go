@@ -16,9 +16,10 @@ import (
 
 type profileSettingsFixture struct {
 	API
-	mu       sync.Mutex
-	list     []swarm.Profile
-	failRead bool
+	mu         sync.Mutex
+	list       []swarm.Profile
+	failRead   bool
+	codexReads int
 }
 
 func (f *profileSettingsFixture) Call(ctx context.Context, method string, p Object, target string, r Object) (any, error) {
@@ -70,6 +71,9 @@ func (f *profileSettingsFixture) Call(ctx context.Context, method string, p Obje
 			return []Object{{"device": "local", "agent": "codex-app", "name": "Codex"}, {"device": "peer", "agent": "claude-code", "name": "Claude Code", "label": "Windows Studio"}, {"device": "peer", "label": "Windows Studio"}, {"device": "local", "agent": "claude-code", "name": "Claude Code"}}, nil
 		case "models":
 			defer f.mu.Unlock()
+			if str(r, "provider") == "codex-app" {
+				f.codexReads++
+			}
 			if target == "local" {
 				effort := &provider.ComposerControl{ID: "effort"}
 				for _, id := range []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"} {
@@ -207,6 +211,12 @@ func TestSwarmProfileEffort(t *testing.T) {
 			app.Press("id:project-agent-codex-app")
 			app.WaitFor("id:model-agent-codex-app", time.Second)
 			app.WaitFor("id:effort-thumb", time.Second)
+			f.mu.Lock()
+			reads := f.codexReads
+			f.mu.Unlock()
+			if reads != 1 || app.Exists("id:profile-models-loading") || app.Exists("id:models-refreshing") {
+				t.Fatal("switching back to the same Agent did not reuse its effort catalogue", reads)
+			}
 			app.Focus("id:effort-thumb")
 			app.Key("end")
 			app.WaitFor("id:effort-heading >> text:持续执行", time.Second)

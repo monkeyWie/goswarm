@@ -30,6 +30,7 @@ type draftState struct {
 type State struct {
 	usageSnapshots           map[usageRoute]provider.Usage
 	usageRevisions           map[usageRoute]int64
+	queueEditor              *queuedEdit
 	quotaPrompt              *quotaSubmission
 	quotaList                quotaListState
 	profileSettingsState     *profileSettingsState
@@ -102,11 +103,14 @@ type State struct {
 	dialog                                                  *core.Signal[string]
 	hostAuthorization                                       *core.Signal[string]
 	devices, localProviders, providers, sessions, approvals []Object
+	approvalPage                                            string
+	approvalBatch                                           []Object
 	agentDefinitions                                        Object
 	host, selected, transcript, scanned                     Object
-	accountLogin, accountStatus                             Object
+	accountStatus                                           Object
 	accountStatusLoading                                    bool
 	accountGeneration                                       uint64
+	accountEventSeq                                         uint64
 	accountDevices, savedDevices, retiredDevices            []Object
 	accountOrigin                                           string
 	accountChecked                                          time.Time
@@ -256,6 +260,7 @@ func newState(cx *core.Scope, api API) *State {
 	s.downloads = newDownloadManager(cx)
 	s.hostAuthorization = core.NewSignal(cx, "")
 	s.loadingMotion = newLoadingMotion(cx)
+	loadingMotionKey.Provide(cx, s.loadingMotion)
 	s.openDraftModels(cx)
 	s.loadUsageSnapshots()
 	s.mobileSidebarOpen = core.NewSignal(cx, false)
@@ -474,7 +479,7 @@ func (s *State) poll() {
 	if s.ctx.Err() != nil {
 		return
 	}
-	if s.ready && !s.accountStatusLoading && time.Since(s.accountChecked) >= s.accountRefreshInterval() && (s.accountStatus == nil || flag(s.accountStatus, "linked") || s.accountLogin != nil) {
+	if s.ready && !s.accountStatusLoading && time.Since(s.accountChecked) >= s.accountRefreshInterval() && (s.accountStatus == nil || flag(s.accountStatus, "linked")) {
 		s.refreshAccountStatus()
 	}
 	s.pollPresence()
@@ -595,7 +600,7 @@ func (s *State) selectDevice(id string) {
 	s.transcriptSyncing = false
 	s.transcript = nil
 	s.messageRows = nil
-	s.approvals = nil
+	s.resetApprovals()
 	s.providers = s.workspaces[id].providers
 	s.draft.Set("")
 	s.uploads = nil
@@ -663,7 +668,7 @@ func (s *State) openSession(session Object, target string, cached *sessionOpenin
 	}
 	s.restoreOutgoing(s.transcript)
 	s.reconcileOutgoing(time.Time{})
-	s.approvals = nil
+	s.resetApprovals()
 	s.rebuildMessages()
 	s.models = nil
 	s.composerControlsModel = ""

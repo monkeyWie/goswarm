@@ -18,19 +18,22 @@ func tooltipMaxWidth(cx *core.Scope) core.Points {
 	return min(340, max(120, cx.Env().Window().Width-24))
 }
 
-// A native hover panel can raise its entire window group on macOS, even
-// without activating the app. Drop delayed opens and forget a visible hint
-// when its window loses focus. Only open previews observe lifecycle changes.
+var hoverWindowFocused = core.NewKey("goswarm-hover-window-focused", func() bool { return true })
+
+// Only open previews subscribe to focus changes. Forget a visible hint on
+// blur and discard delayed opens so they cannot reappear on return.
 func hoverPreview[T comparable](cx *core.Scope, closed T) (get func() T, set func(T)) {
 	value := core.NewSignal(cx, closed)
+	focused := hoverWindowFocused.Use(cx)
+	active := func() bool { return cx.Env().Lifecycle() == core.LifecycleActive && focused() }
 	cx.Effect(func() {
-		if value.Get() != closed && cx.Env().Lifecycle() != core.LifecycleActive {
+		if value.Get() != closed && !active() {
 			value.Set(closed)
 		}
 	})
 	return func() T {
 		v := value.Get()
-		if v != closed && cx.Env().Lifecycle() != core.LifecycleActive {
+		if v != closed && !active() {
 			return closed
 		}
 		return v

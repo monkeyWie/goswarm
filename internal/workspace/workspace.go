@@ -110,13 +110,22 @@ func GitCheckoutRoot(path string) string {
 }
 
 func (r *Resolver) Session(session provider.Session) provider.Session {
+	if session.ProjectDir == "" && session.Project != nil {
+		session.ProjectDir = session.Project.Root
+	}
+	// Catalogue refreshes also run before the user opens any project.
+	if protectedSessionPath(session.CWD) || protectedSessionPath(session.ProjectDir) {
+		if session.ProjectDir == "" {
+			session.ProjectDir = session.CWD
+		}
+		session.ProjectDir = filepath.Clean(session.ProjectDir)
+		return session
+	}
 	if session.CWD != "" {
 		session.GitInfo = r.gitInfo(r.directory(session.CWD))
 	}
 	if session.ProjectDir != "" {
 		session.ProjectDir = CanonicalPath(session.ProjectDir)
-	} else if session.Project != nil && session.Project.Root != "" {
-		session.ProjectDir = CanonicalPath(session.Project.Root)
 	} else if session.CWD != "" {
 		info := r.directory(session.CWD)
 		session.ProjectDir = info.repository

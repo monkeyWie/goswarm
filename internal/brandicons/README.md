@@ -5,7 +5,32 @@ by the NSGo client and available to the website. Preserve the upstream paths and
 render with semantic foreground colors; never fetch artwork during navigation.
 Brand names and logos remain the property of their respective owners.
 
-The Goswarm mark uses three diagonal strokes. The website source is `apps/site/public/studio/mark.svg`.
+The [tier marks](tiers.json) use monochrome 24 × 24 filled paths shared by the site, account UI, Admin and native clients. The stable level selects the artwork. Display names are editable and are never used as lookup keys.
+
+## Regenerating Goswarm icons
+
+Edit [artwork.svg](../../scripts/brand/artwork.svg) for the transparent
+1024 × 1024 foreground and [mark.svg](../../scripts/brand/mark.svg) for the
+24 × 24 monochrome silhouette. Use one filled path with transforms applied
+in the silhouette. The generator supplies the background, mask and margins.
+
+On macOS, run `pnpm install` at the repository root and then
+`node scripts/generate-icons.mjs`. Add `--cloud ../goswarm-cloud` to update
+the admin favicon, admin mark and legal mark in a sibling checkout.
+The hosted site uses its pinned public submodule. Update that pin when
+shipping a new brand. The generator uses Sharp
+to preserve transparency and Apple's `iconutil` to assemble the icon set.
+It checks PNG dimensions, RGB output for mobile and the presence of both
+transparent and solid pixels in desktop and web assets. Rebuild the relevant
+packages to include the new resources.
+
+Upload `dist/brand/github-oauth.png` as the GitHub OAuth application logo
+with a white badge background. GitHub adds padding to the same image when
+displaying the circular badge. The generator enlarges this mark independently
+of the mobile artwork.
+
+Use `dist/brand/google-oauth.png` for the Google Auth Platform consent
+screen. This 120 × 120 image keeps all three pointers inside a circular crop.
 
 ## Platform and sign-in marks
 

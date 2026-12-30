@@ -100,7 +100,9 @@ func (s *State) saveControllerService(origin string) bool {
 	// Approvals and account directories belong to the service that issued them.
 	s.stopAccountWatch()
 	s.accountGeneration++
-	s.accountLogin, s.accountStatus = nil, Object{"linked": false}
+	s.accountEventSeq++
+	s.accountReadFailures = 0
+	s.accountStatus = Object{"linked": false}
 	s.applyAccountDirectory(origin, nil)
 	s.changed()
 	s.refreshAccountStatus()
@@ -110,7 +112,17 @@ func (s *State) saveControllerService(origin string) bool {
 func (s *State) didSignIn(origin, email string) {
 	s.stopAccountWatch()
 	s.accountGeneration++
-	s.accountLogin = nil
+	s.accountEventSeq++
+	s.accountReadFailures = 0
+	// Signing out revokes account links on the service. Re-authorize each
+	// previously paired account computer on its next eligible connection.
+	for _, d := range s.savedDevices {
+		if flag(d, "accountLinked") && str(d, "service") == origin {
+			id := str(d, "id")
+			s.connection(id).refreshAccount = true
+			delete(s.retrying, id)
+		}
+	}
 	s.accountStatus = Object{"linked": true, "user": Object{"email": email}}
 	if !s.api.CanHost() {
 		if err := s.cx.Storage().SetItem("account-service", strings.TrimRight(strings.TrimSpace(origin), "/")); err != nil {
@@ -126,7 +138,9 @@ func (s *State) signOut(done func()) {
 	s.call("account-logout", prefix+"logout", Object{"service": origin, "name": s.clientName}, func(any) {
 		s.stopAccountWatch()
 		s.accountGeneration++
-		s.accountLogin, s.accountStatus = nil, Object{"linked": false}
+		s.accountEventSeq++
+		s.accountReadFailures = 0
+		s.accountStatus = Object{"linked": false}
 		if err := s.cx.Storage().SetItem("account-signed-out:"+origin, "1"); err != nil {
 			s.setError(err)
 		}
@@ -146,7 +160,7 @@ func (s *State) refreshAccountStatus() {
 	prefix, origin := s.accountEndpoint()
 	// An unlinked controller may have manual pairings. Those credentials
 	// don't imply an account, even when the pairing service is the default.
-	if !s.api.CanHost() && s.accountLogin == nil && !flag(s.accountStatus, "linked") {
+	if !s.api.CanHost() && !flag(s.accountStatus, "linked") && !(isWeb() && isOfficialService(origin)) {
 		service, _ := s.cx.Storage().GetItem("account-service")
 		_, signedOut := s.cx.Storage().GetItem("account-signed-out:" + origin)
 		if service == "" || signedOut {
@@ -159,6 +173,7 @@ func (s *State) refreshAccountStatus() {
 	s.changed()
 	s.accountChecked = time.Now()
 	generation := s.accountGeneration
+	startSeq := s.accountEventSeq
 	requestedOrigin := origin
 	params := Object{"service": origin, "name": s.clientName}
 	go func() {
@@ -191,9 +206,8 @@ func (s *State) refreshAccountStatus() {
 					if _, hidden := s.cx.Storage().GetItem("account-signed-out:" + origin); hidden {
 						s.cx.Storage().RemoveItem("account-signed-out:" + origin)
 					}
-					s.accountLogin = nil
 				}
-				s.applyAccountDirectory(origin, directory)
+				s.applyAccountDirectoryAt(origin, directory, startSeq)
 				s.syncAccountWatch(prefix, origin)
 			}
 		})
@@ -232,6 +246,10 @@ func (s *State) syncAccountWatch(prefix, origin string) {
 						s.accountWatchReady = true
 						if host, online := strings.CutPrefix(event, "online:"); online {
 							s.accountHostOnline(origin, host)
+							return
+						}
+						if host, offline := strings.CutPrefix(event, "offline:"); offline {
+							s.accountHostOffline(origin, host)
 							return
 						}
 						s.refreshAccountStatus()

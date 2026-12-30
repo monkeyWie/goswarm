@@ -560,3 +560,43 @@ func TestFirstMessagePreservesFullAccessPermissionWhileConfiguring(t *testing.T)
 		})
 	}
 }
+
+// Both a stale menu preview and the newly discovered default are display
+// values. The destination can change its login again before the first send.
+func TestPortableForkUsesDestinationDefault(t *testing.T) {
+	f := &firstMessageFixture{&projectCreationAPI{staticWorkspaceAPI: &staticWorkspaceAPI{newDemoAPI()}, writes: make(chan questionSubmission, 2)}, make(chan Object, 4)}
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = workspaceLayoutFixture(cx)
+		s.api = &sessionMenuAPI{API: f}
+		return s.workspaceView(cx)
+	}, nsgotest.Size(1024, 800))
+	app.Post(func() {
+		key := composerDestination{"remote", "pi", "/remote/project"}
+		s.draftModels.mu.Lock()
+		e := s.draftModels.insert(key)
+		e.next = time.Now().Add(time.Hour)
+		e.models = []Object{{"id": "old-channel", "default": true}}
+		s.draftModels.mu.Unlock()
+		source := copyObject(s.sessions[1])
+		source["model"] = "source-channel"
+		s.forkSessionAt(source, projectLocation{Target: key.host, Provider: key.agent, Path: key.path})
+	})
+	app.WaitUntil(2*time.Second, func() bool { return s.projectDraft(s.selected) != nil && s.model == "fixture-model" })
+	app.Type("id:chat-input", "continue")
+	app.WaitUntil(time.Second, func() bool { return s.canSend() })
+	app.Press("id:send-message")
+	app.WaitUntil(time.Second, func() bool { return len(f.writes) > 0 })
+	create := <-f.writes
+	options := object(create.request["options"])
+	if str(create.request, "provider") != "pi" || !flag(options, "portableFork") || str(options, "model") != "" {
+		t.Fatal("creation lost fork intent or pinned a previous channel")
+	}
+	create.result <- nil
+	app.WaitUntil(time.Second, func() bool { return len(f.requests) > 0 })
+	send := <-f.requests
+	body, h := splitHistoryPrompt(str(send, "text"))
+	if str(send, "method") != "send" || str(send, "session") != "created" || str(send, "model") != "" || body != "continue" || h == nil || len(h.Messages) != 1 || h.Messages[0].Text != "Portable context" {
+		t.Fatal("first send overrode the destination model or lost conversation text")
+	}
+}

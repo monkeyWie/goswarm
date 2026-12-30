@@ -2,22 +2,8 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
-    "types": ["node"],
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ],
-    "incremental": true
+    "types": ["node", "vite/client", "@cloudflare/workers-types"]
   },
-  "include": [
-    "next-env.d.ts",
-    "instrumentation-client.ts",
-    "app/**/*.ts",
-    "app/**/*.tsx",
-    "lib/**/*.ts",
-    "components/**/*.tsx",
-    ".next/types/**/*.ts"
-  ],
-  "exclude": ["node_modules", ".open-next"]
+  "include": ["*.ts", "*.tsx", "app", "components", "lib", "routes"],
+  "exclude": ["test-*.test.ts"]
 }

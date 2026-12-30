@@ -59,7 +59,7 @@ def main():
         for name in ('internal', 'pkg', 'cmd/goswarm-server'):
             shutil.copytree(ROOT / name, stage / name)
         shutil.copytree(ROOT / 'sdk/qent', stage / 'sdk/qent',
-                        ignore=shutil.ignore_patterns('node_modules', 'dist', '.wrangler', '.dev.vars*'))
+                        ignore=shutil.ignore_patterns('node_modules', 'dist', '.wrangler', '.cloudflare', '.dev.vars*'))
         assets = stage / 'internal/webui/assets'
         shutil.rmtree(assets)
         assets.mkdir()

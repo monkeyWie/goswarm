@@ -1,7 +1,6 @@
 package hubui
 
 import (
-	"context"
 	"strings"
 
 	"github.com/monkeyWie/goswarm/clients/nsgo/hubui/locales"
@@ -11,12 +10,22 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
+// Share an in-flight sidebar refresh. Opening the sign-in form itself never
+// needs a provider lookup.
+func (s *State) refreshAccountOnOpen() {
+	if flag(s.accountStatus, "linked") && !s.accountStatusLoading {
+		s.refreshAccountStatus()
+	}
+}
+
 func (s *State) accountDialog(cx *core.Scope) core.Node {
+	cx.Effect(s.refreshAccountOnOpen)
 	msg := locales.For(cx)
-	prefix, origin := s.accountEndpoint()
 	linked := core.NewMemo(cx, func() bool { s.read(); return flag(s.accountStatus, "linked") })
 	mounted := true
-	cx.Cleanup(func() { mounted = false })
+	cx.Cleanup(func() {
+		mounted = false
+	})
 	close := func() {
 		if mounted {
 			s.closeDialog()
@@ -25,70 +34,27 @@ func (s *State) accountDialog(cx *core.Scope) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		title := msg.SignInTitle()
 		challenge := core.NewSignal(cx, 0)
-		approval := core.NewSignalFunc(cx, s.accountLogin, nil)
 		var content core.Node
 		if linked.Get() {
 			title = msg.AccountTitle()
 			content = s.accountProfile(cx, close)
-		} else if isWeb() {
-			webFailure := core.NewSignal(cx, "")
-			content = core.Dynamic(func(cx *core.Scope) core.Node {
-				if login := approval.Get(); login != nil {
-					return s.browserApproval(cx, str(login, "service"), prefix, login, close, func() { s.accountLogin = nil; webFailure.Set(""); approval.Set(nil) })
-				}
-				return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
-					core.Show{When: func() bool { return webFailure.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-						detail := dynamicText(cx, webFailure.Get, 13, false)
-						detail.Style.WhiteSpace = core.WhiteSpaceNormal
-						detail.Style.LineHeight = 19
-						detail.Style.MinWidth = core.Pt(0)
-						detail.StyleFunc = func() core.Style { return core.Style{Color: ui.ColorsOf(cx).Now().Danger} }
-						detail.Role = core.RoleStatus
-						return detail
-					}},
-					s.actionButton(cx, "account-start", msg.ConfirmLogin(), lucide.ExternalLink, "primary", func() {
-						webFailure.Set("")
-						s.runActionResult(s.ctx, "account-start", false, func(ctx context.Context) (any, error) {
-							return s.api.Call(ctx, prefix+"start", Object{"service": origin, "name": s.clientName}, "", nil)
-						}, func(v any, err error) {
-							if err != nil {
-								if mounted {
-									webFailure.Set(accountErrorText(s.messages(), "start", err))
-								}
-								return
-							}
-							login := object(v)
-							if str(login, "state") == "approved" {
-								s.didSignIn(origin, "")
-								close()
-								s.poll()
-								return
-							}
-							login["service"] = origin
-							s.accountLogin = login
-							if mounted {
-								approval.Set(login)
-							}
-							s.poll()
-						})
-					}),
-				}}
-			})
 		} else {
-			content = s.emailSignIn(cx, origin, prefix, close, challenge, approval)
+			content = s.signInForm(cx, close, challenge)
 		}
 		d := ui.Dialog{TestID: "dialog-account", Title: title, Open: func() bool { return true }, OnOpenChange: func(v bool, _ base.Reason) {
 			if !v {
 				close()
 			}
 		}, Style: core.Style{Width: core.Pt(380), MaxWidth: core.Pct(96)}, Children: []core.Node{content}}
-		d.LabelFunc = func() string { return choose(challenge.Get() != 0, msg.LoginEmailCode(), title) }
+		d.LabelFunc = func() string {
+			return choose(challenge.Get() != 0, msg.LoginEmailCode(), title)
+		}
 		d.Style.CornerRadius = 20
 		d.Style.Padding = core.All(24)
 		d.Style.Gap = 10
 		var actions []core.Node
 		if linked.Get() {
-			actions = append(actions, s.accountRefreshButton(cx))
+			actions = append(actions, s.accountPlanBadge(cx))
 		}
 		header := dialogHeader(cx, d.TestID+"-close", title, close, actions...).(core.View)
 		header.Style.Gap = 4
@@ -98,6 +64,27 @@ func (s *State) accountDialog(cx *core.Scope) core.Node {
 		header.Children[0] = heading
 		return modalWithHeader(cx, d, header)
 	})
+}
+
+func (s *State) accountPlanBadge(cx *core.Scope) core.Node {
+	plan := func() string {
+		if !s.hasOfficialAccount() || !s.paidMembership() {
+			return ""
+		}
+		return strings.TrimSpace(str(s.accountStatus, "planName"))
+	}
+	return core.Show{When: func() bool { return plan() != "" }, Then: func(cx *core.Scope) core.Node {
+		caption := singleLine(cx, plan, 12, false)
+		caption.Style.FontWeight = core.FontWeightMedium
+		mark := core.Dynamic(func(cx *core.Scope) core.Node {
+			s.read()
+			if icon := s.currentMark(); icon != nil {
+				return glyph(cx, icon, 14)
+			}
+			return nil
+		})
+		return core.View{TestID: "account-plan", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, CornerRadius: 10, Padding: core.Symmetric(2, 8), MaxWidth: core.Pct(36), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Background: palette(cx).selected} }, Children: []core.Node{mark, caption}}
+	}}
 }
 
 func (s *State) accountRefreshButton(cx *core.Scope) core.View {
@@ -111,7 +98,7 @@ func (s *State) accountRefreshButton(cx *core.Scope) core.View {
 }
 
 func (s *State) accountProfile(cx *core.Scope, close func()) core.Node {
-	return core.View{Style: core.Style{Gap: 22}, Children: []core.Node{s.accountIdentity(cx), s.logoutButton(cx, close)}}
+	return core.View{Style: core.Style{Gap: 22}, Children: []core.Node{s.accountIdentity(cx), s.billingEntry(cx, false), s.logoutButton(cx, close)}}
 }
 
 func (s *State) accountIdentity(cx *core.Scope) core.Node {
@@ -129,15 +116,9 @@ func (s *State) accountIdentity(cx *core.Scope) core.Node {
 	})}
 	name := singleLine(cx, s.accountName, 17, false)
 	name.Style.FontWeight = core.FontWeightSemibold
-	plan := func() string { s.read(); return strings.TrimSpace(str(s.accountStatus, "plan")) }
-	badge := core.Show{When: func() bool { return plan() != "" }, Then: func(cx *core.Scope) core.Node {
-		caption := singleLine(cx, plan, 11, false)
-		caption.Style.FontWeight = core.FontWeightMedium
-		return core.View{Style: core.Style{CornerRadius: 10, Padding: core.Symmetric(2, 8), MaxWidth: core.Pct(42)}, StyleFunc: func() core.Style { return core.Style{Background: palette(cx).selected} }, Children: []core.Node{caption}}
-	}}
 	email := func() string { s.read(); return strings.TrimSpace(str(object(s.accountStatus["user"]), "email")) }
 	details := core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
-		row(name, badge),
+		name,
 		core.Show{When: func() bool { return email() != "" && !strings.EqualFold(email(), s.accountName()) }, Then: func(cx *core.Scope) core.Node { return singleLine(cx, email, 13, true) }},
 	}}
 	profile := row(avatar, details).(core.View)

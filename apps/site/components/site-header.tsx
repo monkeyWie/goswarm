@@ -4,14 +4,14 @@ import { useT, useLocale } from "./locale";
 import { LocalizedLink as Link } from "./locale";
 import { localizeHref, switchLocale } from "../lib/i18n";
 
-import { usePathname } from "next/navigation";
+import { useLocation } from "@tanstack/react-router";
 import { ThemeButton } from "./site-theme";
 import { ArrowUpRight, Languages, Menu } from "lucide-react";
 
 export function SiteHeader() {
   const t = useT();
   const locale = useLocale();
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (l) => l.pathname });
   const links = [
     [
       localizeHref("/", locale) + "#swarm",

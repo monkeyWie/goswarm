@@ -174,7 +174,7 @@ export function ReleaseDownloads({
           <article className="download-source">
             <Code2 size={25} />
             <h2>{t("从源码构建")}</h2>
-            <p className="download-arch">Go + NSGo · Next.js</p>
+            <p className="download-arch">Go + NSGo · TanStack Start</p>
             <span className="site-tag">MITNC-1.0</span>
             <p>
               {t(

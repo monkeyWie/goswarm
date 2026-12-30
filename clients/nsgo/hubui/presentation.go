@@ -97,6 +97,27 @@ func messageHasContent(item Object) bool {
 	return strings.TrimSpace(str(item, "text")) != "" || len(objects(item["attachments"])) > 0
 }
 
+// Only the Provider's display summary can become a thinking disclosure.
+// Reasoning text, content and attachments are never presentation fallbacks.
+func thinkingSummary(item Object) string {
+	if str(item, "role") != "reasoning" {
+		return ""
+	}
+	return strings.TrimSpace(str(item, "reasoningSummary"))
+}
+
+func needsThinkingPlaceholder(active Object) bool {
+	if active == nil {
+		return false
+	}
+	for _, item := range objects(active["items"]) {
+		if visibleTool(item) || thinkingSummary(item) != "" || str(item, "role") == "assistant" && messageHasContent(item) {
+			return false
+		}
+	}
+	return true
+}
+
 func terminalTurn(turn Object) bool {
 	switch str(turn, "status") {
 	case "completed", "failed", "interrupted":
@@ -209,6 +230,16 @@ func messagesWithQuestions(t Object, questions map[historyRowID]string) []Messag
 				tools = append(tools, item)
 				continue
 			}
+			if summary := thinkingSummary(item); summary != "" {
+				flush(false)
+				m := Message{ID: id + "|" + str(item, "id"), Role: "thinking", Turn: id, Text: summary}
+				if fold || foldTools {
+					details = append(details, m)
+				} else {
+					out = append(out, m)
+				}
+				continue
+			}
 			if role != "user" && role != "assistant" {
 				continue
 			}
@@ -235,6 +266,9 @@ func messagesWithQuestions(t Object, questions map[historyRowID]string) []Messag
 		// Earlier groups stop animating as soon as a later message arrives.
 		flush(live)
 		flushDetails()
+		if last := len(out) - 1; live && last >= 0 && out[last].Turn == id && out[last].Role == "thinking" {
+			out[last].Live = true
+		}
 		if str(turn, "status") == "failed" {
 			out = append(out, Message{ID: "turn-failure:" + id, Role: "turnFailure", Turn: id, FailureCode: str(turn, "failureCode")})
 		}
@@ -489,6 +523,9 @@ func mergeHistory(old, latest Object, keepLiveTail bool) Object {
 			value := copyObject(item)
 			if text := str(items[j], "text"); strings.HasPrefix(text, str(item, "text")) {
 				value["text"] = text
+			}
+			if summary := thinkingSummary(items[j]); summary != "" && str(item, "role") == "reasoning" && strings.HasPrefix(summary, thinkingSummary(item)) {
+				value["reasoningSummary"] = summary
 			}
 			if str(items[j], "status") == "completed" && str(item, "status") == "inProgress" {
 				value["status"] = "completed"

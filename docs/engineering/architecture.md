@@ -32,11 +32,13 @@ Presentation does not own Agent processes, database connections or vendor schema
 
 ## Shared UI and alternative services
 
-Desktop, mobile and browsers share the NSGo controller; native and Web adapters express capability differences without copying pages or state machines. Next.js/Fumadocs serves the separately built official website.
+Desktop, mobile and browsers share the NSGo controller; native and Web adapters express capability differences without copying pages or state machines. TanStack Start and Fumadocs serve the separately built official website. Vite prerenders the homepage, technology pages and documentation for both locales. The Worker negotiates language before serving these assets. Pricing and downloads read request-scoped data through server functions. Account and admin routes load interactive data in the browser. The standalone console and service APIs take precedence over site routes.
 
 Go uses SQLite, HTTP/WebSocket and optional integrated TCP/UDP probes. Worker uses D1, Durable Objects and platform bindings. Align external behavior, not table layouts or implementation lines; see [service parity](service-parity.md). Both self-hosting options remain complete and account-free. Their packages include the console and service; marketing and docs are published separately.
 
-An authenticated controller reads the account host directory at startup, every 30 seconds while running, and when it returns to the foreground. It retains the last directory across failed reads and merges successful updates with saved environments by local route ID. It starts peer handshakes concurrently using the existing account authorization and publishes each host’s session directory as it arrives. An offline host stays visible. An explicit disconnect pauses automatic retries. Account discovery never initiates manual approval.
+An authenticated controller reads the account host directory at startup, on watch `ready`/`changed`/reconnection notifications, when returning to the foreground after cooldown or watch loss, and on a 6-hour reconciliation interval (falling back to 30 seconds when account watch is unavailable). It retains the last directory across failed reads and merges successful updates with saved environments by local route ID. It starts peer handshakes concurrently using the existing account authorization and publishes each host’s session directory as it arrives. An offline host stays visible. An explicit disconnect pauses automatic retries. Account discovery never initiates manual approval.
+
+A saved account pairing can outlive the service grant after sign-out. On a fresh sign-in or a failed cached account reconnect, use account resolution and host acknowledgement on the next eligible online attempt for a current directory member. Keep the normal retry backoff, manual disconnect preference and offline independent routes. A verified connection resumes normal cached reconnects. Manual pairings retain their own authorization.
 
 When a host registers again with the same key, a current account route with a successful peer handshake supersedes disconnected saved routes for the same service and public key outside the current account directory. Keep their drafts, grants and history scoped to each original route. A directory entry alone cannot displace a saved pairing. Removing account access restores any retained manual pairing to the control list. Recheck eligibility at confirmation and reject cleanup of a connecting or connected route. The operation forgets only the selected local record.
 
@@ -69,16 +71,24 @@ closes other verified peers once their outstanding requests finish. Active use,
 local network-interface changes or a connectivity hint checks the selected peer.
 Two consecutive unanswered checks withdraw it. In automatic mode, a controller
 settled on a relay schedules bounded background direct-only upgrade races
-(30 s to 5 min backoff, or immediately on a local network change) without
-disturbing the active relay; if a live direct peer drops, the pool runs one
-bounded in-pool recovery race (restoring relay fallback and direct routes under
-the same logical connection while waiting new calls before writing, without
-replaying in-flight writes) before retiring to offline reconnection. Eligible
+(at most two attempts per network at 30 s and 60 s, preferring enrolled Go relay
+nodes on the first round and allowing staggered control signaling fallback on the
+second, then waiting for a local network change) without disturbing the active
+relay; once a native direct P2P peer settles, the controller releases its idle
+service signaling socket (reporting signal as stopped while retaining independent
+direct data); if a live direct peer drops, the pool runs one bounded in-pool
+recovery race (restoring relay fallback and direct routes under the same logical
+connection while waiting new calls before writing, without replaying in-flight
+writes) before retiring to offline reconnection. Eligible
 devices then reconnect with a fresh selection window. Android network changes,
 returning to the foreground and editing a draft while session write access is
 unconfirmed can request an early check. Repeated hints are coalesced per device.
 Retry delays apply after a failed reconnect and clear on a successful handshake.
 
+Ordinary service API requests share the HTTP transport and a 60-second
+request budget across registration, sign-in and account operations.
+A shorter caller deadline still wins. Browser authorization has its own
+ten-minute lifetime. WebSocket establishment retains the transport stage limit.
 Device resolution has an eight-second budget within the caller's lifetime.
 Native controllers reuse a separate HTTP pool for lookups and account readiness.
 If an HTTP request exhausts its stage budget, the next attempt uses a fresh
@@ -188,7 +198,10 @@ time through transient failures and unsupported queries, and retain retry
 deadlines. An unsupported reading is display-only. The five-minute
 freshness interval controls on-demand refresh. Device removal, a changed account
 or denied access clears the corresponding meters. Only combine readings for
-the same Agent and billing identity.
+the same Agent and billing identity. The panel can show persisted meters
+from a paired device while it is offline or its Agent catalogue is loading.
+These display-only sources never participate in live account discovery,
+quota requests or the distribution of results between devices.
 
 Opening a session can read an existing observation with `cachedOnly` without
 querying a vendor. A known future reset for the selected model and account can
@@ -199,14 +212,18 @@ uses the latest applicable reset among exhausted shared and model windows.
 Reset times use Unix seconds. Observation times use Unix milliseconds.
 
 The execution device stores confirmed reservations in its private database.
-[`quota.schedule`, `quota.list` and `quota.cancel`](../../internal/control/quota.go)
+[`quota.schedule`, `quota.list`, `quota.read`, `quota.edit` and `quota.cancel`](../../internal/control/quota.go)
 are session-scoped commands on the existing controller connection. The host and
-every currently authorized paired controller can view and cancel reservations
-for that session; unauthenticated or revoked controllers are rejected. Each
+every currently authorized paired controller can view, edit and cancel waiting
+reservations for that session. Reject unauthenticated or revoked controllers. Each
 remote reservation still records its originating peer and grant, and the
 scheduler checks that original grant, account, model quota and session
-availability before dispatch. Session `watch` responses carry an optional
-`quotaRevision` (and wake waiting session watches on schedule, cancel,
+availability before dispatch. An edit atomically replaces the waiting payload,
+preview and internal send command only if the previous command still matches.
+This prevents a preflight with the old text from claiming the edited reservation.
+The reservation ID, reset time, retry state and original authorization remain
+unchanged. Session `watch` responses carry an optional
+`quotaRevision` (and wake waiting session watches on schedule, edit, cancel,
 recovery and dispatch transitions) so every open controller refreshes its
 scheduled list without polling. Both Go relay and Worker forward these
 encrypted frames unchanged. A Provider can confirm
@@ -320,7 +337,7 @@ failed transfers for that device, including background drafts. Reentering a
 session wakes only that session’s failures. Cancel pending retries on removal
 or workspace disposal. Never replay an Agent command or system save.
 
-Attachment downloads checkpoint completed blocks and the received chunks of an interrupted block in the controller’s bounded asset cache. Keys are scoped to the device, Provider, session, attachment identity, size and SHA-256. A retry requests missing offsets and checks the assembled digest before publishing the complete file. Cache eviction can require another range read. The download list and its destination grants belong to the running controller.
+Attachment downloads checkpoint completed blocks and the received chunks of an interrupted block in the controller’s bounded asset cache. Keys are scoped to the device, Provider, session, attachment identity, size and SHA-256. A retry requests missing offsets and checks the assembled digest before publishing the complete file. Cache eviction can require another range read. The download list belongs to the running controller. Native controllers persist the default download folder and any reusable write grant in local settings. Reopen the grant on first use and retain access to earlier destinations while download rows still reference them. One-time Save as destinations stay with their tasks. Web delegates the destination to the browser.
 
 The Codex and managed Agent providers export local Markdown links from
 assistant replies through the session attachment store. Directory links stay
@@ -343,8 +360,16 @@ hashes or a reference by content digest to a fixed-width index under
 `indexes/`. Each range read reopens the file within that root and verifies
 only the affected chunks. An export remains readable while the source and
 index are available, even when the snapshot archive is full. Uploads,
-snapshots and in-memory previews retain their own limits. Large linked
-images use indexed downloads and skip image decoding.
+snapshots and in-memory previews retain their own limits. Images over the
+snapshot byte limit use indexed downloads and skip image decoding.
+
+Validate a linked raster's header separately from its thumbnail budget.
+Preserve the original bytes and dimensions even for download-only images.
+Above 24 million pixels the host derives a thumbnail on demand only for
+PNGs with up to 8 bits per channel, 48 million pixels and 32,768 pixels
+per side. These use the same maximum pixel buffer as a 24-million-pixel
+16-bit RGBA image. Serialize on-demand decodes per store and allow
+cancellation without blocking original reads or session navigation.
 
 Controllers scope active download and upload queues per connection (at most two
 active downloads and two active uploads per remote device so a slow host does
@@ -444,7 +469,11 @@ At startup and on enable, [Skill setup](../../internal/agentcli/skill.go)
 renders the [bundled instructions](../../internal/agentcli/goswarm/SKILL.md)
 with the current executable path at `~/.goswarm/skills/goswarm/SKILL.md`.
 Both `~/.agents/skills/goswarm` and `~/.claude/skills/goswarm` link to that
-directory. macOS and Linux use directory symlinks. Windows uses a local
+directory. Each absolute `CLAUDE_CONFIG_DIR` from the desktop environment
+or a configured Claude provider also gets a `skills/goswarm` link. Keep the
+default links in place. Registration and cleanup use the active launch
+settings, so a saved change takes effect on restart. Quote the Skill description
+to preserve literal `#` targets in YAML. macOS and Linux use directory symlinks. Windows uses a local
 directory junction without elevation. The shared file lives outside the
 signed application. Only an intact file with a matching management stamp
 can be updated or deleted. Preserve unrelated entries, links and user edits.
@@ -610,7 +639,10 @@ The parent Agent infers subtasks, their destinations and explicit dependencies.
 Submit `agent plan --child` with 2–12 literal triples in node order, using
 `DEVICE AGENT WORKSPACE` or `--profile PROFILE_REF WORKSPACE`. The
 [plan parser](../../internal/agentcli/plan.go) accepts a UTF-8 JSON object
-containing a `nodes` array on stdin. Limit it to 64 KiB. Each entry needs
+with a required `title` and a `nodes` array on stdin. Limit it to 64 KiB.
+The parent supplies a public, single-line summary of the whole goal in the
+user’s language, up to 60 characters. Preserve this title with the graph
+through restarts and continuations. Each entry needs
 a unique ASCII `id`, a short public `title`, a `prompt` and optionally
 `dependsOn` listing up to four direct predecessor IDs. Unprofiled nodes
 may set `model` and `effort`. Reject unknown or repeated dependencies,

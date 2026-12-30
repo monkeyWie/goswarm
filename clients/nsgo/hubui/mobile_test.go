@@ -88,9 +88,11 @@ func testMobileDeviceAndScanner(t *testing.T, os core.OS, scan bool) {
 		t.Fatal("controller-only device displayed host pairing information")
 	}
 	if app.Exists("text:Relay · WebSocket") || app.Exists("text:P2P · WebRTC") {
-		t.Fatal("device list exposed connection paths instead of presence")
+		t.Fatal("device list exposed connection paths")
 	}
-	app.WaitFor(`text:"离线"`, time.Second)
+	app.WaitUntil(time.Second, func() bool {
+		return app.Find("id:sidebar-connection-status-third").Props.Label == "设备离线"
+	})
 	if !scan {
 		app.Screenshot("mobile-devices")
 	}
@@ -130,7 +132,7 @@ func testMobileDeviceAndScanner(t *testing.T, os core.OS, scan bool) {
 	if app.Exists("id:dialog-scan") {
 		t.Fatal("camera must close after a valid scan")
 	}
-	app.Press("id:dialog-cancel")
+	app.Press("id:dialog-connect-close")
 	app.ScanCode = nil
 	app.Press("id:scan-qr")
 	pressWorkspaceBack(t, app)

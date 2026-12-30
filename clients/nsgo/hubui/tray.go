@@ -9,12 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 )
 
-// Both icons use the silver cat mark. macOS uses an alpha
-// template so the system keeps it legible on light and dark menu bars.
-//
-//go:embed assets/tray.png
-var trayIcon []byte
-
 //go:embed assets/tray-template.png
 var trayTemplateIcon []byte
 

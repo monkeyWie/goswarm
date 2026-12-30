@@ -12,6 +12,25 @@ import (
 
 var linkedImageSlots = make(chan struct{}, 3)
 
+func unavailableImageLink(a Object) bool {
+	if str(a, "state") != "unavailable" || str(a, "kind") != "image" {
+		return false
+	}
+	path, location := filelink.Path(str(a, "source"))
+	return !location && filelink.IsRasterImage(path)
+}
+
+func (p *messagePictures) attachmentTile(cx *core.Scope, s *State, message func() Message, get func() Object) core.Node {
+	withPictures := func() Message { return p.include(message()) }
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		a := get()
+		if unavailableImageLink(a) {
+			return p.linkedTile(cx, s, textview.Image{Src: str(a, "source"), Alt: str(a, "name")}, withPictures)
+		}
+		return s.imageTile(cx, withPictures, get)
+	})
+}
+
 // A streamed item or cached reply can have the complete Markdown but no
 // exports. Ask the owning provider about this exact message, never read a
 // path supplied by Markdown directly. Each visible photo owns its request.

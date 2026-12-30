@@ -1019,10 +1019,13 @@
 }
 .plan-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
 .pricing-card h2 {
+  overflow-wrap: anywhere;
+  max-width: calc(100% - 36px);
   font-size: 21px;
   font-weight: 550;
   margin: 0;
@@ -2133,10 +2136,10 @@
 .pricing-card.featured {
   background: linear-gradient(
     155deg,
-    color-mix(in srgb, #69ba72 14%, var(--bg)),
+    var(--surface),
     var(--bg) 65%
   );
-  border-color: #62a96a;
+  border-color: var(--border);
 }
 .pricing-card {
   border-radius: 22px;
@@ -2318,21 +2321,28 @@ html.light .site-shell .page-intro:before {
 .site-width.pricing-section {
   max-width: 900px;
 }
-.site-width.pricing-section:has(.pricing-card:nth-child(3)) {
-  max-width: 1190px;
+.pricing-section:has(.pricing-card:nth-child(3)) {
+  max-width: 1380px;
+  container-type: inline-size;
 }
-.plan-heading {
-  flex-wrap: wrap;
+@container (min-width: 880px) {
+  .pricing-cards:has(.pricing-card:nth-child(3)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
-.plan-heading h2 {
-  overflow-wrap: anywhere;
-  min-width: 0;
+@container (min-width: 1000px) {
+  .pricing-cards:has(.pricing-card:nth-child(4):last-child) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
-.pricing-card .plan-price {
-  overflow-wrap: anywhere;
-}
-.pricing-card .plan-description {
-  min-height: 3em;
+@container (min-width: 1190px) {
+  .pricing-cards:has(.pricing-card:nth-child(5)) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .pricing-cards:has(.pricing-card:nth-child(5)) .pricing-card {
+    padding: 24px 18px;
+  }
 }
 .pricing-card,
 .pricing-card.featured,
@@ -2357,7 +2367,7 @@ html.light .site-shell .page-intro:before {
   );
 }
 .pricing-card li:not(.plan-unavailable) svg {
-  color: var(--fg);
+  color: #47964e;
 }
 .pricing-card .button,
 .site-shell .download-assets .button {
@@ -2367,6 +2377,16 @@ html.light .site-shell .page-intro:before {
 }
 .pricing-card .button.primary:disabled {
   opacity: 0.78;
+}
+.pricing-card .button-spinner {
+  position: static;
+}
+.pricing-card .pricing-status {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  margin: 0;
+  font-size: 14px;
 }
 .pricing-status {
   text-align: center;

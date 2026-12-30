@@ -1,5 +1,5 @@
 "use client";
-import NextLink from "next/link";
+import { SiteLink } from "./site-link";
 import {
   createContext,
   useContext,
@@ -28,16 +28,7 @@ export function useT() {
 export function LocalizedLink({
   href,
   ...props
-}: ComponentProps<typeof NextLink>) {
+}: ComponentProps<typeof SiteLink>) {
   const locale = useLocale();
-  if (typeof href === "string" && /^\/(?:web|chat)(?:[/?#]|$)/.test(href)) {
-    const { prefetch, replace, scroll, onNavigate, ...anchor } = props;
-    return <a {...anchor} href={href} />;
-  }
-  return (
-    <NextLink
-      {...props}
-      href={typeof href === "string" ? localizeHref(href, locale) : href}
-    />
-  );
+  return <SiteLink {...props} href={localizeHref(href, locale)} />;
 }

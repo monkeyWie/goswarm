@@ -3,6 +3,7 @@ package hubui
 import (
 	"context"
 	"errors"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -36,6 +37,8 @@ type attachmentDownload struct {
 	retry              transferRetry
 	name               string
 	directory          string
+	folderToken        string
+	saveAs             bool
 	status             *core.Signal[downloadStatus]
 	run                func(context.Context)
 	parts              *downloadParts
@@ -50,11 +53,24 @@ type downloadManager struct {
 	count           *core.Signal[int]
 	target          *core.Ref
 	flights         *core.Signal[[]*downloadFlight]
-	pick            func(*core.Scope, func(string, error))
+	pick            func(*core.Scope, bool, func(downloadFolder, error))
+	folder          *core.Signal[downloadFolder]
+	choosing        *core.Signal[bool]
+	restore         bool
+	waiting         []func(downloadFolder, error)
 }
 
 func newDownloadManager(cx *core.Scope) downloadManager {
-	return downloadManager{tasks: core.NewSignalFunc[[]*attachmentDownload](cx, nil, nil), count: core.NewSignal(cx, 0), flights: core.NewSignalFunc[[]*downloadFlight](cx, nil, nil), pick: pickDownloadDirectory}
+	d := loadDownloadFolder(cx)
+	return downloadManager{
+		folder:   core.NewSignal(cx, d),
+		choosing: core.NewSignal(cx, false),
+		restore:  d.Token != "",
+		tasks:    core.NewSignalFunc[[]*attachmentDownload](cx, nil, nil),
+		count:    core.NewSignal(cx, 0),
+		flights:  core.NewSignalFunc[[]*downloadFlight](cx, nil, nil),
+		pick:     pickDownloadDirectory,
+	}
 }
 
 func downloadName(name string) string {
@@ -72,11 +88,16 @@ func downloadName(name string) string {
 }
 
 func (s *State) download(a Object, origin *core.Point) {
+	s.startDownload(a, origin, false)
+}
+
+func (s *State) startDownload(a Object, origin *core.Point, saveAs bool) {
 	target, providerID, session := s.target, str(s.selected, "providerId"), str(s.selected, "id")
 	sessionKey := s.key()
 	name := downloadName(str(a, "name"))
 	mime := attachmentmime.ForFile(name, str(a, "mime"))
-	onDirectory := func(dir string, err error) {
+	onDirectory := func(folder downloadFolder, err error) {
+		dir := folder.Path
 		if err != nil {
 			s.showNotice(s.messages().CannotPickDownloadDir(userErrorText(s.messages(), err)))
 			return
@@ -87,7 +108,7 @@ func (s *State) download(a Object, origin *core.Point) {
 		if dialog := s.dialog.GetUntracked(); dialog == "preview" || dialog == "text-preview" {
 			s.dialog.Set("")
 		}
-		task := &attachmentDownload{target: target, sessionKey: sessionKey, name: name, directory: dir, status: core.NewSignal(s.cx, downloadStatus{phase: "queued", total: attachmentFileSize(a)})}
+		task := &attachmentDownload{target: target, sessionKey: sessionKey, name: name, directory: dir, folderToken: folder.Token, saveAs: saveAs, status: core.NewSignal(s.cx, downloadStatus{phase: "queued", total: attachmentFileSize(a)})}
 		if target != control.LocalTarget && target != "" && a["localData"] == nil {
 			parts := newDownloadParts(s, target, providerID, session, a)
 			task.parts = &parts
@@ -117,6 +138,9 @@ func (s *State) download(a Object, origin *core.Point) {
 			go func() {
 				var readFailed bool
 				tmp, err := newDownloadTemp(stageDir)
+				if stageDir == dir && (errors.Is(err, os.ErrPermission) || errors.Is(err, os.ErrNotExist)) {
+					err = errDownloadDirectoryExpired
+				}
 				if err == nil {
 					err = s.writeDownload(ctx, target, providerID, session, a, tmp, report)
 					readFailed = err != nil && ctx.Err() == nil && attachmentUnavailable(a) == "" && a["localData"] == nil
@@ -152,7 +176,7 @@ func (s *State) download(a Object, origin *core.Point) {
 		s.animateDownload(name, origin)
 	}
 	// Host replies belong to the workspace even after the menu or row is gone.
-	s.cx.Run(func() { s.downloads.pick(s.cx, onDirectory) })
+	s.downloadDestination(saveAs, onDirectory)
 }
 
 func (s *State) queueDownload(task *attachmentDownload) {
@@ -160,7 +184,10 @@ func (s *State) queueDownload(task *attachmentDownload) {
 		return
 	}
 	task.retry.cancel()
-	task.status.Update(func(p downloadStatus) downloadStatus { p.phase, p.readFailed = "queued", false; return p })
+	task.status.Update(func(p downloadStatus) downloadStatus {
+		p.phase, p.readFailed, p.actionError = "queued", false, ""
+		return p
+	})
 	m := &s.downloads
 	m.pending = append(m.pending, task)
 	m.count.Update(func(n int) int { return n + 1 })
@@ -177,19 +204,25 @@ func (s *State) chooseDownloadDirectory(task *attachmentDownload) {
 	if previous.phase != "error" || task.directory != "" || task.run == nil {
 		return
 	}
-	task.status.Update(func(p downloadStatus) downloadStatus { p.phase = "choosing"; return p })
-	s.cx.Run(func() {
-		s.downloads.pick(s.cx, func(dir string, err error) {
-			if s.ctx.Err() != nil || task.status.GetUntracked().phase != "choosing" {
-				return
+	task.status.Update(func(p downloadStatus) downloadStatus { p.phase, p.actionError = "choosing", ""; return p })
+	remember := !task.saveAs && s.downloads.folder.GetUntracked().Path == ""
+	s.pickFolder(remember, func(d downloadFolder, err error) {
+		if task.status.GetUntracked().phase != "choosing" {
+			s.releaseDownloadFolder(d.Token)
+			return
+		}
+		if err != nil || d.Path == "" {
+			if err != nil {
+				previous.actionError = s.messages().CannotPickDownloadDir(userErrorText(s.messages(), err))
 			}
-			if err != nil || dir == "" {
-				task.status.Set(previous)
-				return
-			}
-			task.directory = dir
-			s.queueDownload(task)
-		})
+			task.status.Set(previous)
+			return
+		}
+		if remember {
+			s.setDownloadFolder(d)
+		}
+		task.directory, task.folderToken = d.Path, d.Token
+		s.queueDownload(task)
 	})
 }
 
@@ -243,6 +276,7 @@ func (s *State) removeDownload(task *attachmentDownload) {
 		task.cancel()
 	} else {
 		s.discardDownloadParts(task)
+		s.releaseDownloadFolder(task.folderToken)
 	}
 }
 
@@ -274,12 +308,23 @@ func (s *State) finishDownload(task *attachmentDownload, saved savedDownload, er
 		status.phase, status.saved = "complete", saved
 		if err != nil {
 			if errors.Is(err, errDownloadDirectoryExpired) {
+				current := s.downloads.folder.GetUntracked()
+				if !task.saveAs && task.directory == current.Path && task.folderToken == current.Token {
+					s.setDownloadFolder(downloadFolder{})
+				}
+				status.actionError = s.messages().DownloadDirExpired()
 				task.directory = ""
+				token := task.folderToken
+				task.folderToken = ""
+				s.releaseDownloadFolder(token)
 			}
 			status.phase = "error"
 		}
 		task.status.Set(status)
 		s.downloads.count.Update(func(n int) int { return n - 1 })
+	}
+	if status.phase == "removed" {
+		s.releaseDownloadFolder(task.folderToken)
 	}
 	task.cancel()
 	task.cancel = nil

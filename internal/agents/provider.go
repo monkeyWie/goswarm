@@ -60,6 +60,7 @@ type session struct {
 	turn          string
 	turnStarted   time.Time
 	assistant     string
+	claude        claudeSettings
 	acpSettings   *acpSavedSettings
 }
 type sessionRef struct {
@@ -68,6 +69,7 @@ type sessionRef struct {
 	Session     provider.Session  `json:"session"`
 	NativeID    string            `json:"nativeId"`
 	Imported    bool              `json:"imported,omitempty"`
+	Claude      claudeSettings    `json:"claude,omitzero"`
 	ACPSettings *acpSavedSettings `json:"acpSettings,omitempty"`
 }
 type pendingApproval struct {
@@ -126,12 +128,12 @@ func New(ctx context.Context, id string, def config.Agent, dir string, files *as
 	return &Provider{id: id, def: def, dir: dir, assets: files, life: life, cancel: cancel, sessions: map[string]*session{}, approvals: map[string]*pendingApproval{}, log: provider.NewEventLog()}
 }
 func (p *Provider) path() string { return appdb.Path(p.dir) }
-func (p *Provider) Status(context.Context) provider.Status {
-	path, _ := resolveAgentExecutable(p.def)
+func (p *Provider) Status(ctx context.Context) provider.Status {
+	path, historyOnly, _ := p.installation(ctx)
 	needsAuthorization := path != "" && p.zcodeLogin != nil && !p.zcodeLogin.authorized()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	s := provider.Status{UsageRevision: p.usageCache.Revision(), ID: p.id, Name: p.def.Name, State: "unavailable", Installed: path != "", InstallPath: path, Capabilities: p.caps, LastError: p.lastError, Detail: "未安装"}
+	s := provider.Status{UsageRevision: p.usageCache.Revision(), ID: p.id, Name: p.def.Name, State: "unavailable", Installed: path != "" || historyOnly, InstallPath: path, Capabilities: p.caps, LastError: p.lastError, Detail: "未安装"}
 	s.NeedsAuthorization = needsAuthorization
 	if path != "" && p.zcodeLogin != nil {
 		s.AuthorizationState = p.loginState
@@ -139,7 +141,7 @@ func (p *Provider) Status(context.Context) provider.Status {
 	if s.Name == "" {
 		s.Name = p.id
 	}
-	if path != "" {
+	if s.Installed {
 		s.Detail = "正在连接"
 		if p.lastError != "" {
 			s.Detail = "需要配置"
@@ -179,7 +181,7 @@ func (p *Provider) Start(ctx context.Context) error {
 	if oldProbe != nil {
 		_ = oldProbe.Close()
 	}
-	if _, err := resolveAgentExecutable(p.def); err != nil {
+	if _, _, err := p.installation(ctx); err != nil {
 		return err
 	}
 	// Validate initialization before presenting the provider as ready. This probe
@@ -331,7 +333,7 @@ func (p *Provider) Transcript(ctx context.Context, id, cursor string) (provider.
 	}
 	p.mu.Lock()
 	s0 := p.sessions[id]
-	needsHistory := s0.Imported && len(s0.Turns) == 0
+	needsHistory := s0.Imported && (p.def.Protocol == "claude" || len(s0.Turns) == 0)
 	nativeHistory := p.def.Protocol == "zcode"
 	p.mu.Unlock()
 	if needsHistory && nativeHistory {
@@ -505,7 +507,8 @@ func (p *Provider) sessionRuntime(ctx context.Context, id string, write bool) (r
 		p.mu.Unlock()
 		return nil, errors.New("会话已从原生目录移除")
 	}
-	if s.runtime != nil && s.runtime.Alive() && !refreshPi {
+	refreshClaude := p.def.Protocol == "claude" && s.Imported && !s.sending && !s.configuring
+	if s.runtime != nil && s.runtime.Alive() && !refreshPi && !refreshClaude {
 		rt := s.runtime
 		p.mu.Unlock()
 		return rt, nil
@@ -773,7 +776,7 @@ func (p *Provider) finish(id, turn string, err error) {
 		t.QuotaGroup = quotaGroup
 		t.RecencyAt = s.Session.RecencyAt
 		t.DurationMS = durationMS
-		if p.def.Protocol == "acp" && status == "completed" {
+		if (p.def.Protocol == "acp" || p.def.Protocol == "claude") && status == "completed" {
 			for j := len(t.Items) - 1; j >= 0; j-- {
 				item := &t.Items[j]
 				if item.Role == "assistant" && item.Type == "agentMessage" {
@@ -1071,6 +1074,13 @@ func ptr[T any](v T) *T { return &v }
 
 var _ provider.Provider = (*Provider)(nil)
 
+func (p *Provider) sessionSourceKind(native string) string {
+	if p.def.Protocol == "claude" && strings.HasPrefix(native, claudeDesktopPrefix) {
+		return "cowork"
+	}
+	return "custom"
+}
+
 type nativeSession struct {
 	WriteAccess    provider.WriteAccess
 	ID, CWD, Title string
@@ -1186,7 +1196,7 @@ func (p *Provider) discover(ctx context.Context) error {
 		s := byNative[row.ID]
 		if s == nil {
 			id := discoveredID(p.id, row.ID)
-			s = &session{Transcript: provider.Transcript{Session: provider.Session{ID: id, ProviderID: p.id, Title: row.Title, WriteAccess: row.WriteAccess, CWD: row.CWD, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, RecencyAt: row.RecencyAt, SourceKind: "custom"}, Turns: []provider.Turn{}}, NativeID: row.ID, Imported: true}
+			s = &session{Transcript: provider.Transcript{Session: provider.Session{ID: id, ProviderID: p.id, Title: row.Title, WriteAccess: row.WriteAccess, CWD: row.CWD, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, RecencyAt: row.RecencyAt, SourceKind: p.sessionSourceKind(row.ID)}, Turns: []provider.Turn{}}, NativeID: row.ID, Imported: true}
 			p.sessions[id] = s
 			byNative[row.ID] = s
 			changed = append(changed, id)
@@ -1196,7 +1206,24 @@ func (p *Provider) discover(ctx context.Context) error {
 			continue
 		}
 		externalPi := p.def.Protocol == "pi" && s.Session.ID == discoveredID(p.id, row.ID)
-		if p.def.Protocol != "zcode" && !externalPi {
+		if p.def.Protocol == "claude" {
+			// Recompute derived titles even when an unchanged transcript is cached.
+			titleChanged := !s.Named && s.Session.ID == discoveredID(p.id, row.ID) && row.Title != s.Session.Title
+			if s.opening || s.configuring {
+				continue
+			}
+			if !titleChanged && (row.UpdatedAt <= s.claude.Modified || row.UpdatedAt <= s.Session.UpdatedAt && !s.Imported) {
+				// A busy Desktop process can become idle without a transcript change.
+				if s.Session.WriteAccess != row.WriteAccess {
+					s.Session.WriteAccess = row.WriteAccess
+					changed = append(changed, s.Session.ID)
+				}
+				continue
+			}
+			if s.Session.ID != discoveredID(p.id, row.ID) {
+				row.Title = s.Session.Title
+			}
+		} else if p.def.Protocol != "zcode" && !externalPi {
 			continue
 		}
 		s.nativeMissing = false
@@ -1214,6 +1241,13 @@ func (p *Provider) discover(ctx context.Context) error {
 		}
 		changed = append(changed, s.Session.ID)
 		p.log.Publish(provider.StreamEvent{Kind: "snapshot", SessionID: s.Session.ID})
+	}
+	if p.def.Protocol == "claude" {
+		for native, s := range byNative {
+			if strings.HasPrefix(native, claudeDesktopPrefix) && !s.opening {
+				s.nativeMissing = !seen[native]
+			}
+		}
 	}
 	if p.def.Protocol == "zcode" || p.def.Protocol == "pi" {
 		for native, s := range byNative {

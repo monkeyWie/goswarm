@@ -8,6 +8,7 @@ import "./site.css";
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { SiteHeader } from "./site-header";
+import { SupportContact } from "./support-contact";
 
 export function SiteShell({ children }: { children: ReactNode }) {
   const t = useT();
@@ -34,6 +35,7 @@ export function SiteFooter() {
             <BrandMark /> goswarm
           </Link>
           <p>{t("你的 Agent 聚合工作台。")}</p>
+          <SupportContact className="footer-contact" />
         </div>
         {[
           [

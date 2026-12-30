@@ -19,6 +19,14 @@ import (
 
 func sessionWorkingDirectory(ss Object) string { return cmp.Or(str(ss, "cwd"), str(ss, "projectDir")) }
 
+func (s *State) copyableSessionID(ss Object) string {
+	s.read()
+	if s.projectDraft(ss) != nil {
+		return ""
+	}
+	return str(ss, "id")
+}
+
 func (s *State) sessionMenuCapabilities(ss Object) Object {
 	for _, p := range s.workspace(str(ss, "deviceId")).providers {
 		if str(p, "id") == s.sessionAgent(ss) && agentAvailable(p) {
@@ -44,7 +52,8 @@ func (s *State) sessionMenuItems(cx *core.Scope, item func() directoryRow, pin *
 	l := locales.For(cx)
 	ss := func() Object { return item().Session }
 	path := func() string { return sessionWorkingDirectory(ss()) }
-	remoteURL := func() string { return str(object(ss()["gitInfo"]), "remoteUrl") }
+	id := func() string { return s.copyableSessionID(ss()) }
+	copyMenu := contextMenuItem{TestID: "session-copy-action", Icon: lucide.Copy, Text: l.Copy(), Disabled: func() bool { return path() == "" && id() == "" }}
 	return []core.Node{
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			pinned := pin.Get()
@@ -79,12 +88,10 @@ func (s *State) sessionMenuItems(cx *core.Scope, item func() directoryRow, pin *
 		contextMenuItem{TestID: "session-open-folder", Icon: lucide.FolderOpen, Text: openInFileManagerLabel(cx), Disabled: func() bool {
 			return isWeb() || !cx.Env().Desktop() || str(ss(), "deviceId") != control.LocalTarget || !filepath.IsAbs(path())
 		}, OnSelect: func() { s.openSessionFolder(path()) }},
-		contextMenuItem{TestID: "session-copy-id", Icon: lucide.Hash, Text: l.CopySessionID(), Disabled: func() bool {
-			s.read()
-			return s.projectDraft(ss()) != nil || str(ss(), "id") == ""
-		}, OnSelect: func() { s.copy(str(ss(), "id")) }},
-		contextMenuItem{TestID: "session-copy-path", Icon: lucide.Copy, Text: l.CopyWorkingPath(), Disabled: func() bool { return path() == "" }, OnSelect: func() { cx.SetClipboard(path()) }},
-		contextMenuItem{TestID: "session-copy-git", Icon: lucide.Link2, Text: l.CopyGitURL(), Disabled: func() bool { return remoteURL() == "" }, OnSelect: func() { cx.SetClipboard(remoteURL()) }},
+		copyMenu.submenu(cx,
+			contextMenuItem{TestID: "session-copy-path", Icon: lucide.Copy, Text: l.CopyWorkingPath(), Disabled: func() bool { return path() == "" }, OnSelect: func() { s.copy(path()) }},
+			contextMenuItem{TestID: "session-copy-id", Icon: lucide.Copy, Text: l.CopySessionID(), Disabled: func() bool { return id() == "" }, OnSelect: func() { s.copy(id()) }},
+		),
 	}
 }
 
@@ -116,7 +123,6 @@ func (s *State) openSessionFolder(path string) {
 
 func (s *State) sessionForkMenu(cx *core.Scope, source func() Object) core.Node {
 	l := locales.For(cx)
-	title := l.MenuFork()
 	target := func() string { return str(source(), "deviceId") }
 	ready := func() bool {
 		s.read()
@@ -139,14 +145,11 @@ func (s *State) sessionForkMenu(cx *core.Scope, source func() Object) core.Node 
 		}
 		return false
 	}
-	face := contextMenuItem{Text: title, Icon: lucide.GitBranch}
-	return base.Submenu{TestID: "session-fork-action", Label: title, Disabled: func() bool { return !original() && !other() },
-		Style: contextMenuRow(cx), StyleFunc: func() core.Style { return contextMenuHighlight(cx) },
-		Trigger: append(face.face(cx), glyph(cx, lucide.ChevronRight, 14)),
-		Children: []core.Node{
-			contextMenuItem{TestID: "fork-original", Text: l.ForkOriginal(), Icon: lucide.FolderOpen, Disabled: func() bool { return !original() }, OnSelect: func() { ss := copyObject(source()); s.forkInWorkingDirectory(ss, str(ss, "providerId")) }},
-			contextMenuItem{TestID: "fork-other-agent", Text: l.ForkOtherAgent(), Icon: lucide.Bot, Disabled: func() bool { return !other() }, OnSelect: func() { s.sessionMenuTarget = copyObject(source()); s.dialog.Set("fork-agent") }},
-		}}
+	fork := contextMenuItem{TestID: "session-fork-action", Text: l.MenuFork(), Icon: lucide.GitBranch, Disabled: func() bool { return !original() && !other() }}
+	return fork.submenu(cx,
+		contextMenuItem{TestID: "fork-original", Text: l.ForkOriginal(), Icon: lucide.FolderOpen, Disabled: func() bool { return !original() }, OnSelect: func() { ss := copyObject(source()); s.forkInWorkingDirectory(ss, str(ss, "providerId")) }},
+		contextMenuItem{TestID: "fork-other-agent", Text: l.ForkOtherAgent(), Icon: lucide.Bot, Disabled: func() bool { return !other() }, OnSelect: func() { s.sessionMenuTarget = copyObject(source()); s.dialog.Set("fork-agent") }},
+	)
 }
 
 func (s *State) forkAgentPicker(cx *core.Scope, d ui.Dialog, close func()) core.Node {

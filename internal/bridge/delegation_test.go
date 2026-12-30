@@ -379,3 +379,31 @@ func TestPairedProfileUsesOnlyHostManagedSkill(t *testing.T) {
 		t.Fatal("paired steer lost the published cross-device profile", got.Error)
 	}
 }
+
+func TestClaudeSkillRegistrationOnRestart(t *testing.T) {
+	shell := filepath.Join(t.TempDir(), "shell-claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", shell)
+	h, dir, _, _ := skillFixture(t)
+	home := os.Getenv("HOME")
+	link := func(base string) string { return filepath.Join(base, "skills", "goswarm") }
+	first, second := filepath.Join(home, "work"), filepath.Join(home, "personal")
+	for _, root := range []string{first, second} {
+		hosts[dir].ClaudeConfigDirs = []string{root}
+		off := false
+		if err := configureCLI(h, dir, &off); err != nil {
+			t.Fatal(err)
+		}
+		for _, base := range []string{shell, root, filepath.Join(home, ".claude")} {
+			data, err := os.ReadFile(filepath.Join(link(base), "SKILL.md"))
+			if err != nil || !bytes.Contains(data, []byte("agent devices")) {
+				t.Fatal("missing Claude skill", base, err)
+			}
+		}
+		closeCLI()
+		for _, base := range []string{shell, root, filepath.Join(home, ".claude")} {
+			if _, err := os.Lstat(link(base)); !os.IsNotExist(err) {
+				t.Fatal("skill link survived shutdown", base, err)
+			}
+		}
+	}
+}

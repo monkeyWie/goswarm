@@ -36,8 +36,14 @@ Web job 只构建 NSGo Web 和独立开源 Worker，并使用使用完整建表�
 
 | 名称                         | 类型     | 用途                                                                                 |
 | ---------------------------- | -------- | ------------------------------------------------------------------------------------ |
-| `GOSWARM_SERVER_URL`        | Variable | 原生客户端内置默认服务地址；未配置为 `https://goswarm.ai`。Web 始终使用当前 origin |
+| `GOSWARM_SERVER_URL`        | Variable | 构建时写入原生客户端的默认服务地址，缺省为 `https://goswarm.ai`。Web 默认使用当前 origin |
+| `GOSWARM_GOOGLE_LOGIN` | Variable | 设为 `true` 后，非 PR 构建显示 Google 登录入口 |
+| `GOSWARM_GITHUB_LOGIN` | Variable | 设为 `true` 后，非 PR 构建显示 GitHub 登录入口 |
 | `ANDROID_SIGNING_PEM_BASE64` | Secret   | 可选的固定 Android 签名身份，使用 NSGo PEM 格式（RSA private key + certificate）     |
+
+在 Actions 的 Variables 页签设置上述两个仓库变量。设为 `false` 或留空时，对应入口关闭。PR 构建始终关闭两项。打包后修改配置需要重新构建。示例命令 `GOSWARM_GOOGLE_LOGIN=true ./scripts/build.sh android_arm64` 只开启 Google 入口。构建网站时可对 `pnpm build:site` 使用相同的开关。
+
+账号服务自行配置对应的 OAuth Client ID、Client Secret 和回调地址。不要向客户端构建传入 Client Secret。只打开客户端入口无法启用实际授权。自部署服务继续支持免账号配对。
 
 没有签名 Secret 也能完成流水线。Android 包名会加 `-debug.apk`，使用本次临时生成的调试身份，无法覆盖安装另一签名的旧包。需要跨版本覆盖安装时，将已有 NSGo `.nsgo/android/debug.pem`（或同格式的专用发布身份）Base64 后保存到上述 Secret，之后持续使用同一身份。不要提交密钥文件；流水线不会把 `.nsgo` 或密钥上传为产物，PR 也不会恢复这个 Secret。这不是 Google Play 上传密钥 / JKS 配置。
 

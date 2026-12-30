@@ -57,10 +57,17 @@ func (pool *resolver) waitAccountHost(ctx context.Context, service, token, bindi
 
 // AccountRequest carries the inputs for a single authenticated account operation.
 type AccountRequest struct {
+	Checkout        string `json:"checkout,omitempty"`
+	State           string `json:"state,omitempty"`
+	RedirectURI     string `json:"redirectURI,omitempty"`
+	Challenge       string `json:"challenge,omitempty"`
+	ChallengeMethod string `json:"challengeMethod,omitempty"`
 	Enabled         *bool  `json:"enabled,omitempty"`
 	Email           string `json:"email,omitempty"`
 	OTP             string `json:"otp,omitempty"`
 	Password        string `json:"password,omitempty"`
+	Code            string `json:"code,omitempty"`
+	Verifier        string `json:"verifier,omitempty"`
 	Provider        string `json:"provider,omitempty"`
 	ID              string `json:"id,omitempty"`
 	ControllerToken string `json:"controllerToken,omitempty"`
@@ -72,8 +79,10 @@ func AccountAction(ctx context.Context, service, token, action string, params Ac
 	}
 	paths := map[string]string{
 		"send": "/api/account/device-email/send", "verify": "/api/account/device-email/verify",
-		"password": "/api/account/device-email/password", "start": "/api/account/device-login/start",
-		"poll": "/api/account/device-login/poll", "status": "/api/account/device-snapshot",
+		"password":  "/api/account/device-email/password",
+		"authorize": "/api/account/device-login/authorize",
+		"billing":   "/api/account/device-billing",
+		"exchange":  "/api/account/device-login/exchange", "status": "/api/account/device-snapshot",
 		"logout": "/api/account/device-logout", "hosting": "/api/account/device-hosting",
 	}
 	path, ok := paths[action]
@@ -117,7 +126,11 @@ func AccountDirectory(ctx context.Context, directory map[string]any, service, se
 		if err != nil {
 			return nil, err
 		}
-		devices = append(devices, map[string]any{"id": id, "host": host, "service": origin, "connectionId": code, "public": public, "name": d["name"], "restricted": d["restricted"] == true, "disabled": d["disabled"] == true})
+		entry := map[string]any{"id": id, "host": host, "service": origin, "connectionId": code, "public": public, "name": d["name"], "restricted": d["restricted"] == true, "disabled": d["disabled"] == true}
+		if online, ok := d["online"].(bool); ok {
+			entry["online"] = online
+		}
+		devices = append(devices, entry)
 	}
 	directory["devices"], directory["service"] = devices, origin
 	delete(directory, "self")

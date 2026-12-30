@@ -36,7 +36,7 @@ func agentSetup(p Object) string {
 }
 
 func agentGuideURL(cx *core.Scope, id string) string {
-	base := "https://goswarm.ai"
+	base := officialServiceOrigin
 	if i18n.Language(cx) == "zh-Hans" {
 		base += "/zh-CN"
 	}

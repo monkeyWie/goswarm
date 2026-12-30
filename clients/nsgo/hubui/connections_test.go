@@ -3,7 +3,6 @@ package hubui
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -132,20 +131,14 @@ func TestAutomaticConnectionErrorsUseStatusInsteadOfOverlay(t *testing.T) {
 	}
 	app.Press("id:connection-status-demo-device")
 	app.WaitFor("id:network-state-device", time.Second)
-	app.WaitUntil(time.Second, func() bool {
-		app.Press("id:copy-connection-log")
-		return strings.Contains(app.Clipboard, "context deadline exceeded")
-	})
+	assertPrivatePanel(t, app)
 	if app.Exists("text:context deadline exceeded") {
 		t.Fatal("raw transport error in overview")
 	}
 	app.Screenshot("phone-connection-status")
 	f.broken.Store(false)
-	if !app.Exists("id:connection-retry") {
-		app.Press("id:network-diagnostics")
-	}
 	app.Press("id:connection-retry")
-	app.WaitFor("id:network-diagnostics", 4*time.Second)
+	app.WaitFor("id:active-channel-metrics", 4*time.Second)
 	if app.Exists("id:connection-error-raw") || app.Exists("id:error-banner") {
 		t.Fatal("recovered connection retained an error")
 	}

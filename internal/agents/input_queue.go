@@ -24,6 +24,7 @@ func (s *session) inputQueue() *provider.MessageQueue {
 	q := &provider.MessageQueue{State: "ready", Messages: make([]provider.QueuedMessage, len(s.pending))}
 	for i, input := range s.pending {
 		m := input.QueuedMessage
+		m.EditVersion = provider.QueueVersion([]byte(m.Text))
 		m.Text = input.PromptSpans.PlainText(m.Text)
 		switch {
 		case s.paused:
@@ -69,6 +70,37 @@ func (p *Provider) Enqueue(ctx context.Context, id, turn, text string, ids []str
 			return errors.New("待发送消息过多，请稍后再试")
 		}
 		s.pending = append(s.pending, input)
+		return nil
+	})
+}
+
+func (p *Provider) EditQueued(ctx context.Context, id, message, version, text string) error {
+	return p.editQueue(ctx, id, func(s *session) error {
+		index := slices.IndexFunc(s.pending, func(q queuedInput) bool { return q.ID == message })
+		if index < 0 {
+			return provider.ErrTurnChanged
+		}
+		q := s.pending[index]
+		if provider.QueueVersion([]byte(q.Text)) != version {
+			return provider.ErrTurnChanged
+		}
+		if strings.TrimSpace(text) == "" && len(q.Files) == 0 {
+			return errors.New("消息不能为空")
+		}
+		edited, spans, err := q.PromptSpans.EditPrompt(q.Text, text)
+		if err != nil {
+			return err
+		}
+		size := len(edited) - len(q.Text)
+		for _, input := range s.pending {
+			size += len(input.Text)
+		}
+		if size > 512<<10 {
+			return errors.New("待发送的消息过大")
+		}
+		q.Text, q.PromptSpans = edited, spans
+		s.pending = slices.Clone(s.pending)
+		s.pending[index] = q
 		return nil
 	})
 }

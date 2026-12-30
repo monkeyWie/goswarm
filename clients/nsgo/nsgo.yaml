@@ -1,9 +1,10 @@
 name: Goswarm
 id: ai.goswarm.app
+url_schemes: [ai.goswarm.app]
 version: 1.0.0
 build_number: 1
 icon:
-  windows: assets/IconRounded.png
+  windows: assets/IconWindows.png
   linux: assets/IconRounded.png
   android:
     png: assets/IconRounded.png

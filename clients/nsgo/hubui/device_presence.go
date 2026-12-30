@@ -9,6 +9,23 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
+const (
+	// Push presence is reconciled by the 6-hour account snapshot refresh; bound
+	// trust so a stuck or silently stale watch cannot freeze presence forever.
+	pushPresenceTTL    = 6*time.Hour + 5*time.Minute
+	polledOnlineMaxAge = 3 * time.Minute
+)
+
+func presenceSeq(status Object) uint64 {
+	if status == nil {
+		return 0
+	}
+	if v, ok := status["seq"].(uint64); ok {
+		return v
+	}
+	return 0
+}
+
 // Directory presence is independent of this controller's peer transports.
 // A working data path already proves that its device is online.
 func (s *State) refreshDevicePresence() {
@@ -17,9 +34,16 @@ func (s *State) refreshDevicePresence() {
 	}
 	ids := []string{}
 	for _, d := range s.devices {
-		if !flag(d, "local") && !flag(d, "connected") {
-			ids = append(ids, str(d, "id"))
+		if flag(d, "local") || flag(d, "connected") {
+			continue
 		}
+		// Account hosts receive real-time online/offline pushes over device-watch.
+		if flag(d, "accountMember") && s.accountWatchReady {
+			if status := s.presenceFor(d); status != nil && flag(status, "push") {
+				continue
+			}
+		}
+		ids = append(ids, str(d, "id"))
 	}
 	if len(ids) == 0 {
 		return
@@ -44,13 +68,7 @@ func (s *State) refreshDevicePresence() {
 			}
 			if err == nil {
 				statuses := objects(v)
-				s.directoryDelay = min(30*time.Minute, 2*max(30*time.Second, s.directoryDelay))
-				for _, row := range statuses {
-					if flag(row, "online") {
-						s.directoryDelay = 30 * time.Second
-						break
-					}
-				}
+				s.directoryDelay = min(30*time.Minute, 2*max(time.Minute, s.directoryDelay))
 				s.applyDevicePresence(statuses)
 			} else {
 				s.directoryDelay = min(5*time.Minute, 2*max(30*time.Second, s.directoryDelay))
@@ -115,31 +133,106 @@ func (s *State) syncOnlineWaits() {
 
 func (s *State) presenceInterval() time.Duration {
 	if s.dialog.GetUntracked() == "devices" {
-		return 30 * time.Second
+		return 2 * time.Minute
 	}
-	return max(30*time.Second, s.directoryDelay)
+	return max(2*time.Minute, s.directoryDelay)
+}
+
+func (s *State) refreshPresenceOnDemand() {
+	if time.Since(s.directoryChecked) >= 30*time.Second {
+		s.directoryChecked = time.Time{}
+		s.refreshDevicePresence()
+	}
 }
 
 // A wake is scoped to the authenticated directory and schedules a fresh peer
 // attempt, including hosts this controller has never connected to.
 func (s *State) accountHostOnline(origin, host string) {
 	for _, d := range s.devices {
-		if !flag(d, "accountMember") || flag(d, "connected") || str(d, "service") != origin || str(d, "host") != host {
+		if !flag(d, "accountMember") || str(d, "service") != origin || str(d, "host") != host {
 			continue
 		}
 		id := str(d, "id")
-		delete(s.devicePresence, id)
-		delete(s.retrying, id)
-		s.autoReconnect()
+		s.accountEventSeq++
+		if s.devicePresence == nil {
+			s.devicePresence = map[string]Object{}
+		}
+		s.devicePresence[id] = Object{"id": id, "host": host, "online": true, "checkedAt": time.Now().Unix(), "push": true, "seq": s.accountEventSeq}
+		if !flag(d, "connected") {
+			delete(s.retrying, id)
+			s.autoReconnect()
+		}
+		s.changed()
+		return
+	}
+}
+
+func (s *State) accountHostOffline(origin, host string) {
+	for _, d := range s.devices {
+		if !flag(d, "accountMember") || str(d, "service") != origin || str(d, "host") != host {
+			continue
+		}
+		id := str(d, "id")
+		s.accountEventSeq++
+		if s.devicePresence == nil {
+			s.devicePresence = map[string]Object{}
+		}
+		s.devicePresence[id] = Object{"id": id, "host": host, "online": false, "checkedAt": time.Now().Unix(), "push": true, "seq": s.accountEventSeq}
+		if !flag(d, "connected") && s.deviceOffline(id) {
+			h := s.connection(id)
+			if h.reconnecting && h.attempt != nil && h.attempt.active {
+				s.cancelDeviceAttempt(id)
+				h.waitingOnline = true
+			}
+		}
+		s.changed()
+		return
+	}
+}
+
+// Record an authoritative offline result returned by /p2p/v1/devices/resolve
+// so a stale "online" snapshot does not trigger a 5-minute resolve retry loop.
+func (s *State) markAccountHostOffline(id string) {
+	for _, d := range s.devices {
+		if str(d, "id") != id || !flag(d, "accountMember") {
+			continue
+		}
+		s.accountEventSeq++
+		if s.devicePresence == nil {
+			s.devicePresence = map[string]Object{}
+		}
+		s.devicePresence[id] = Object{
+			"id":        id,
+			"host":      str(d, "host"),
+			"online":    false,
+			"checkedAt": time.Now().Unix(),
+			"push":      s.accountWatchReady,
+			"seq":       s.accountEventSeq,
+		}
+		s.connection(id).waitingOnline = true
 		return
 	}
 }
 
 func (s *State) presenceFor(d Object) Object {
 	status := s.devicePresence[str(d, "id")]
+	if status == nil {
+		return nil
+	}
+	if flag(status, "push") && flag(d, "accountMember") && s.accountWatchReady {
+		if number(status, "checkedAt") < time.Now().Add(-pushPresenceTTL).Unix() {
+			return nil
+		}
+		return status
+	}
 	valid := 75 * time.Second
-	if online, known := status["online"].(bool); known && !online {
+	if s.directoryDelay > 0 {
 		valid = max(valid, s.directoryDelay+15*time.Second)
+	}
+	// Separate display freshness of polled "online" from polling backoff so an
+	// offline manual device does not show a stale green indicator for 30 minutes.
+	if online, ok := status["online"].(bool); ok && online {
+		valid = min(valid, polledOnlineMaxAge)
 	}
 	if number(status, "checkedAt") < time.Now().Add(-valid).Unix() {
 		return nil
@@ -182,10 +275,8 @@ func (s *State) applyDevicePresence(statuses []Object) {
 		h := s.connection(id)
 		if s.deviceOffline(id) {
 			if h.reconnecting && h.attempt != nil && h.attempt.active {
-				l := s.messages()
-				s.cancelDeviceAttempt(id, l.ConnStepPresenceOfflineCancel())
+				s.cancelDeviceAttempt(id)
 				h.waitingOnline = true
-				s.logConnection(id, "presence", l.ConnStepPresenceOfflineWait(), l.ConnStepPresenceOfflineHint(), "info")
 			}
 		} else if online, known := s.presenceFor(status)["online"].(bool); known && online && wasOffline {
 			delete(s.retrying, id)
@@ -237,6 +328,22 @@ func (s *State) connectSavedDevice(id string) {
 		if s.deviceOffline(id) {
 			s.connection(id).waitingOnline = true
 			s.changed()
+			return
+		}
+		s.connection(id).established = false
+		s.connectDevice(id, false, !flag(d, "autoReconnect"))
+		return
+	}
+}
+
+// Explicit user-initiated connect performs an authoritative attempt even if
+// cached or pushed presence currently marks the device offline.
+func (s *State) manualConnectDevice(id string) {
+	for _, d := range s.devices {
+		if str(d, "id") != id {
+			continue
+		}
+		if flag(d, "connected") || s.connection(id).reconnecting {
 			return
 		}
 		s.connection(id).established = false
