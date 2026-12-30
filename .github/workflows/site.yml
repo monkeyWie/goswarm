@@ -38,11 +38,15 @@ jobs:
       - name: Verify website routes, docs and console
         run: |
           pnpm --filter @goswarm/site db:local
-          pnpm --filter @goswarm/site preview --port 8787 > /tmp/goswarm-site.log 2>&1 &
+          pnpm --filter @goswarm/site preview --host 127.0.0.1 --port 8787 --strictPort > /tmp/goswarm-site.log 2>&1 &
           site_pid=$!
           trap 'kill "$site_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:8787/chat/ > /dev/null; then break; fi
+            if curl -fs --max-time 3 http://127.0.0.1:8787/chat/ > /dev/null; then break; fi
+            if ! kill -0 "$site_pid" 2>/dev/null || [ "$attempt" = 60 ]; then
+              tail -n 50 /tmp/goswarm-site.log
+              exit 1
+            fi
             sleep 1
           done
           pnpm exec tsx scripts/platform/smoke-site.mts http://127.0.0.1:8787
