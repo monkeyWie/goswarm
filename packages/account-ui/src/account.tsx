@@ -56,6 +56,7 @@ interface Account {
     checkoutVersion: string | null;
     portals: { id: string; provider: string }[];
   };
+  canSetPassword?: boolean;
   controllers?: { id: string; name: string }[];
   devices: {
     id: string;
@@ -104,6 +105,7 @@ export function AccountPage({
   const [code, setCode] = useState("");
   const [receipt, setReceipt] = useState<React.ReactNode>("");
   const [redeeming, setRedeeming] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
   const session = useRef<Promise<string | undefined> | null>(null);
   const [billingKey, setBillingKey] = useState<string>();
   const [limited, setLimited] = useState(false);
@@ -372,6 +374,55 @@ export function AccountPage({
             <a className="button ghost" href="/admin">
               权益管理
             </a>
+          )}
+          {!limited && account.canSetPassword && (
+            <details className="account-section">
+              <summary>设置登录密码</summary>
+              <form
+                className="email-sign-in"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  if (busy) return;
+                  setBusy(true);
+                  try {
+                    await api("/api/account/password/set", {
+                      password: newPassword,
+                    });
+                    setNewPassword("");
+                    await refresh();
+                    setError("登录密码已设置。");
+                  } catch (cause) {
+                    setError(
+                      friendlyAccountError(cause, "密码设置失败，请稍后重试。"),
+                    );
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                <label htmlFor="new-password">新密码</label>
+                <input
+                  id="new-password"
+                  className="field"
+                  type="password"
+                  autoCapitalize="none"
+                  autoComplete="new-password"
+                  minLength={8}
+                  maxLength={128}
+                  required
+                  disabled={busy}
+                  value={newPassword}
+                  onChange={(ev) => setNewPassword(ev.target.value)}
+                />
+                <Button
+                  variant="primary"
+                  type="submit"
+                  disabled={busy || newPassword.length < 8}
+                >
+                  保存密码
+                </Button>
+              </form>
+            </details>
           )}
           {(!limited || subscribed || account.scheduledPlan) && (
             <section className="account-section">
