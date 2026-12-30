@@ -758,6 +758,9 @@ Show [Device Link cards](../../clients/nsgo/hubui/device_activity_view.go)
 after Agent Swarm cards at the end of the initiating turn, outside folded
 tool activity. Group operations by target in first-use order. Keep the
 platform mark, device name, summary and status visible when collapsed.
+Keep that header outside the scrolling operation list. Size short lists to
+their contents and cap long lists at a third of the available window height,
+between 96 and 240 points. Use the shared vertical scrollbar.
 Use a small dot per expanded operation. Pulse its opacity only while running and
 keep it static with reduced motion. Retain the outcome text alongside it.
 Expand in place to show direction, filename, size, progress and verification,

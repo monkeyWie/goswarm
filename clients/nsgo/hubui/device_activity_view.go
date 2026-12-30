@@ -55,11 +55,16 @@ func (s *State) deviceLinkPanel(cx *core.Scope, get func() deviceLinkCard) core.
 	}
 	width := func() core.Length { return choose(s.narrowLayout(), core.Pct(100), core.Pt(324)) }
 	return activityPanel(cx, "device-link-"+id, width, toggle, func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Padding: core.Edges{Left: 11, Right: 11, Bottom: 4}}, Children: []core.Node{
+		rows := core.View{Style: core.Style{Padding: core.Edges{Left: 11, Right: 11, Bottom: 4}}, Children: []core.Node{
 			core.Each(func() []Object { return get().operations }, func(op Object) string { return str(op, "id") }, func(cx *core.Scope, op func() Object, _ func() int) core.Node {
 				return s.deviceOperationRow(cx, op)
 			}),
 		}}
+		return core.Scroll{TestID: "device-operations-" + id, StyleFunc: func() core.Style {
+			safe := cx.Env().SafeArea()
+			available := cx.Env().Window().Height - safe.Top - max(safe.Bottom, cx.Env().KeyboardHeight())
+			return core.Style{MaxHeight: core.Pt(min(240, max(96, available/3)))}
+		}, Children: []core.Node{rows}}
 	})
 }
 

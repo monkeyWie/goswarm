@@ -3,6 +3,7 @@ package hubui
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +180,45 @@ func testDeviceLinkPanel(t *testing.T, theme string, phone bool) {
 	app.WaitFor("id:device-dot-command-failed", time.Second)
 	checkHeader()
 	app.Screenshot(shot + "-failure")
+	const list = "id:device-operations-upload"
+	short := app.Find(list).Frame.Size.Height
+	if short <= 0 || short > 190 {
+		t.Fatalf("short operation list did not fit its contents: %v", short)
+	}
+	ops := []Object{push}
+	for i := range 11 {
+		cmd := operation("build-"+strconv.Itoa(i), "exec", "sh", 2000+i)
+		cmd["exitCode"], cmd["finished"] = 0, 3200+i
+		if i == 8 {
+			cmd["state"] = "unconfirmed"
+			delete(cmd, "exitCode")
+		}
+		ops = append(ops, cmd)
+	}
+	updates <- Object{"revision": "long", "operations": ops}
+	app.WaitUntil(time.Second, func() bool { return app.Find(list).Content.Height > 500 })
+	view := app.Find(list)
+	if view.Frame.Size.Height > 240 || view.Frame.Size.Height <= short {
+		t.Fatalf("unexpected list height %v for content %v", view.Frame.Size.Height, view.Content.Height)
+	}
+	header := globalBounds(app.Find("id:" + toggle))
+	app.Scroll(list, view.Content.Height)
+	app.Advance(160 * time.Millisecond)
+	app.Find("id:device-dot-build-8-unconfirmed")
+	app.Find("id:device-operation-build-10")
+	if globalBounds(app.Find("id:"+toggle)) != header || app.Find(list).Offset.Y <= 0 {
+		t.Fatal("scrolling operations should leave the header in place")
+	}
+	app.Screenshot(shot + "-scrolled")
+	offset, height := app.Find(list).Offset.Y, view.Content.Height
+	updates <- Object{"revision": "appended", "operations": append(ops, saved)}
+	app.WaitUntil(time.Second, func() bool { return app.Find(list).Content.Height > height })
+	if app.Find(list).Offset.Y != offset {
+		t.Fatal("a new operation moved the list while reading")
+	}
+	app.Press("id:" + toggle)
+	app.Settle()
+	checkHeader()
 	updates <- Object{"revision": "4"}
 	app.WaitUntil(time.Second, func() bool { return !app.Exists(panel) })
 }
