@@ -3,6 +3,8 @@ import { parseReleases, type ReleaseCatalog } from "./releases";
 
 const cdn = "https://dl.goswarm.ai/releases/";
 const manifest = "nsgo-update.yaml";
+const versionLine =
+  /^version:\s*["']?(\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*)?)["']?\s*$/m;
 
 // The mirror job writes catalog.json last. Only link to a complete version,
 // including when Inno opens the download page before the next GitHub refresh.
@@ -32,12 +34,42 @@ export async function mirroredCatalog(
   }
 }
 
+async function latestMirroredCatalog(
+  bucket: R2Bucket,
+): Promise<ReleaseCatalog | null> {
+  try {
+    const feed = await bucket.get("releases/latest/" + manifest);
+    if (!feed || feed.size > 1 << 20 || typeof feed.text !== "function")
+      return null;
+    const match = versionLine.exec(await feed.text());
+    if (!match) return null;
+    return await mirroredCatalog("v" + match[1], bucket);
+  } catch {
+    return null;
+  }
+}
+
 // GitHub selects the current release. Keep its URLs if mirroring is incomplete.
+// Fall back to the promoted R2 mirror when GitHub has no release or is stale.
 export async function publicDownloads(
   catalog: ReleaseCatalog,
   bucket?: R2Bucket,
 ): Promise<ReleaseCatalog> {
-  if (!catalog.release || !bucket) return catalog;
+  if (!bucket) return catalog;
+  if (!catalog.release) {
+    return (await latestMirroredCatalog(bucket)) ?? catalog;
+  }
+  if (catalog.stale) {
+    const latest = await latestMirroredCatalog(bucket);
+    if (latest?.release) {
+      if (latest.release.version === catalog.release.version) {
+        return { ...catalog, release: latest.release };
+      }
+      if (latest.release.publishedAt > catalog.release.publishedAt) {
+        return latest;
+      }
+    }
+  }
   const mirror = await mirroredCatalog("v" + catalog.release.version, bucket);
   return mirror?.release ? { ...catalog, release: mirror.release } : catalog;
 }

@@ -5,7 +5,7 @@ package connectivity
 import (
 	"testing"
 
-	"github.com/pion/transport/v3/stdnet"
+	"github.com/pion/transport/v5/stdnet"
 	"github.com/wlynxg/anet"
 )
 

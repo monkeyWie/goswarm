@@ -9,9 +9,9 @@ import (
 
 	qroute "github.com/monkeyWie/qent/route"
 	"github.com/pion/ice/v4"
-	"github.com/pion/stun/v3"
-	"github.com/pion/transport/v3"
-	"github.com/pion/transport/v3/stdnet"
+	"github.com/pion/stun/v4"
+	"github.com/pion/transport/v5"
+	"github.com/pion/transport/v5/stdnet"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -23,6 +23,7 @@ type iceMappingNet struct {
 	mu       sync.Mutex
 	resolved map[*net.UDPAddr]string
 	bindings map[mappingSocket]string
+	mapped   map[string]string
 }
 type mappingSocket struct {
 	mapped string
@@ -34,7 +35,12 @@ func newICEMappingNet() *iceMappingNet {
 	if err != nil {
 		return nil
 	}
-	return &iceMappingNet{Net: n, resolved: make(map[*net.UDPAddr]string), bindings: make(map[mappingSocket]string)}
+	return &iceMappingNet{
+		Net:      n,
+		resolved: make(map[*net.UDPAddr]string),
+		bindings: make(map[mappingSocket]string),
+		mapped:   make(map[string]string),
+	}
 }
 
 func (n *iceMappingNet) ResolveUDPAddr(network, address string) (*net.UDPAddr, error) {
@@ -102,10 +108,16 @@ func (c *bindingSocket) ReadFrom(buf []byte) (int, net.Addr, error) {
 			if msg.Decode() != nil || msg.Type != stun.BindingSuccess || msg.TransactionID != request.transaction || addr.GetFrom(&msg) != nil {
 				return
 			}
-			key := mappingSocket{net.JoinHostPort(addr.IP.String(), strconv.Itoa(addr.Port)), c.LocalAddr().(*net.UDPAddr).Port}
+			mappedAddr := net.JoinHostPort(addr.IP.String(), strconv.Itoa(addr.Port))
+			key := mappingSocket{mappedAddr, c.LocalAddr().(*net.UDPAddr).Port}
 			c.network.mu.Lock()
 			if len(c.network.bindings) < 128 {
 				c.network.bindings[key] = request.address
+				if prev, ok := c.network.mapped[mappedAddr]; !ok {
+					c.network.mapped[mappedAddr] = request.address
+				} else if prev != request.address {
+					c.network.mapped[mappedAddr] = ""
+				}
 			}
 			c.network.mu.Unlock()
 		})
@@ -114,12 +126,22 @@ func (c *bindingSocket) ReadFrom(buf []byte) (int, net.Addr, error) {
 }
 
 func (n *iceMappingNet) source(ip string, port, basePort int) string {
-	if n == nil || basePort == 0 {
+	if n == nil {
 		return ""
 	}
+	mappedAddr := net.JoinHostPort(ip, strconv.Itoa(port))
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.bindings[mappingSocket{net.JoinHostPort(ip, strconv.Itoa(port)), basePort}]
+	if basePort != 0 {
+		if server := n.bindings[mappingSocket{mappedAddr, basePort}]; server != "" {
+			return server
+		}
+		// Pion v4.4+ redacts srflx related addresses to 0.0.0.0:9 / :::9 per RFC 8828.
+		if basePort != 9 {
+			return ""
+		}
+	}
+	return n.mapped[mappedAddr]
 }
 
 func (w *wire) observeICE(side, protocol, kind, ip string, port int, source string) {

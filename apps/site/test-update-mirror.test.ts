@@ -149,3 +149,86 @@ test("manual and automatic download links use the complete matching release on t
   }
   assert.equal(original.release?.assets[0].url, github + path);
 });
+
+test("publicDownloads falls back to the promoted R2 mirror when GitHub data is missing or stale", async () => {
+  const version = {
+    tag_name: tag,
+    published_at: "2027-01-02T00:00:00Z",
+    draft: false,
+    prerelease: false,
+    assets: [
+      {
+        name: file,
+        size: 123,
+        browser_download_url: github + tag + "/" + file,
+      },
+    ],
+  };
+  const older = parseReleases([
+    {
+      tag_name: "v1.2.0",
+      published_at: "2027-01-01T00:00:00Z",
+      draft: false,
+      prerelease: false,
+      assets: [
+        {
+          name: "goswarm-1.2.0-windows-x64-setup.exe",
+          size: 100,
+          browser_download_url:
+            github + "v1.2.0/goswarm-1.2.0-windows-x64-setup.exe",
+        },
+      ],
+    },
+  ]);
+  const newer = parseReleases([
+    {
+      tag_name: "v1.4.0-rc.1",
+      published_at: "2027-01-03T00:00:00Z",
+      draft: false,
+      prerelease: true,
+      assets: [
+        {
+          name: "goswarm-1.4.0-rc.1-windows-x64-setup.exe",
+          size: 140,
+          browser_download_url:
+            github + "v1.4.0-rc.1/goswarm-1.4.0-rc.1-windows-x64-setup.exe",
+        },
+      ],
+    },
+  ]);
+  const uploaded = new Date("2027-01-02T00:05:00Z");
+  const yaml = 'format: 1\nversion: "1.3.0"\n';
+  const bucket = {
+    async get(key: string) {
+      if (key === "releases/latest/" + manifest) {
+        return { size: yaml.length, text: async () => yaml };
+      }
+      if (key === "releases/" + tag + "/catalog.json") {
+        return { size: 200, uploaded, json: async () => version };
+      }
+      return null;
+    },
+  };
+
+  const fromEmpty = await publicDownloads(
+    { release: null, checkedAt: "2027-01-01T00:00:00Z", stale: true },
+    bucket,
+  );
+  assert.equal(fromEmpty.release?.version, "1.3.0");
+  assert.equal(fromEmpty.release?.assets[0].url, cdn + path);
+  assert.equal(fromEmpty.stale, false);
+
+  const promoted = await publicDownloads(
+    { release: older, checkedAt: "2027-01-01T00:00:00Z", stale: true },
+    bucket,
+  );
+  assert.equal(promoted.release?.version, "1.3.0");
+  assert.equal(promoted.release?.assets[0].url, cdn + path);
+  assert.equal(promoted.stale, false);
+
+  const keptNewer = await publicDownloads(
+    { release: newer, checkedAt: "2027-01-03T00:00:00Z", stale: true },
+    bucket,
+  );
+  assert.equal(keptNewer.release?.version, "1.4.0-rc.1");
+});

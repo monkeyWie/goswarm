@@ -21,7 +21,7 @@ import (
 	"github.com/monkeyWie/goswarm/internal/deviceservice"
 	"github.com/monkeyWie/qent/packet"
 	"github.com/monkeyWie/qent/punch"
-	"github.com/pion/stun/v3"
+	"github.com/pion/stun/v4"
 )
 
 func testConfig(t *testing.T) Config {
