@@ -164,9 +164,6 @@ export function PricingCards({
                 ) : (
                   <p className="pricing-status">{t("暂未开放购买")}</p>
                 )}
-                {plan.id === "free" && (
-                  <small>{t("手机／浏览器不占被控电脑名额。")}</small>
-                )}
               </article>
             );
           })}
