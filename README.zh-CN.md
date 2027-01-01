@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://goswarm.ai/zh-CN"><img src="apps/site/app/icon.png" width="56" height="56" align="absmiddle" alt="Goswarm"></a>
+  <a href="https://goswarm.ai/zh-CN"><img src="clients/nsgo/web/icon.png" width="56" height="56" align="absmiddle" alt="Goswarm"></a>
   Goswarm
 </h1>
 
@@ -43,7 +43,7 @@
 
 ## 架构与开发
 
-[![NSGo 客户端、Qent 连接、Agent 协同、设备互联、Provider 和本地存储](apps/site/public/studio/architecture.zh-CN.svg)](https://goswarm.ai/zh-CN/docs/architecture)
+[![NSGo 客户端、Qent 连接、Agent 协同、设备互联、Provider 和本地存储](docs/images/architecture.zh-CN.svg)](https://goswarm.ai/zh-CN/docs/architecture)
 
 [本地开发](https://goswarm.ai/zh-CN/docs/contributing/development) · [接入新 Agent](https://goswarm.ai/zh-CN/docs/contributing/providers) · [连接协议](docs/platform/protocol.md) · [贡献指南](CONTRIBUTING.md) · [提交问题](https://github.com/monkeyWie/goswarm/issues) · [报告漏洞](SECURITY.md)
 

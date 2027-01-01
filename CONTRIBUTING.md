@@ -1,6 +1,6 @@
 # Contributing to Goswarm
 
-Start with the [contribution guide](https://goswarm.ai/docs/contributing) and [local development](https://goswarm.ai/docs/contributing/development). Their editable MDX source is in `apps/site/content/docs/contributing/`.
+Start with the [contribution guide](https://goswarm.ai/docs/contributing) and [local development](https://goswarm.ai/docs/contributing/development). Their editable MDX source is in `docs/user/contributing/`.
 
 Repository instructions are in [AGENTS.md](AGENTS.md). The [engineering knowledge base](docs/engineering/README.md) links the current [architecture](docs/engineering/architecture.md), [frontend design](docs/engineering/frontend-design.md), [code standards](docs/engineering/code-standards.md) and [validation commands](docs/engineering/validation.md). Update the relevant knowledge page when changing a contract or shared behavior.
 

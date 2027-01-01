@@ -122,7 +122,7 @@ See [terminal ownership and verification](../../internal/terminal/README.md).
 
 ## Shared system and visual language
 
-Controller UI lives in `clients/nsgo/hubui`; native and Web APIs provide platform access. The official website lives in `apps/site`. Reuse the pinned NSGo components and existing semantic tokens instead of creating another chat UI.
+Controller UI lives in `clients/nsgo/hubui`; native and Web APIs provide platform access. Reuse the pinned NSGo components and existing semantic tokens instead of creating another chat UI.
 
 Avoid unnecessary secondary labels and descriptions. Let the layout do the
 explaining. Use labels for choices, meaningful status and next steps; do not
@@ -459,7 +459,7 @@ Every clickable control, including icon buttons, list actions, toolbar controls 
   Rings in one workspace share a single platform animation. Newly mounted or recycled indicators join the current angle without restarting other indicators. Stop the animation when the last indicator unmounts. Under reduced motion, keep essential loading rings rotating at half speed on Windows. Other platforms use a static ring. This exception only applies to indeterminate loading indicators.
 - Manual refresh shows local pending feedback until its request finishes, even when the response contains no changes. Automatic refresh stays visually quiet: it does not animate or disable the manual refresh button or repeatedly announce loading. Preserve existing list content and reading position. A manual refresh supersedes an older background read; stale background results cannot overwrite it.
 
-Use the controller's shared [action controls](../../clients/nsgo/hubui/actions.go) and the website/account [Button](../../packages/account-ui/src/ui.tsx) instead of duplicating pending-state handling. Async button handlers return their operation promise so feedback covers the full request and follow-up refresh. Custom clickable rows also need pressed and focus states; selected appearance does not replace press feedback.
+Use the controller's shared [action controls](../../clients/nsgo/hubui/actions.go) instead of duplicating pending-state handling. Async button handlers return their operation promise so feedback covers the full request and follow-up refresh. Custom clickable rows also need pressed and focus states; selected appearance does not replace press feedback.
 
 Copy confirmations last two seconds on the scoped UI clock. Repeating a copy
 restarts that lifetime; the old timer must not clear the replacement confirmation,

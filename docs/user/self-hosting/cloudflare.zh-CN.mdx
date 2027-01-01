@@ -1,0 +1,60 @@
+---
+title: Cloudflare Worker 一键部署
+description: 跟随 Cloudflare 向导创建自己的连接服务，用生成的 HTTPS 地址连接电脑和手机。
+---
+
+准备好 Cloudflare 账号，并确保可以授权向导创建或连接 Git 仓库。使用默认的 `workers.dev` 地址即可，无需购买域名。Cloudflare 按账号计划计算资源用量和费用。
+
+<Card title="一键部署到 Cloudflare ↗" href="https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm">
+  打开官方部署向导，使用 Goswarm 开源仓库。确认资源和权限后再开始部署。
+</Card>
+
+## 1. 创建服务
+
+1. 登录 Cloudflare，选择用于运行服务的账号，按提示授权代码仓库。
+2. 保留仓库根目录作为构建目录，模板使用根目录的 `cloudflare.config.ts`。
+3. 确认向导可以创建 Worker、D1 数据库和 Durable Objects。D1 保存设备身份和配对记录，Durable Objects 负责在线连接。
+4. 开始部署，等待构建和数据库初始化都完成。复制 Worker 的 HTTPS 地址，例如 `https://goswarm.example.workers.dev`。
+
+如果向导要求填写命令，构建使用 `pnpm build:web`，部署使用 `pnpm run deploy`。后者会在发布 Worker 后初始化空数据库。
+
+## 2. 验证部署
+
+打开生成的根地址。浏览器应跳转到 `/chat/`，显示 Goswarm 配对页面。还可以把下面的示例域名换成自己的，检查两个接口。
+
+```sh
+curl -fsS https://goswarm.example.workers.dev/healthz
+curl -fsS https://goswarm.example.workers.dev/p2p/v1/config
+```
+
+两条命令都应成功，第二条返回 JSON。Worker 在 443/TCP 上提供 HTTPS 和 WSS，处理配对、信令和加密中继。Cloudflare 管理端口，电脑和路由器无需开放 26330–26332。
+
+在运行 Agent 的电脑打开 **设置 → 连接 → 配置服务**，保存 Worker 的 HTTPS 根地址。打开 **远程访问**。另一台电脑或手机填相同地址，浏览器打开该地址下的 `/chat/`。输入配对码并在电脑上授权。[逐端配对和验证会话](/docs/self-hosting/connect)
+
+## 3. 保存部署信息
+
+记录 Worker 名称、域名和 `DB` 绑定对应的 D1 数据库 ID。后续部署复用该数据库。如果自行维护仓库，可以在 `cloudflare.config.ts` 中将绑定固定为 `DB: bindings.d1({ id: "DATABASE_UUID" })`，替换为实际 ID。
+
+需要自己的域名时，在 Worker 设置中添加自定义域名。等证书生效后，统一更新各客户端地址。网页、API 和 WebSocket 默认共用同一来源。额外网页来源通过 `ALLOWED_ORIGINS` 逐个填写完整来源，用逗号分隔。
+
+## 部署遇到问题
+
+- **构建找不到依赖**。检查构建目录是否包含 `pnpm-workspace.yaml` 和 `apps/self-hosted`。
+- **控制台能打开，配对失败**。检查部署日志中 D1 初始化是否完成，核对 `DB` 和 `ROOMS` 绑定。保留原数据库，避免丢失已有配对。
+- **需要额外的 TCP 或 UDP 线路**。Worker 已包含加密 WebSocket 中继。需要时再[添加独立节点](/docs/self-hosting/probe)。
+
+## 可选：用命令行部署
+
+已经用向导部署成功的用户可以跳过这一步。手动部署需要 Git、Go（版本见 `go.mod`）、Node.js 24 和 pnpm 10.34.5。先核对 Cloudflare 账号和已有同名 Worker。
+
+```sh
+git clone https://github.com/monkeyWie/goswarm.git
+cd goswarm
+corepack enable
+pnpm install --frozen-lockfile
+pnpm exec cf auth login
+pnpm build:web
+pnpm run deploy
+```
+
+仅在本机预览时，在 `pnpm build:web` 后运行 `pnpm db:local` 和 `pnpm dev:worker --port 8787`，访问 `http://localhost:8787/chat/`。本机预览无需运行发布命令。

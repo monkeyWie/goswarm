@@ -30,20 +30,9 @@
 
 # JavaScript / Workers
 node_modules/
-.tanstack/
 .wrangler/
 .cloudflare/
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
 *.tsbuildinfo
-
-# Generated Fumadocs MDX source maps
-.source/
-/apps/site/public/assets/chat/
-/apps/site/public/_headers
-
-/apps/site/public/search.json
-/apps/site/public/sitemap.xml
-/apps/site/public/robots.txt
-/apps/site/public/icon.png

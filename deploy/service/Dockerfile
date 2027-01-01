@@ -16,9 +16,6 @@ COPY cmd/goswarm-server ./cmd/goswarm-server
 COPY clients/nsgo ./clients/nsgo
 COPY scripts/build.sh scripts/go-toolexec.sh ./scripts/
 COPY scripts/platform/build-console.mjs scripts/platform/sqlite-worker.mjs ./scripts/platform/
-COPY apps/site/components/console-loading.css apps/site/components/loading-mark.css ./apps/site/components/
-COPY apps/site/public/studio/mark.svg ./apps/site/public/studio/mark.svg
-COPY apps/site/app/icon.png ./apps/site/app/icon.png
 ARG VERSION=dev
 RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     VERSION="$VERSION" node scripts/platform/build-console.mjs --self-hosted \

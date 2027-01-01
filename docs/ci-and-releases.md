@@ -35,7 +35,7 @@ PR 和 main 构建的产物在对应 Actions run 的 Artifacts 中，保留 14 �
 
 Go server job 复用 Web job 上传的控制台静态资源，交叉编译六个平台，并通过随机端口验证打包二进制的 Web 分片、SQLite、TCP/UDP，以及 TypeScript 控制端到隔离 Go Agent 的加密中继互通。另构建并启动非 root、根文件系统只读的 Docker 服务，验证同样的加密客户端互通。
 
-Web job 构建 NSGo Web 和独立 Worker，执行部署预检，并使用完整建表脚本初始化的本地 D1 验证原生客户端互通、根路径跳转、分片资源与官网路径 404。官网由独立的 `site.yml` 工作流使用 `pnpm build:site` 构建、验证；仅官方仓库开启 `GOSWARM_DEPLOY_OFFICIAL_SITE=true` 并配置 Cloudflare secrets 后发布，不进入开源归档。同一个 Linux amd64 服务程序读取 `{"services":{"control":{"enable":false},"relay":{"enable":false}}}` 的 JSON 配置并在随机本地端口启动，验证 TCP/UDP 探测，不承载 Web 或账号服务。
+Web job 构建 NSGo Web 和独立 Worker，执行部署预检，并使用完整建表脚本初始化的本地 D1 验证原生客户端互通、根路径跳转、分片资源与官网路径 404。官方商业网站由私有商业仓库构建与发布，不进入开源归档。同一个 Linux amd64 服务程序读取 `{"services":{"control":{"enable":false},"relay":{"enable":false}}}` 的 JSON 配置并在随机本地端口启动，验证 TCP/UDP 探测，不承载 Web 或账号服务。
 
 ## Build configuration
 
@@ -51,7 +51,7 @@ Web job 构建 NSGo Web 和独立 Worker，执行部署预检，并使用完整�
 | `BING_SITE_VERIFICATION` | Secret | Optional Bing Webmaster Tools HTML tag content. |
 | `ANDROID_SIGNING_PEM_BASE64` | Secret   | Persistent NSGo PEM identity (RSA private key + certificate), required for drafts     |
 
-在 Actions 的 Variables 页签设置上述两个仓库变量。设为 `false` 或留空时，对应入口关闭。PR 构建始终关闭两项。打包后修改配置需要重新构建。示例命令 `GOSWARM_GOOGLE_LOGIN=true ./scripts/build.sh android_arm64` 只开启 Google 入口。构建网站时可对 `pnpm build:site` 使用相同的开关。
+在 Actions 的 Variables 页签设置上述两个仓库变量。设为 `false` 或留空时，对应入口关闭。PR 构建始终关闭两项。打包后修改配置需要重新构建。示例命令 `GOSWARM_GOOGLE_LOGIN=true ./scripts/build.sh android_arm64` 只开启 Google 入口。官方商业网站在私有仓库构建时同样读取这两个开关。
 
 账号服务自行配置对应的 OAuth Client ID、Client Secret 和回调地址。不要向客户端构建传入 Client Secret。只打开客户端入口无法启用实际授权。自部署服务继续支持免账号配对。
 
@@ -149,7 +149,7 @@ requests. Monitor Class B operations and Worker requests separately.
 - [Mirroring](../scripts/ci/mirror_release.py) downloads only the release allowlist, checks all sizes and GitHub digests before writing, and keeps immutable objects under `releases/v<version>/`. The versioned catalog is written last and marks the files ready for the website. Only a fully mirrored, signed, current GitHub stable release can atomically replace `releases/latest/nsgo-update.yaml`. RCs have versioned files only. An unsigned release can be archived without advancing the signed feed.
 - A mirror failure leaves the published GitHub release available. Run **Mirror published release to R2** manually with its existing tag to resume. Identical objects are skipped. For changed binaries publish a new version. Never reuse a published tag or overwrite conflicting mirror objects.
 - [Native checks](../clients/nsgo/update_transport.go) try the GitHub latest release first on every check. The primary manifest request has a ten-second budget within NSGo's check timeout. A failed request, blocked redirect, incomplete response or non-manifest landing page falls back to `https://goswarm.ai/api/updates/nsgo-update.yaml`. NSGo checks signatures, previously accepted builds and downloaded package digests. A failed verification rejects the data. A package request that cannot start on GitHub retries the same version at `https://dl.goswarm.ai/releases/v<version>/<filename>`. Interrupted streams can resume on a subsequent request.
-- The [official site mirror](../apps/site/lib/update-mirror.ts) reads `releases/latest/nsgo-update.yaml` from R2 and caches its unmodified bytes at the edge for 60 seconds. It supports GET, HEAD and ETag revalidation. A missing feed returns 404 and an unavailable binding returns 503. The separate `/api/releases` JSON catalog follows GitHub and may include previews. Both the catalog and the download page use public mirror links when the selected version is complete.
+- The official site mirror (maintained in the hosted commercial repository) reads `releases/latest/nsgo-update.yaml` from R2 and caches its unmodified bytes at the edge for 60 seconds. It supports GET, HEAD and ETag revalidation. A missing feed returns 404 and an unavailable binding returns 503. The separate `/api/releases` JSON catalog follows GitHub and may include previews. Both the catalog and the download page use public mirror links when the selected version is complete.
 - Direct desktop and Android builds check the stable feed on launch or activation when due, normally daily. Downloads require user approval. iOS and Web do not use this feed.
 - On Windows the [client](../clients/nsgo/update_setup_windows.go) uses the signed full setup package when the executable is in the writable directory registered by Inno Setup under the current user's `ai.goswarm.app_is1` entry. The [installer](../scripts/windows/goswarm.iss) waits up to ten seconds for the exiting process specified by `NSGO_RESTART_AFTER`. Only an explicit restart adds `/STARTAPP=1`. Installing on quit leaves the app closed. The version-specific `/download?release=v<version>` page remains available for manual downloads.
 - The [client module](../clients/nsgo/go.mod) pins the Windows setup extension from `monkeyWie/nsgo` on the `goswarm/v0.8.0-inno` branch. Keep the original NSGo import path. Pin updates to a tested commit and remove the replacement when an upstream release provides the same installer support.

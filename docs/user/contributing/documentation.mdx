@@ -1,0 +1,47 @@
+---
+title: Maintain documentation
+description: Edit Markdown/MDX in the repository and review it with code.
+---
+
+## Content location and languages
+
+User documentation lives in `docs/user/`, published to the official site with Fumadocs MDX. Use ordinary Markdown in `.mdx`; add JSX only for components such as cards and callouts.
+
+English uses `page.mdx`; Simplified Chinese uses `page.zh-CN.mdx`. Each language has matching sidebar metadata (`meta.json` / `meta.zh-CN.json`). Keep slugs and code examples aligned. Missing translations return 404 rather than silently showing another language.
+
+Protocol and API references are available under `docs/platform/`.
+
+## Add a page
+
+Create both language variants with frontmatter, and set sidebar order in each language's meta file:
+
+```md
+---
+title: Page title
+description: A sentence explaining the problem this page solves.
+---
+
+## First step
+
+Describe the action, prerequisites and expected result.
+```
+
+Fumadocs generates sidebar, TOC, pagination and search. Shared MDX link components localize internal website and docs links while keeping `/chat`, `/account` and protocol endpoints stable. Avoid manually maintaining separate keyword lists.
+
+## Writing standards
+
+- Explain capabilities, steps and expected results for readers. Keep engineering discussions, migration history and internal exchanges in development records.
+- Illustrate architecture, connections and data flow with bilingual diagrams and text descriptions.
+- Make commands runnable in the specified directory; use example.com or explicit placeholders.
+- Explain software fees separately from infrastructure costs.
+- Include version, platform, build and scenario for performance claims. Do not invent competitor comparisons.
+- Maintain stable URLs and redirects. Missing pages must return 404.
+- Translate titles, descriptions, body content and navigation, not just button labels. Review both languages when changing behavior.
+
+## Validation
+
+```sh
+pnpm check
+```
+
+`pnpm check` verifies TypeScript, Worker configs, and bilingual `.mdx` / `meta.json` coverage under `docs/user/`. Review both languages, links, code blocks and tables before opening a PR. Documentation PRs follow the same review standards as code.

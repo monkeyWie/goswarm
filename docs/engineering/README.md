@@ -8,7 +8,7 @@ This is the shared reference for contributors and coding agents. [AGENTS.md](../
 | -------------------------------------------------- | ------------------------------------- | ------------------------------------------------------- |
 | Responsibilities, lifecycle, Providers, storage    | [Architecture](architecture.md)       | `internal/app`, `internal/provider`, `internal/control` |
 | Go and Worker behavior                             | [Service parity](service-parity.md)   | `internal/deviceservice`, `packages/worker-core`        |
-| Appearance, feedback, scrolling, responsive layout | [Frontend design](frontend-design.md) | `clients/nsgo/hubui`, `apps/site`                       |
+| Appearance, feedback, scrolling, responsive layout | [Frontend design](frontend-design.md) | `clients/nsgo/hubui`, `clients/nsgo/web`                |
 | Naming, errors, concurrency, platform code         | [Code standards](code-standards.md)   | Both Go modules and the TypeScript workspace            |
 | Commands, fixtures, verification limits            | [Validation](validation.md)           | `.github/workflows`, `scripts/ci`                       |
 | Cross-cutting choices and their rationale          | [Decisions](decisions.md)             | Links to the affected contracts                         |
@@ -20,7 +20,7 @@ This is the shared reference for contributors and coding agents. [AGENTS.md](../
 - [Agent Providers](../platform/agent-providers.md): capabilities, adapters and project metadata.
 - [CI and releases](../ci-and-releases.md): build targets, artifacts and publication.
 - [Brand icon sources](../../internal/brandicons/README.md): shared assets and licenses.
-- [User documentation](../../apps/site/content/docs): multilingual product instructions with consistent content and navigation across supported locales.
+- [User documentation](../user): multilingual product instructions with consistent content and navigation across supported locales.
 
 ## Maintain a reference
 

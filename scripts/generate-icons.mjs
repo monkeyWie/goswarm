@@ -16,15 +16,14 @@
  *   - clients/nsgo/assets/IconRounded.png        (Linux and Android fallback)
  *   - clients/nsgo/assets/IconWindows.png        (Windows taskbar)
  *   - clients/nsgo/assets/Setup.ico              (Windows installer: 6-size PNG-in-ICO 16..256)
- *   - apps/site/app/icon.png                     (Website favicon & Web splash: 256x256 rounded white)
+ *   - clients/nsgo/web/icon.png                  (Web favicon & splash: 256x256 rounded white)
  *   - clients/nsgo/hubui/assets/tray-template.png (macOS menu bar: 36x36 monochrome black template on transparent)
  *   - clients/nsgo/hubui/assets/tray.png         (Linux tray)
  *   - clients/nsgo/hubui/assets/tray-windows.png (Windows notification area)
  *   - clients/nsgo/native/android/res/mipmap-anydpi-v26/goswarm_launcher.xml
  *   - clients/nsgo/native/android/res/drawable/ic_stat_goswarm.xml
  *   - internal/brandicons/paths.json             ("goswarm" path entry)
- *   - apps/site/public/studio/mark.svg
- *   - packages/account-ui/src/brand-mark.tsx
+ *   - clients/nsgo/web/mark.svg
  */
 
 import { execFileSync } from "node:child_process";
@@ -278,7 +277,7 @@ async function main() {
     }
     save("clients/nsgo/assets/Setup.ico", buildIcoFromPngs(icoEntries));
     const webIcon = await rounded(256, 10);
-    save("apps/site/app/icon.png", webIcon);
+    save("clients/nsgo/web/icon.png", webIcon);
     save(
       "clients/nsgo/hubui/assets/tray-template.png",
       await render(buildTrayTemplateSvg(markPath), 36),
@@ -330,31 +329,11 @@ async function main() {
       "utf8",
     );
 
-    // 9. Website studio monochrome mark (apps/site/public/studio/mark.svg)
+    // 9. Web console monochrome mark (clients/nsgo/web/mark.svg)
     const whiteStudioSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="white" d="${markPath}"/></svg>\n`;
     fs.writeFileSync(
-      path.join(ROOT, "apps/site/public/studio/mark.svg"),
+      path.join(ROOT, "clients/nsgo/web/mark.svg"),
       whiteStudioSvg,
-      "utf8",
-    );
-
-    // 10. React BrandMark component (packages/account-ui/src/brand-mark.tsx)
-    fs.writeFileSync(
-      path.join(ROOT, "packages/account-ui/src/brand-mark.tsx"),
-      `export function BrandMark({ size = 24 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      fill="currentColor"
-    >
-      <path d="${markPath}" />
-    </svg>
-  );
-}
-`,
       "utf8",
     );
 

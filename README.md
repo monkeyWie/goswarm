@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://goswarm.ai/"><img src="apps/site/app/icon.png" width="56" height="56" align="absmiddle" alt="Goswarm"></a>
+  <a href="https://goswarm.ai/"><img src="clients/nsgo/web/icon.png" width="56" height="56" align="absmiddle" alt="Goswarm"></a>
   Goswarm
 </h1>
 
@@ -43,7 +43,7 @@ To manage device connections yourself, deploy Goswarm’s connection service to 
 
 ## Architecture and development
 
-[![NSGo clients, Qent connections, Agent Swarm, Device Link, providers and local storage](apps/site/public/studio/architecture.en.svg)](https://goswarm.ai/docs/architecture)
+[![NSGo clients, Qent connections, Agent Swarm, Device Link, providers and local storage](docs/images/architecture.en.svg)](https://goswarm.ai/docs/architecture)
 
 [Local development](https://goswarm.ai/docs/contributing/development) · [Add an agent](https://goswarm.ai/docs/contributing/providers) · [Protocol](docs/platform/protocol.md) · [Contributing](CONTRIBUTING.md) · [Issues](https://github.com/monkeyWie/goswarm/issues) · [Report a vulnerability](SECURITY.md)
 

@@ -3,15 +3,13 @@
   "private": true,
   "packageManager": "pnpm@10.34.5",
   "scripts": {
-    "check": "tsc -p tsconfig.cloudflare.json && pnpm -r --if-present check",
+    "check": "tsc -p tsconfig.cloudflare.json && pnpm -r --if-present check && node scripts/platform/check-docs.mjs",
     "test": "pnpm -r --if-present test",
     "build:web": "node scripts/platform/build-console.mjs --self-hosted",
     "build:worker": "pnpm build:web && pnpm bundle:worker",
     "dev": "pnpm build:web && pnpm dev:worker",
     "build": "pnpm build:worker",
     "deploy": "pnpm bundle:worker && cf deploy --prebuilt && node scripts/platform/init-worker-db.mjs packages/worker-core/schema.sql --remote",
-    "build:site": "pnpm --filter @goswarm/site build",
-    "dev:site": "pnpm --filter @goswarm/site dev",
     "bundle:worker": "wrangler build --experimental-new-config --experimental-cf-build-output",
     "dev:worker": "wrangler dev --experimental-new-config --persist-to .cloudflare/state",
     "db:local": "node scripts/platform/init-worker-db.mjs packages/worker-core/schema.sql --local"

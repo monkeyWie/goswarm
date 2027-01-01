@@ -11,16 +11,19 @@ import {
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const output = join(root, "build/nsgo-console");
 const selfHosted = process.argv.includes("--self-hosted");
-const publicDir = join(
-  root,
-  selfHosted ? "build/self-hosted-assets" : "apps/site/public",
-);
-if (selfHosted) rmSync(publicDir, { recursive: true, force: true });
+const outIndex = process.argv.indexOf("--out");
+const outArg = outIndex >= 0 ? process.argv[outIndex + 1] : undefined;
+if (outIndex >= 0 && !outArg) throw new Error("--out requires a directory");
+const publicDir = outArg
+  ? resolve(process.cwd(), outArg)
+  : join(root, "build/self-hosted-assets");
+const siteConsole = !selfHosted && Boolean(outArg);
+if (!siteConsole) rmSync(publicDir, { recursive: true, force: true });
 const assets = join(publicDir, "assets/chat");
 const version =
   process.env.VERSION ||
@@ -34,7 +37,7 @@ const result = spawnSync(
   {
     cwd: root,
     stdio: "inherit",
-    env: { ...process.env, GOSWARM_SITE_CONSOLE: String(!selfHosted) },
+    env: { ...process.env, GOSWARM_SITE_CONSOLE: String(siteConsole) },
   },
 );
 if (result.status !== 0) process.exit(result.status ?? 1);
@@ -80,16 +83,17 @@ const downloads = Object.fromEntries(
     ...data.map((d) => d.gzip),
   ].map((name) => [name, statSync(join(assets, name)).size]),
 );
-const mark = readFileSync(join(root, "apps/site/public/studio/mark.svg"));
+const webAssets = join(root, "clients/nsgo/web");
+const mark = readFileSync(join(webAssets, "mark.svg"));
 const css = [
   ':root{--goswarm-mark:url("data:image/svg+xml;base64,' +
     mark.toString("base64") +
     '")}',
   ...["loading-mark.css", "console-loading.css"].map((name) =>
-    readFileSync(join(root, "apps/site/components", name), "utf8"),
+    readFileSync(join(webAssets, name), "utf8"),
   ),
 ].join("\n");
-cpSync(join(root, "apps/site/app/icon.png"), join(assets, "icon.png"));
+cpSync(join(webAssets, "icon.png"), join(assets, "icon.png"));
 const html = readFileSync(join(root, "clients/nsgo/web/index.html"), "utf8")
   .replace("__LOADER__", config.loader)
   .replace("__PRIMARY__", config.wasmGzip)

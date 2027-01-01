@@ -1,0 +1,54 @@
+---
+title: Google and GitHub sign-in
+description: Choose sign-in buttons for native apps and the web account page and learn where to configure OAuth credentials.
+---
+
+When using the hosted Goswarm service (SaaS), choose any sign-in method your client offers. You do not need your own OAuth credentials. If you build a client that connects to the hosted service, you can show Google, GitHub, both, or neither.
+
+The [self-hosted](/docs/self-hosting) Go server and Cloudflare Worker use pairing codes. Neither includes an account service. Setting OAuth environment variables on these deployments or enabling buttons in a client cannot add third-party sign-in.
+
+## Choose sign-in buttons
+
+Both buttons are off by default. The native app build controls its sign-in buttons. The website build controls both the web console and the account page. Opening the native sign-in form requires no server request to decide whether to show them. Rebuild the affected app or website after changing the settings.
+
+### GitHub Actions
+
+In the repository that builds the app or website, open **Settings → Secrets and variables → Actions → Variables → New repository variable**.
+
+- Set `GOSWARM_GOOGLE_LOGIN` to `true` to show Google sign-in.
+- Set `GOSWARM_GITHUB_LOGIN` to `true` to show GitHub sign-in.
+
+Set a variable to `false` or leave it unset to hide that button. Pull request builds always disable both buttons. These builds require no OAuth credentials.
+
+### Local builds
+
+Run this command from the repository root after setting up [local development](/docs/contributing/development) to enable only Google on Android:
+
+```sh
+GOSWARM_GOOGLE_LOGIN=true ./scripts/build.sh android_arm64
+```
+
+Local builds read only the flags and require no Client ID or Client Secret. The self-hosted console built by `pnpm build:web` uses pairing codes and does not include an account page. Hosted website builds read the same flags in the commercial deployment repository.
+
+## Configure the SaaS account service
+
+Only account service operators need to do this. Register an OAuth app with each provider you enable, configure its Client ID and Client Secret on the server, and register the callback URL with the provider. Replace `https://example.com` with the public origin of the account service, matching `BETTER_AUTH_URL`.
+
+### Google
+
+- Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` on the server.
+- In Google Cloud, add `https://example.com/api/auth/callback/google` to the authorized redirect URIs of the web application OAuth client.
+
+### GitHub
+
+- Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` on the server.
+- In the GitHub OAuth App, set **Authorization callback URL** to `https://example.com/api/auth/callback/github`.
+
+Keep Client Secrets in the server's secret store. Never include them in source code, client build arguments, or `VITE_*` variables.
+
+## Verify sign-in
+
+Choose Google or GitHub on the sign-in screen. Approve access in the system browser to finish signing in. Closing the prompt returns to the same screen without a pairing code. To sign in by email, enter your address above the provider buttons and select **Send code**.
+
+- **Missing button** — Check the flags for that build and the version you installed. Changing server credentials alone cannot change an installed app.
+- **Button appears but sign-in fails** — Check whether the selected service supports accounts. Ask the operator to verify the credentials and full callback URL. First-time sign-in requires a verified email address from the provider.

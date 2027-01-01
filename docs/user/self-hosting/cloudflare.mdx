@@ -1,0 +1,60 @@
+---
+title: Deploy a Cloudflare Worker in one click
+description: Create your connection service in the Cloudflare wizard and use its HTTPS address on your computer and phone.
+---
+
+You’ll need a Cloudflare account and permission to create or connect a Git repository. The default `workers.dev` address works without a custom domain. Cloudflare plan limits and usage charges apply.
+
+<Card title="Deploy to Cloudflare ↗" href="https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm">
+  Open Cloudflare’s wizard with the Goswarm repository. Review the resources and permissions before deploying.
+</Card>
+
+## 1. Create the service
+
+1. Sign in to Cloudflare, choose the account that will own the service and authorize repository access.
+2. Keep the build directory at the repository root. The template uses the root `cloudflare.config.ts`.
+3. Allow the wizard to provision the Worker, D1 database and Durable Objects. D1 stores device identities and pairings. Durable Objects coordinate live connections.
+4. Start the deployment. Wait for the build and database initialization to finish. Copy the resulting address, such as `https://goswarm.example.workers.dev`.
+
+If prompted, set the build command to `pnpm build:web` and the deploy command to `pnpm run deploy`. The deploy script initializes the empty database after publishing the Worker.
+
+## 2. Verify the deployment
+
+Open the root URL. You should land on the Goswarm pairing screen at `/chat/`. To check the endpoints, replace the sample hostname below with yours.
+
+```sh
+curl -fsS https://goswarm.example.workers.dev/healthz
+curl -fsS https://goswarm.example.workers.dev/p2p/v1/config
+```
+
+Both requests should succeed and the second returns JSON. The Worker handles pairing, signaling and encrypted relay over HTTPS and WSS on 443/TCP. Cloudflare manages this port. Leave ports 26330–26332 closed on your computer and router.
+
+On the host, open **Settings → Connection → Configure service** and save your Worker’s HTTPS origin. Open **Remote access**. Set the same origin on another computer or phone, or open its `/chat/` in a browser. Enter the pairing code and approve the request on the host. [Pair each device and verify a session](/docs/self-hosting/connect)
+
+## 3. Save your deployment details
+
+Record the Worker name, domain and D1 database ID bound to `DB`. Reuse the same database on future deployments. If you maintain a fork, pin the binding in `cloudflare.config.ts` with `DB: bindings.d1({ id: "DATABASE_UUID" })` using the actual ID.
+
+To use a custom domain, add it in the Worker settings. Wait for the certificate to activate and update the address on every client. Keep the console, API and WebSockets on one origin. For additional web origins, set `ALLOWED_ORIGINS` to a comma-separated list of exact origins.
+
+## If deployment fails
+
+- **Missing dependencies during a build** — Check that the build directory contains `pnpm-workspace.yaml` and `apps/self-hosted`.
+- **The console opens but pairing fails** — Check the deployment log for D1 initialization and verify the `DB` and `ROOMS` bindings. Keep the original database to preserve pairings.
+- **You need TCP or UDP endpoints** — The Worker already includes encrypted WebSocket relay. [Add a separate node](/docs/self-hosting/probe) if needed.
+
+## Optional command-line deployment
+
+Skip this section if the wizard succeeded. For a manual deployment, install Git, Go (see `go.mod`), Node.js 24 and pnpm 10.34.5. Check your Cloudflare account for an existing Worker with the same name first.
+
+```sh
+git clone https://github.com/monkeyWie/goswarm.git
+cd goswarm
+corepack enable
+pnpm install --frozen-lockfile
+pnpm exec cf auth login
+pnpm build:web
+pnpm run deploy
+```
+
+For local preview only, follow `pnpm build:web` with `pnpm db:local` and `pnpm dev:worker --port 8787`. Open `http://localhost:8787/chat/`. Skip the deploy command.

@@ -76,9 +76,7 @@ app and every terminal it opens.
 
 Each Worker has a typed `cloudflare.config.ts` using `cf/config`. Build-only settings such as the assets directory belong in `wrangler.config.ts`. Run `pnpm check` at the repository root to check all Worker configurations. The CLI requires Node.js 22.19 or later. CI uses Node.js 24.
 
-The website builds with the Cloudflare Vite plugin through `cf build` in `apps/site`. Before the first preview, run `pnpm --filter @goswarm/site db:local` to initialize Vite's Worker-scoped D1 database. Check that `/api/releases` responds with HTTP 200. The download page can still show a GitHub link when D1 is unavailable.
-
-The separate self-hosted Worker uses the pinned Wrangler backend at the pnpm workspace root. `pnpm build:worker` creates the console and Cloudflare Build Output. Run `pnpm exec cf deploy --prebuilt --dry-run` to validate that output locally. CI validates the Worker build without publishing an archive. Only the Web console assets pass to the Go server build. Keep local state and credentials out of archives. Use `pnpm db:local` and `pnpm dev:worker` in the same project directory to share local D1 state.
+The self-hosted Worker uses the pinned Wrangler backend at the pnpm workspace root. `pnpm build:worker` creates the console and Cloudflare Build Output. Run `pnpm exec cf deploy --prebuilt --dry-run` to validate that output locally. CI validates the Worker build without publishing an archive. Only the Web console assets pass to the Go server build. Keep local state and credentials out of archives. Use `pnpm db:local` and `pnpm dev:worker` in the same project directory to share local D1 state.
 
 ```sh
 pnpm check
@@ -97,21 +95,21 @@ pnpm exec tsx scripts/platform/smoke-worker.mts http://127.0.0.1:8787
 pnpm exec tsx scripts/platform/smoke-worker.mts http://127.0.0.1:18788 --go-server
 ```
 
-Despite its name, the script tests both runtimes with a fake Agent. Initialize local D1 from `packages/worker-core/schema.sql` before starting Worker; see [development](../../apps/site/content/docs/contributing/development.mdx). Do not overwrite a running debug instance, database or paired identity. CI also checks Go archives and containers; see [ci.yml](../../.github/workflows/ci.yml).
+Despite its name, the script tests both runtimes with a fake Agent. Initialize local D1 from `packages/worker-core/schema.sql` before starting Worker; see [development](../user/contributing/development.mdx). Do not overwrite a running debug instance, database or paired identity. CI also checks Go archives and containers; see [ci.yml](../../.github/workflows/ci.yml).
 
 The hosted site and both self-hosted servers use NSGo's split Web build. Keep the generated loader and `nsgo.json` together. The console ships the client-decoded gzip variants for code and data, so browsers need gzip support in `DecompressionStream`. Serve these files as bytes with immutable caching. Raw memory data can exceed Cloudflare's 25 MiB asset limit. For loader changes, open a release build in a fresh browser, interrupt a startup chunk and verify that retry reaches the workspace.
 
 Go defaults to HTTP 26330 and TCP/UDP probes 26331 and native relay 26332 on UDP and TCP, all configurable. Plain `go build` does not embed freshly built console assets. Use `pnpm build:web` with an external asset directory for source development, or the package builder for embedded releases. [Operations](../../deploy/service/README.md) and `scripts/ci/smoke-server.py` cover startup, assets, SQLite and probes.
 
-## Documentation and website
+## Documentation
 
 ```sh
 pnpm exec prettier --check AGENTS.md CLAUDE.md 'docs/engineering/*.md'
-pnpm --filter @goswarm/site check
+node scripts/platform/check-docs.mjs
 git diff --check
 ```
 
-Verify file links and site slugs. Engineering references use English; public MDX/navigation keeps matching supported translations. Site check includes TypeScript and content consistency, not full MDX compilation. Compile or preview changed MDX; `pnpm build:site` builds the official website. See [CI](../ci-and-releases.md) for website smoke and publication.
+Verify file links and doc slugs. Engineering references use English; public MDX/navigation under `docs/user/` keeps matching supported translations. The official marketing website, pricing, account UI and hosted checkout live in the private commercial repository and mount `docs/user/`.
 
 ## Behavior and recovery
 

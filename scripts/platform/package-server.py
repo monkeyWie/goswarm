@@ -68,7 +68,7 @@ def main():
         assets.mkdir()
         for name in allowed:
             shutil.copy2(web / name, assets / name)
-        shutil.copy2(ROOT / 'apps/site/app/icon.png', assets / 'icon.png')
+        shutil.copy2(ROOT / 'clients/nsgo/web/icon.png', assets / 'icon.png')
         for os_name, arch in targets:
             name = f'goswarm-server-{args.version}-{os_name}-{arch}'
             bundle = Path(temp) / name

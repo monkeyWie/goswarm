@@ -1,6 +1,5 @@
 packages:
   - packages/*
-  - apps/site
   - apps/self-hosted
 
 onlyBuiltDependencies:
