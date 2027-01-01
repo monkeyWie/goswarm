@@ -4,7 +4,8 @@ Read the relevant [engineering reference](docs/engineering/README.md) before cha
 
 ## Global rules
 
-- Until the first stable release, ship controllers, hosts and services against one current contract. When a protocol, API, configuration or storage format changes, replace the old format and update all consumers together. Define the current schema for fresh installations. Remove superseded paths and omit compatibility layers, version fallbacks and data migrations between RCs.
+- Preserve existing installations and data. For every database or storage change, provide a versioned upgrade path alongside fresh initialization. Test upgrades with representative populated data, including interruption and recovery. Never reset a populated database or overwrite user settings to apply a change.
+- Assess backward compatibility for architecture, protocol, API and configuration changes. Controllers, hosts, SDKs and services can upgrade independently. Prefer additive changes, test mixed versions, document rollout and rollback, and retire old behavior only after supported consumers have migrated.
 - Maintain one public service contract across Go and Cloudflare Worker. Review both implementations when that contract changes; explain when one needs no edit. Self-hosting stays complete and account-free.
 - Protect user ownership, identities and private data. Services forward encrypted traffic; never log secrets or private conversations, overwrite unrelated work, or replay a write whose outcome is unknown.
 - Keep work bounded, cancellable and responsive. A slow operation or failed session must not block navigation, other sessions or independent Agent execution.
