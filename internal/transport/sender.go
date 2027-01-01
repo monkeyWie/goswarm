@@ -177,8 +177,8 @@ func PriorityFor(ctx context.Context, size int) Priority {
 		return Bulk
 	case "preview.write", "attachment.write", "deviceLink.fileBlock":
 		return Bulk
-	case "providers", "sessions", "sync", "models", "approvals", "turn.status", "composer.settings",
-		"projects", "project.read", "project.match", "directory.list", "usage", "attachment.resolve",
+	case "providers", "sessions", "prompts.search", "sync", "models", "approvals", "turn.status", "composer.settings",
+		"projects", "project.read", "project.match", "directory.list", "usage", "tokens.read", "attachment.resolve",
 		"watch", "host.agentActivity.watch", "peer.info",
 		"preview.list", "preview.check", "preview.close",
 		"attachment.begin", "attachment.finish", "attachment.abort", "attachment.status",

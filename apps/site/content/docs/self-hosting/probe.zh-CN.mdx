@@ -38,7 +38,7 @@ EXTERNAL_STUN=["probe.example.com:26331"]
 
 客户端仍然只填 Worker 的 HTTPS 地址。服务会通过 `/p2p/v1/config` 下发这些入口。
 
-公共和自建节点填在同一列表。中控始终下发内置的 Cloudflare、Google 和哔哩哔哩（`stun.chat.bilibili.com:3478`）UDP STUN。列表只填写要追加的节点，省略或写 `[]` 都会保留这三个公共节点。Go 中控用 `services.control.stunServers` 填相同的数组，并会额外下发本机已启用的 STUN 监听地址。浏览器没有原始 TCP 能力，TCP 探测主要用于原生端。
+公共和自建节点填在同一列表。中控默认下发内置的 Cloudflare、Google 和哔哩哔哩（`stun.chat.bilibili.com:3478`）UDP STUN。列表只填追加节点。若需关闭内置节点，在 Go 配置中启用 `services.control.disablePublicStun`，或在 Worker 中设置 `DISABLE_PUBLIC_STUN` 为 `true`。Go 中控用 `services.control.stunServers` 填相同的数组，并会额外下发本机已启用的 STUN 监听地址。浏览器没有原始 TCP 能力，TCP 探测主要用于原生端。
 
 ## 在同一台机器上提供原生中继
 

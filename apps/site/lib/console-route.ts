@@ -7,6 +7,8 @@ export async function handleConsole(
   env: Parameters<typeof serveConsole>[1],
 ) {
   const url = new URL(request.url);
+  if (url.pathname.startsWith("/assets/chat/"))
+    return serveConsole(request, env);
   if (!/^\/(chat|web)\/?$/.test(url.pathname)) return;
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", {

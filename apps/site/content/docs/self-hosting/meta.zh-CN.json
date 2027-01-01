@@ -1,4 +1,12 @@
 {
-  "title": "自建部署",
-  "pages": ["index", "cloudflare", "go", "probe", "operations"]
+  "title": "自托管",
+  "pages": [
+    "index",
+    "cloudflare",
+    "docker",
+    "go",
+    "connect",
+    "operations",
+    "probe"
+  ]
 }

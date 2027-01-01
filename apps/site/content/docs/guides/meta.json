@@ -1,10 +1,13 @@
 {
   "title": "Usage guides",
   "pages": [
-    "devices",
     "sessions",
+    "swarm",
+    "device-link",
+    "devices",
     "terminal",
     "files",
+    "preview",
     "connections",
     "troubleshooting"
   ]

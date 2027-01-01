@@ -29,7 +29,7 @@ func TestCodexKnotUsesThemeForeground(t *testing.T) {
 		drawing.SetFillColor(ink).DrawSVGIn(agentIcon("codex-app"), 0, 0, 12, 12)
 		filled := false
 		for _, op := range drawing.Ops {
-			if op.Gradient != nil || op.Kind == core.DrawFillColor && op.Color != ink {
+			if drawing.OpGradient(&op) != nil || op.Kind == core.DrawFillColor && op.Color != ink {
 				t.Fatal("Codex should use the single-color ChatGPT mark")
 			}
 			filled = filled || op.Kind == core.DrawFill
@@ -51,8 +51,8 @@ func TestNativeAgentArtworkRetainsBrandColors(t *testing.T) {
 			found := false
 			for _, op := range drawing.Ops {
 				found = found || op.Color == core.RGB(want)
-				if op.Gradient != nil {
-					for _, stop := range op.Gradient.Stops {
+				if gradient := drawing.OpGradient(&op); gradient != nil {
+					for _, stop := range gradient.Stops {
 						found = found || stop.Color == core.RGB(want)
 					}
 				}

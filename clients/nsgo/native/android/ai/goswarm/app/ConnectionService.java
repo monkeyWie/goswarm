@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.service.notification.StatusBarNotification;
 import android.net.wifi.WifiManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -28,7 +29,8 @@ import org.json.JSONArray;
 /** User-visible lifetime for an active remote-device connection, not a daemon. */
 public final class ConnectionService extends Service {
     static final String SESSION = "ai.goswarm.app.session";
-    private static final int CONNECTION = 26330;
+    private static final int CONNECTION = 26330, SUMMARY = 26331;
+    private static final String GROUP = "ai.goswarm.app.activity";
     private static final String CHANNEL = "goswarm.connections", TASKS = "goswarm.tasks";
     private static ConnectionService current;
     private static final ArrayList<NsgoView.HostReply> pending = new ArrayList<>();
@@ -128,20 +130,29 @@ public final class ConnectionService extends Service {
         if (task != null) open.setAction(SESSION + "." + task.optString("key")).putExtra(SESSION, task.toString());
         PendingIntent press = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_stat_goswarm)
+                .setGroup(GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
                 .setContentTitle(title).setContentText(body).setContentIntent(press)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(false);
     }
 
     private void update(JSONObject status) {
         startForeground(CONNECTION, notification(CHANNEL, status.optString("title", "Goswarm"),
-                status.optString("body", "后台连接保持中"), null).setOngoing(true).setOnlyAlertOnce(true).build());
+                status.optString("body", "后台连接保持中"), null).setSortKey("2").setOngoing(true).setOnlyAlertOnce(true).build());
         JSONArray tasks = status.optJSONArray("tasks");
+        boolean changed = false;
         if (tasks != null) {
             for (int i = 0; i < tasks.length(); i++) {
                 JSONObject task = tasks.optJSONObject(i);
                 if (task == null) continue;
-                updateTask(task);
+                changed |= updateTask(task);
             }
+        }
+        if (changed) {
+            // Keep the summary separate from the foreground service. Removing
+            // a group summary also removes its children, including unread results.
+            Notification summary = notification(CHANNEL, "Goswarm", null, null)
+                    .setGroupSummary(true).setOnlyAlertOnce(true).build();
+            getSystemService(NotificationManager.class).notify(SUMMARY, summary);
         }
         // Protect the connection for the whole user-visible service lifetime,
         // including idle chats and recovery. Releasing on a temporary socket
@@ -153,27 +164,39 @@ public final class ConnectionService extends Service {
         }
     }
 
-    private void updateTask(JSONObject task) {
+    private boolean updateTask(JSONObject task) {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
-            return;
+            return false;
         String key = task.optString("key"), turn = task.optString("turnId");
         boolean running = "inProgress".equals(task.optString("status"));
         boolean connected = task.optBoolean("connected");
         JSONObject previous = runningTasks.get(key);
         boolean sameTurn = previous != null && turn.equals(previous.optString("turnId"));
         if (running) {
-            if (sameTurn && connected == previous.optBoolean("connected")) return;
+            if (sameTurn && connected == previous.optBoolean("connected")) return false;
             runningTasks.put(key, task);
         } else {
             // A late completion must not replace a newer run in the same session.
-            if (!sameTurn) return;
+            if (!sameTurn) return false;
             runningTasks.remove(key);
         }
         String label = running && !connected ? "连接中断，等待同步" : task.optString("label");
         Notification.Builder b = notification(running ? CHANNEL : TASKS, task.optString("title", "Agent 会话"), label, task)
-                .setOngoing(running).setAutoCancel(!running).setShowWhen(true);
+                .setSortKey(running ? "0" : "1").setOngoing(running).setAutoCancel(!running).setShowWhen(true);
         if (running) b.setProgress(0, 0, connected).setOnlyAlertOnce(true);
         getSystemService(NotificationManager.class).notify("task:" + key, 0, b.build());
+        return true;
+    }
+
+    private static boolean hasPostedResults(NotificationManager manager) {
+        // The Go snapshot includes already dismissed results. Only Android
+        // knows which ones the user has kept in the notification shade.
+        for (StatusBarNotification entry : manager.getActiveNotifications()) {
+            Notification notification = entry.getNotification();
+            if (GROUP.equals(notification.getGroup()) && (notification.flags & Notification.FLAG_AUTO_CANCEL) != 0)
+                return true;
+        }
+        return false;
     }
 
     private void renewWake() {
@@ -199,6 +222,7 @@ public final class ConnectionService extends Service {
         NotificationManager manager = getSystemService(NotificationManager.class);
         for (String key : runningTasks.keySet()) manager.cancel("task:" + key, 0);
         stopForeground(STOP_FOREGROUND_REMOVE);
+        if (!hasPostedResults(manager)) manager.cancel(SUMMARY);
         if (listener != null) listener.accept(false);
         super.onDestroy();
     }

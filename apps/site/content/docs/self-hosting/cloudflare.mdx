@@ -1,19 +1,51 @@
 ---
-title: Deploy to Cloudflare
-description: Deploy the self-hosted Worker, initialize D1 and connect your devices.
+title: Deploy a Cloudflare Worker in one click
+description: Create your connection service in the Cloudflare wizard and use its HTTPS address on your computer and phone.
 ---
 
-## Deployment button
+You’ll need a Cloudflare account and permission to create or connect a Git repository. The default `workers.dev` address works without a custom domain. Cloudflare plan limits and usage charges apply.
 
-Open [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm), authorize your Cloudflare account and follow the setup flow.
+<Card title="Deploy to Cloudflare ↗" href="https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm">
+  Open Cloudflare’s wizard with the Goswarm repository. Review the resources and permissions before deploying.
+</Card>
 
-Deploy the **root repository, not only `apps/site`**: the Worker depends on the connection core in the same pnpm workspace. Provision a Worker, one D1 database and a SQLite Durable Object.
+## 1. Create the service
 
-Grant the Worker, D1 and Durable Object permissions requested by the setup flow, then save the assigned service URL and resource bindings.
+1. Sign in to Cloudflare, choose the account that will own the service and authorize repository access.
+2. Keep the build directory at the repository root. The template uses the root `cloudflare.config.ts`. The `apps/site` subdirectory contains the marketing site.
+3. Allow the wizard to provision the Worker, D1 database and Durable Objects. D1 stores device identities and pairings. Durable Objects coordinate live connections.
+4. Start the deployment. Wait for the build and database initialization to finish. Copy the resulting address, such as `https://goswarm.example.workers.dev`.
 
-## Manual deployment
+If prompted, set the build command to `pnpm build:web` and the deploy command to `pnpm run deploy`. The deploy script initializes the empty database after publishing the Worker.
 
-Install Git, Go (see `go.mod`), Node.js 24 and pnpm 10.34.5, and prepare a Cloudflare account:
+## 2. Verify the deployment
+
+Open the root URL. You should land on the Goswarm pairing screen at `/chat/`. To check the endpoints, replace the sample hostname below with yours.
+
+```sh
+curl -fsS https://goswarm.example.workers.dev/healthz
+curl -fsS https://goswarm.example.workers.dev/p2p/v1/config
+```
+
+Both requests should succeed and the second returns JSON. The Worker handles pairing, signaling and encrypted relay over HTTPS and WSS on 443/TCP. Cloudflare manages this port. Leave ports 26330–26332 closed on your computer and router.
+
+On the host, open **Settings → Connection → Configure service** and save your Worker’s HTTPS origin. Open **Remote access**. Set the same origin on another computer or phone, or open its `/chat/` in a browser. Enter the pairing code and approve the request on the host. [Pair each device and verify a session](/docs/self-hosting/connect)
+
+## 3. Save your deployment details
+
+Record the Worker name, domain and D1 database ID bound to `DB`. Reuse the same database on future deployments. If you maintain a fork, pin the binding in `cloudflare.config.ts` with `DB: bindings.d1({ id: "DATABASE_UUID" })` using the actual ID.
+
+To use a custom domain, add it in the Worker settings. Wait for the certificate to activate and update the address on every client. Keep the console, API and WebSockets on one origin. For additional web origins, set `ALLOWED_ORIGINS` to a comma-separated list of exact origins.
+
+## If deployment fails
+
+- **Missing dependencies during a build** — Check that the build directory contains `pnpm-workspace.yaml` and `apps/self-hosted`.
+- **The console opens but pairing fails** — Check the deployment log for D1 initialization and verify the `DB` and `ROOMS` bindings. Keep the original database to preserve pairings.
+- **You need TCP or UDP endpoints** — The Worker already includes encrypted WebSocket relay. [Add a separate node](/docs/self-hosting/probe) if needed.
+
+## Optional command-line deployment
+
+Skip this section if the wizard succeeded. For a manual deployment, install Git, Go (see `go.mod`), Node.js 24 and pnpm 10.34.5. Check your Cloudflare account for an existing Worker with the same name first.
 
 ```sh
 git clone https://github.com/monkeyWie/goswarm.git
@@ -25,38 +57,4 @@ pnpm build:web
 pnpm run deploy
 ```
 
-Use `pnpm run deploy`, not pnpm's own deploy subcommand. The deployment script initializes D1 after resource creation; requests may fail until initialization completes.
-
-## Preserve resource bindings
-
-Set `DB: bindings.d1({ id: "DATABASE_UUID" })` in `cloudflare.config.ts` with the assigned D1 database ID. Reuse that database for future releases so that the device directory and service identity remain intact.
-
-Check the service:
-
-```sh
-curl https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/healthz
-curl https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/p2p/v1/config
-```
-
-Health should succeed and config should contain connection capabilities and the signing identity. Open the same-origin `/chat` page and set the Worker root URL in native clients.
-
-## Domains and origins
-
-Bind a custom domain in Cloudflare and use HTTPS after DNS and certificate activation. Keep Web, API, signaling and relay on the same origin.
-
-To allow additional Web origins, set `ALLOWED_ORIGINS` to exact comma-separated origins. The current origin is allowed by default. Broad wildcards are not a replacement for pairing authorization.
-
-## Console-only deployment
-
-The root URL redirects to `/chat/`. This package includes only the NSGo Web console, connection APIs and encrypted relay. It does not build or bundle TanStack Start, marketing pages, documentation or search indexes. Website content is published only through the separate official website CI; no `SITE_URL` or website branding variables are needed.
-
-## Local verification
-
-```sh
-pnpm db:local
-pnpm dev:worker --port 8787
-```
-
-Open `http://localhost:8787/chat`. Local resources are separate from production D1; never point development at a real user's device state directory.
-
-Browsers can use an independent Go relay. Set the WSS URL, optional native addresses and node credential in the same entry of the `EXTERNAL_RELAYS` secret. [Configure a relay node](/docs/self-hosting/probe)
+For local preview only, follow `pnpm build:web` with `pnpm db:local` and `pnpm dev:worker --port 8787`. Open `http://localhost:8787/chat/`. Skip the deploy command.

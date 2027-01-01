@@ -55,9 +55,24 @@ func (s *State) sidebarProjectOrder() map[deviceProjectKey]int {
 	return order
 }
 
-func (s *State) openSessionCreation(project *directoryRow) {
+// Global creation uses the independent home draft. A project is optional
+// until the first send, and Back returns to the previous conversation.
+func (s *State) openNewSession() {
+	s.navigation.record(nil)
+	s.showHome()
+	if s.cx.Env().Desktop() && !isMobile(s.cx) {
+		generation := s.sessionGeneration
+		s.cx.Post(func() {
+			if generation == s.sessionGeneration && s.selected == nil && s.dialog.GetUntracked() == "" && s.composerRef != nil {
+				s.composerRef.Focus()
+			}
+		})
+	}
+}
+
+func (s *State) openProjectPicker(project *directoryRow) {
 	s.createProject = project
-	s.dialog.Set("create")
+	s.dialog.Set(choose(project == nil, "create:home", "create"))
 }
 
 func providerCanCreate(p Object) bool {
@@ -212,6 +227,7 @@ type projectPicker struct {
 	ctx                context.Context
 	editor             *projectEditor
 	saved              func(string, string, Object)
+	load               func()
 	scope              *directoryRow
 	query, target      *core.Signal[string]
 	manual             *core.Signal[bool]
@@ -221,11 +237,10 @@ type projectPicker struct {
 	create             func(projectLocation, ...string)
 }
 
-func (s *State) creationDialog(cx *core.Scope, d ui.Dialog, close func()) core.Node {
-	l := locales.For(cx)
+func (s *State) newProjectPicker(cx *core.Scope, scope *directoryRow, home bool, close func()) *projectPicker {
 	ctx, cancel := context.WithCancel(s.ctx)
 	cx.Cleanup(cancel)
-	p := &projectPicker{s: s, ctx: ctx, scope: s.createProject, query: core.NewSignal(cx, ""), target: core.NewSignal(cx, ""), manual: core.NewSignal(cx, false), feedback: core.NewSignal(cx, "")}
+	p := &projectPicker{s: s, ctx: ctx, scope: scope, query: core.NewSignal(cx, ""), target: core.NewSignal(cx, ""), manual: core.NewSignal(cx, false), feedback: core.NewSignal(cx, "")}
 	registered := map[string][]Object{}
 	version := core.NewSignal(cx, 0)
 	p.editor = newProjectEditor(cx, p)
@@ -298,7 +313,7 @@ func (s *State) creationDialog(cx *core.Scope, d ui.Dialog, close func()) core.N
 		return matches
 	}, func(a, b []projectChoice) bool { return reflect.DeepEqual(a, b) })
 	if p.scope == nil {
-		p.loadProjects(ctx, cx, registered, version)
+		p.load = func() { p.loadProjects(ctx, cx, registered, version) }
 	}
 	origin := s.dialog.GetUntracked()
 	p.create = func(loc projectLocation, roots ...string) {
@@ -308,7 +323,7 @@ func (s *State) creationDialog(cx *core.Scope, d ui.Dialog, close func()) core.N
 		if loc.Path == "" || !s.canCreateAt(loc.Target, loc.Provider) {
 			return
 		}
-		if origin == "create:home" {
+		if home {
 			if pick := s.homeModels.GetUntracked(); pick != nil && pick.source == loc.Target && s.canCreateAt(loc.Target, pick.agent) && p.filters.matches(loc.Target, pick.agent) {
 				loc.Provider, loc.Model, loc.Effort = pick.agent, pick.model, pick.effort
 			}
@@ -316,11 +331,17 @@ func (s *State) creationDialog(cx *core.Scope, d ui.Dialog, close func()) core.N
 		if draft := s.newProjectDraft(loc, roots...); draft != nil {
 			close()
 			s.selectSession(draft)
-			if origin == "create:home" {
+			if home {
 				s.takeHomePrompt()
 			}
 		}
 	}
+	return p
+}
+
+func (s *State) creationDialog(cx *core.Scope, d ui.Dialog, close func()) core.Node {
+	l := locales.For(cx)
+	p := s.newProjectPicker(cx, s.createProject, s.dialog.GetUntracked() == "create:home", close)
 	d.LabelFunc = func() string {
 		if p.manual.Get() {
 			return p.editor.title()
@@ -332,31 +353,42 @@ func (s *State) creationDialog(cx *core.Scope, d ui.Dialog, close func()) core.N
 	d.Style.Gap = 6
 	d.Style.Padding = core.All(12)
 	d.ContentStyle = core.Style{Gap: 6, Padding: core.All(12)}
-	editing := core.NewSignal(cx, false)
-	focusInput := func() { editing.Set(true) }
-	blurInput := func() { editing.Set(false) }
-	feedback := core.Show{When: func() bool { return p.feedback.Get() != "" }, Then: func(cx *core.Scope) core.Node { return dynamicText(cx, p.feedback.Get, 12, true) }}
+	return core.Show{When: p.manual.Get, Then: func(cx *core.Scope) core.Node {
+		return p.editorDialog(cx, d, close)
+	}, Else: func(cx *core.Scope) core.Node {
+		d.Children = []core.Node{p.projectsView(cx, nil), p.loadFeedback()}
+		folder := sidebarIconButton(cx, "choose-other-folder", l.NewProject(), lucide.FolderPlus, p.editor.start)
+		return modalWithHeader(cx, d, p.searchBar(cx, close, folder))
+	}}
+}
+
+func (p *projectPicker) loadFeedback() core.Node {
+	return core.Show{When: func() bool { return p.feedback.Get() != "" }, Then: func(cx *core.Scope) core.Node { return dynamicText(cx, p.feedback.Get, 12, true) }}
+}
+
+func (p *projectPicker) searchBar(cx *core.Scope, close func(), action core.Node) core.Node {
+	// Only ask connected hosts for projects on the first visit to this list.
+	if p.load != nil {
+		p.load()
+		p.load = nil
+	}
+	editing, open := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	escape := core.Show{When: editing.Get, Then: func(cx *core.Scope) core.Node {
 		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, close)
 		return nil
 	}}
-	return core.Show{When: p.manual.Get, Then: func(cx *core.Scope) core.Node {
-		return p.editorDialog(cx, d, close)
-	}, Else: func(cx *core.Scope) core.Node {
-		d.Children = []core.Node{escape, p.projectsView(cx), feedback}
-		folder := sidebarIconButton(cx, "choose-other-folder", l.NewProject(), lucide.FolderPlus, p.editor.start)
-		open := core.NewSignal(cx, false)
-		search := searchField{iconInset: projectChoiceInset, editorInput: editorInput{
-			TestID: "project-search", Label: l.SearchProjects(), Ref: &core.Ref{},
-			Value: p.query.Get, OnChange: p.query.Set, AutoFocus: cx.Env().Desktop(), OnFocus: focusInput, OnBlur: blurInput,
-		}}
-		cx.Effect(func() {
-			if open.Get() {
-				search.Ref.Blur()
-			}
-		})
-		return modalWithHeader(cx, d, row(search, p.s.filterMenu(cx, "project-picker", p.filters, open), folder))
+	search := searchField{iconInset: projectChoiceInset, editorInput: editorInput{
+		TestID: "project-search", Label: locales.For(cx).SearchProjects(), Ref: &core.Ref{},
+		Value: p.query.Get, OnChange: p.query.Set, AutoFocus: cx.Env().Desktop(),
+		OnFocus: func() { editing.Set(true) }, OnBlur: func() { editing.Set(false) },
 	}}
+	cx.Effect(func() {
+		if open.Get() {
+			search.Ref.Blur()
+		}
+	})
+	search.filled = action == nil
+	return row(search, p.s.filterMenu(cx, "project-picker", p.filters, open), action, escape)
 }
 
 func (p *projectPicker) editorDialog(cx *core.Scope, d ui.Dialog, close func()) core.Node {
@@ -370,7 +402,7 @@ func (p *projectPicker) editorDialog(cx *core.Scope, d ui.Dialog, close func()) 
 		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, close)
 		return nil
 	}}
-	feedback := core.Show{When: func() bool { return p.feedback.Get() != "" }, Then: func(cx *core.Scope) core.Node { return dynamicText(cx, p.feedback.Get, 12, true) }}
+	feedback := p.loadFeedback()
 	return core.Show{When: func() bool { return p.editor.stage.Get() == "folders" }, Then: func(cx *core.Scope) core.Node {
 		target := p.target.GetUntracked()
 		return p.folderBrowser(cx, d, target, p.editor.agent(target), close)
@@ -463,13 +495,16 @@ func (p *projectPicker) projectAgent(target string, ready bool) string {
 	return ""
 }
 
-func (p *projectPicker) projectsView(cx *core.Scope) core.Node {
+func (p *projectPicker) projectsView(cx *core.Scope, size func() core.Style) core.Node {
 	const rowEstimate = 54
 	l := locales.For(cx)
-	return core.View{TestID: "project-search-results", StyleFunc: func() core.Style {
-		height := min(core.Points(max(1, len(p.locations.Get())))*rowEstimate, cx.Env().Window().Height*.36)
-		return core.Style{Height: core.Pt(height), MinHeight: core.Pt(0)}
-	}, Children: []core.Node{
+	if size == nil {
+		size = func() core.Style {
+			height := min(core.Points(max(1, len(p.locations.Get())))*rowEstimate, cx.Env().Window().Height*.36)
+			return core.Style{Height: core.Pt(height), MinHeight: core.Pt(0)}
+		}
+	}
+	return core.View{TestID: "project-search-results", StyleFunc: size, Children: []core.Node{
 		core.Show{When: func() bool { return len(p.choices.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.List{TestID: "project-choices", Style: fill, Count: func() int { return len(p.choices.Get()) }, Key: func(i int) any { return p.choices.Get()[i].ID }, EstimatedSize: rowEstimate, Row: func(cx *core.Scope, r core.ListRow) core.Node {
 				return core.Dynamic(func(cx *core.Scope) core.Node {

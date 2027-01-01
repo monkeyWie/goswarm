@@ -26,17 +26,13 @@ func (s *Server) continueTask(ctx context.Context, r request) response {
 		s.mu.Unlock()
 		return response{Error: "This workflow node has no submitted turn to continue."}
 	}
-	running := 0
 	for _, v := range s.tasks {
 		if t.node != nil && v.node != nil && t.node.Workflow == v.node.Workflow && active(v.state) {
 			s.mu.Unlock()
 			return response{Error: "Wait for this workflow to settle before continuing one of its sessions."}
 		}
-		if v.target == t.target && active(v.state) {
-			running++
-		}
 	}
-	if active(t.state) || running >= 12 || t.state == "changed" {
+	if active(t.state) || !s.canStartLocked(1) || t.state == "changed" {
 		s.mu.Unlock()
 		return response{Error: "Task busy or taken over. Check status before continuing."}
 	}

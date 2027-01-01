@@ -223,6 +223,9 @@ func (p *Provider) observeStream(m rpc.Message) {
 		} else {
 			delete(s.items, key)
 		}
+		if item.Role == "user" {
+			p.observePrompts(params.ThreadID, "", []provider.Turn{{ID: params.TurnID, Items: []provider.Item{item}}})
+		}
 		p.offloadItemDiffs(params.ThreadID, &item)
 		event.Kind, event.ItemID, event.Item = "item", item.ID, &item
 		if item.Role == "user" && userAttachmentSnapshot(params.Item) || item.Type == "imageGeneration" {

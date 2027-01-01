@@ -48,6 +48,7 @@ func settingsGroupTitle(cx *core.Scope, title string) core.Text {
 
 type settingsMenuOption struct {
 	id, value, label, fontFamily string
+	icon                         func() *core.SVG
 }
 
 // Visual choices share the same leading edge and label spacing as an
@@ -63,19 +64,25 @@ func settingsChoices(cx *core.Scope, icon func() *core.SVG, group base.RadioGrou
 
 func settingsSelectMenu(cx *core.Scope, id, title string, current func() string, options func() []settingsMenuOption, onSelect func(string)) core.Node {
 	open := core.NewSignal(cx, false)
-	currentLabel := func() string {
+	currentOption := func() settingsMenuOption {
 		selected := current()
 		for _, opt := range options() {
 			if opt.value == selected {
-				return opt.label
+				return opt
 			}
 		}
-		return selected
+		return settingsMenuOption{label: selected}
 	}
+	currentLabel := func() string { return currentOption().label }
 	value := singleLine(cx, currentLabel, 13, false)
 	value.Style.FlexGrow = 1
 	trigger := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), MaxWidth: core.Pt(choose(ui.Touch(cx), core.Points(156), 200))}, Children: []core.Node{
-		value,
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if icon := currentOption().icon; icon != nil {
+				return glyph(cx, icon, 14)
+			}
+			return core.Group{}
+		}), value,
 		core.Icon{SVG: lucide.ChevronsUpDown(), Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.Shrink(0)}, StyleFunc: func() core.Style { return core.Style{Color: palette(cx).mutedText} }},
 	}}
 	minHeight := choose(ui.Touch(cx), core.Points(44), 34)
@@ -123,11 +130,15 @@ func settingsSelectMenu(cx *core.Scope, id, title string, current func() string,
 				if checked {
 					check = core.Icon{SVG: lucide.Check(), Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.Shrink(0)}, StyleFunc: func() core.Style { return core.Style{Color: palette(cx).brand} }}
 				}
+				children := []core.Node{text, spacer(), check}
+				if o.icon != nil {
+					children = append([]core.Node{glyph(cx, o.icon, 15)}, children...)
+				}
 				rows = append(rows, base.MenuItem{
 					TestID: o.id, Label: o.label, Checked: func() bool { return checked },
 					OnSelect: func() { open.Set(false); onSelect(o.value) },
 					Style:    contextMenuRow(cx), StyleFunc: func() core.Style { return contextMenuHighlight(cx) },
-					Children: []core.Node{text, spacer(), check},
+					Children: children,
 				})
 			}
 			return core.Group(rows)
@@ -249,6 +260,9 @@ func (s *State) aboutSettings(cx *core.Scope) core.Node {
 	about := core.Group{
 		settingsLine(compactBrandMark(cx, 38), core.Group{heading, label(cx, l.SettingsTagline(), 13, true)}, nil),
 		sectionDivider(cx),
+	}
+	if nativeAppUpdates {
+		about = append(about, s.updateSettings(cx))
 	}
 	if s.supportsFeatureTour() {
 		about = append(about, settingsAction(cx, "settings-tour", l.TourReplay(), lucide.CirclePlay, nil, func() {
@@ -383,7 +397,7 @@ func (s *State) cacheSettingsRow(cx *core.Scope) core.Node {
 		if bytes <= 0 && files <= 0 {
 			return l.SettingsCacheEmpty()
 		}
-		return l.SettingsCacheUsage(formatFileSize(bytes), files)
+		return formatFileSize(bytes)
 	}
 	clearBtn := button(cx, "settings-clear-cache", l.SettingsCacheClearAction(), nil, "outline", func() { s.openSettingsDialog("clear-cache-all") }).(core.View)
 	clearBtn.Style.MinHeight, clearBtn.Style.Padding, clearBtn.Style.CornerRadius = core.Pt(32), core.Symmetric(6, 12), 8

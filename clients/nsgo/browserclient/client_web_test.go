@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monkeyWie/goswarm/internal/relay"
 	qroute "github.com/monkeyWie/qent/route"
 )
 
@@ -88,6 +89,36 @@ func browserInterop(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	t.Run("MeasureBothPaths", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		c, err := ConnectRoutes(ctx, p, "", relay.Routes{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		for {
+			_, metrics := c.routes.Diagnostics()
+			measured := map[string]bool{}
+			for _, row := range metrics["routes"].([]map[string]any) {
+				if row["latencyMs"] != nil {
+					measured[row["path"].(string)] = true
+				}
+			}
+			// A verified same-LAN peer may retire the other path immediately.
+			if measured["P2P · WebRTC"] && (measured["Relay · WebSocket"] || c.routes.InitialDial().Err() != nil) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("missing independent measurements: %v", metrics["paths"])
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+		if _, err := c.Call(ctx, Object{"method": "network"}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	for _, relayOnly := range []bool{true, false} {
 		name := "P2P"
 		if relayOnly {

@@ -213,7 +213,7 @@ func (p *Provider) SessionApprovals(ctx context.Context, id string) ([]provider.
 		}{client, id}
 		if _, reading := p.questionReads.LoadOrStore(key, struct{}{}); !reading {
 			defer p.questionReads.Delete(key)
-			if turns, err := readServerQuestionTurn(ctx, client, id); err == nil && ctx.Err() == nil {
+			if turns, err := p.readServerQuestionTurn(ctx, client, id); err == nil && ctx.Err() == nil {
 				p.syncServerQuestions(client, id, turns)
 			}
 		}
@@ -253,11 +253,11 @@ func strQuestionKey(params json.RawMessage) string {
 	return "codex.question.closed." + meta.FormKey
 }
 
-func readServerQuestionTurn(ctx context.Context, client *rpc.Client, id string) ([]map[string]any, error) {
+func (p *Provider) readServerQuestionTurn(ctx context.Context, client *rpc.Client, id string) ([]map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var page struct{ Data []map[string]any }
-	if err := client.Call(ctx, "thread/turns/list", map[string]any{
+	if err := p.readTurnPage(ctx, client, map[string]any{
 		"threadId": id, "limit": 1, "sortDirection": "desc", "itemsView": "full",
 	}, &page); err != nil {
 		return nil, err
@@ -310,7 +310,7 @@ func (p *Provider) syncServerQuestions(client *rpc.Client, id string, turns []ma
 }
 
 func (p *Provider) answerServerQuestions(ctx context.Context, client *rpc.Client, key string, a provider.Approval, result any) error {
-	turns, err := readServerQuestionTurn(ctx, client, a.SessionID)
+	turns, err := p.readServerQuestionTurn(ctx, client, a.SessionID)
 	if err != nil {
 		return err
 	}

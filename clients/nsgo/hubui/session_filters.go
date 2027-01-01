@@ -65,26 +65,49 @@ func sessionProjectKey(ss Object) string {
 	return string(b)
 }
 
-func (s *State) filteredSessions() []Object { return s.sessionsMatching(s.filters) }
-
-func (s *State) sessionsMatching(f sessionFilters) []Object {
-	return s.matchCatalogue(f, strings.ToLower(strings.TrimSpace(s.sessionSearch)))
+func (s *State) filteredSessions() []Object {
+	query := strings.ToLower(strings.TrimSpace(s.sessionSearch))
+	return s.catalogueSessions(s.filters, query, query != "")
 }
 
+// Message search and the command palette also need a search scope before
+// matching any title. Neither pins nor filters expose delegated sessions here.
 func (s *State) matchCatalogue(f sessionFilters, query string) []Object {
+	return s.catalogueSessions(f, query, true)
+}
+
+func (s *State) catalogueSessions(f sessionFilters, query string, searching bool) []Object {
 	result := uniqueSessions(s.sessions)
+	children := s.delegatedChildren()
+	defaultView := !searching && f.count() == 0
 	filtered := result[:0]
 	for _, ss := range result {
-		if s.removedSessions[sessionIdentity(ss)] {
+		key := sessionIdentity(ss)
+		if s.removedSessions[key] {
+			continue
+		}
+		child := flag(ss, "delegated") || children[key]
+		if searching && child {
+			continue
+		}
+		if defaultView && s.pinned[key] == 0 && (child || zcodeScratchSession(ss)) {
 			continue
 		}
 		if f.matches(str(ss, "deviceId"), s.sessionAgent(ss)) &&
 			(len(f.Projects) == 0 || f.Projects[projectFilterKey(ss)]) &&
-			(query == "" || strings.Contains(strings.ToLower(str(ss, "title")), query)) {
+			matchesSessionText(ss, query) {
 			filtered = append(filtered, ss)
 		}
 	}
 	return filtered
+}
+
+func matchesSessionText(ss Object, query string) bool {
+	if query == "" || strings.Contains(strings.ToLower(str(ss, "title")), query) {
+		return true
+	}
+	project := projectDirectory(ss)
+	return (project.Path != "" || str(object(ss["project"]), "name") != "") && strings.Contains(strings.ToLower(project.Title), query)
 }
 
 func (s *State) filtersChanged() {

@@ -1,36 +1,45 @@
 ---
-title: Devices and pairing
-description: Connect to multiple computers and manage local trust.
+title: Remote access and pairing
+description: Scan a QR code or enter a pairing code to continue work from another computer, a phone or a browser.
 ---
 
-## Connect from the web or a phone
+Keep Goswarm running on the computer with your agent. Leave it awake and online. Only approve devices you trust. Depending on the host settings, authorized devices can also run commands, transfer files or open a terminal.
 
-If you have no saved computers, sign in on the opening screen with the same account you use on your computer. If the list is still empty, sign in on the computer and check again. When you sign out, manually paired computers remain available. Removing the last computer brings back the connection screen.
+## Display the pairing code
 
-To connect without an account, choose **Pair manually** below the sign-in options on the web or at the top right on a phone. Enter the computer’s six-digit connection code. On a phone, you can also tap the scan icon next to **Close** and scan the QR code shown on your computer. Enter your access password or leave it blank and approve the request on the computer.
+Open **Remote access** on the computer to find its QR code and pairing code. The code identifies the computer. First access requires approval on that computer or its preset access password.
 
-For a self-hosted service, open the gear at the top right and save the same server address as on your computer. The connection screen offers manual pairing directly.
+If you self-host, [check the service URL on both devices](/docs/self-hosting/connect) first. Each service issues its own codes.
 
-## Device IDs and names
+## Scan from your phone
 
-The connection service allocates six-digit device IDs. IDs belong to that service. If you change services, pair again using the ID issued by the new service.
+1. Open Goswarm on your phone, select **Pair manually** and tap the scan icon. A self-hosted service takes you directly to manual pairing.
+2. Scan the computer’s QR code or enter the pairing code.
+3. Enter the access password if you set one. Otherwise leave it blank, check the requesting device name on the computer and approve the connection.
+4. Select the computer on your phone and open a recent conversation. Check the latest reply or respond to a pending approval.
 
-The device list retains names and connection information. Desktops use the system device name; browsers derive a name from browser information. Adjust the local name in settings to distinguish computers.
+## Connect from another computer
 
-## Multiple computers
+Suppose your project is on a Mac and you want to continue from Windows. Display the pairing code on the Mac, then follow these steps on Windows.
 
-A controller can remember multiple hosts. Choose a device, then one of its projects and sessions. Mobile navigation moves from devices to sessions to full-screen chat; Back returns one level at a time.
+1. Open **Remote access** and click **+** next to **Controlled devices** to open **Pair manually**.
+2. Check the service URL. Enter the pairing code shown on your Mac and the access password if you set one. Click **Connect**.
+3. If the Mac prompts you, verify the name of the Windows computer before approving. On Windows, select the Mac and open the original session.
 
-On desktop, the default view is the local device dashboard. Manage local agents in **Settings → Agent Management**. Selecting a remote device opens that computer's sessions.
+Your agent and [remote terminal](/docs/guides/terminal) run on the Mac. To have the agent on your Mac test a build on Windows, connect to Windows from the Mac and use [Device Link](/docs/guides/device-link).
 
-## Trust and revocation
+## Connect from a browser
 
-For manual access, approve the controller on the host or set an access password. Both endpoints keep their private keys locally. To revoke a manual pairing, remove it on the host.
+Open the [web app](/web). If you self-host, open `/chat/` on your own service. Choose **Pair manually**, enter the pairing code and either enter your access password or approve the request on the project computer. Select that computer and open the session.
 
-## Official account access
+## Sync computers through your official account
 
-Enter your email address on the sign-in screen, select **Send code**, then enter the six-digit code from your email. If you already have a code, enter your address and select **I already have a code**. Native apps and the web account page may also offer [Google and GitHub sign-in](/docs/contributing/social-login), depending on the build. When using a third-party provider, complete authorization in the browser and approve the device if prompted.
+Sign in to the same official account on your computer and controller. Available methods appear on the sign-in page. Enable remote access on the computer and select it once the list syncs. Offline computers stay listed and reconnect when available. See [plans](/pricing) for computer slots and relay access.
 
-After both endpoints sign in to the same account, associated hosts appear in the sidebar and connect concurrently. Each connected host contributes its sessions to the project and recent lists. Offline hosts stay visible and reconnect when available. Remove a device from the account to revoke its account connections. A host disconnected from the control receives the removal when it next checks in.
+## Stop access or replace a phone
 
-The account page shows the current host allowance and official relay access for each plan. Approved manual pairings last until the host revokes access. Controllers, Agents and sessions do not consume host slots. Self-hosted Go and Worker deployments support manual pairing without an account.
+- For manual pairing, open **Remote access → Access management** on the computer and revoke the old device.
+- For account access, remove the linked device in your account. If the computer was offline, verify the change after it reconnects.
+- Each path grants access independently. Manual pairing survives sign-out. Check both places if you lose a phone.
+
+Revoking access leaves previously cached content on that device. [Learn about local data and privacy](/docs/privacy).

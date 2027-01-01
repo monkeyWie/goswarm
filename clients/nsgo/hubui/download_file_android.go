@@ -4,6 +4,18 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
+func publicDownloadDirectory(cx *core.Scope) string {
+	// NSGo reports the Android API level in OSVersion.Major.
+	if cx.Env().OSVersion().AtLeast(29, 0) {
+		return "Download/Goswarm"
+	}
+	return ""
+}
+
+func forgetDownloadGrant(cx *core.Scope) {
+	cx.CallHost("goswarm.reset-download-directory", nil, nil)
+}
+
 func openSavedDownload(cx *core.Scope, file savedDownload, folder bool, done func(error)) {
 	cx.CallHost("goswarm.open-download", Object{"uri": file.path, "folder": folder}, func(_ any, err error) { done(err) })
 }

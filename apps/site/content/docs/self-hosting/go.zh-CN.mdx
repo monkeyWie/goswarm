@@ -1,45 +1,62 @@
 ---
-title: 部署 Go 服务
-description: 一个独立二进制，内置 SQLite、Web、信令、中继和 TCP/UDP 探测。
+title: VPS 独立部署
+description: 在自己的服务器上直接运行 goswarm-server，配置 HTTPS 和持久化存储。
 ---
 
-## 下载和启动
+适合希望自己管理系统进程的用户。发布包内置 Web 控制台、SQLite、信令、探测和中继。已有容器平台可以使用 [Docker](/docs/self-hosting/docker)。
 
-从[服务端下载](/zh-CN/download#server)选择与你的系统和 CPU 匹配的 `goswarm-server` 压缩包。对照 GitHub Releases 中该文件的 SHA-256 校验，解压后进入包含程序和 `config.json` 的目录。程序内置 Web 控制台。
+## 1. 下载并启动
+
+从[服务端下载](/download#server)选择与系统和 CPU 一致的压缩包。对照 [GitHub Releases](https://github.com/monkeyWie/goswarm/releases) 上的 SHA-256 校验文件，解压后进入包含 `config.json` 的目录。用普通用户启动。
 
 ```sh
 ./goswarm-server --version
 ./goswarm-server
 ```
 
-Windows PowerShell 下使用 `.\goswarm-server.exe`。在服务器上打开 `http://localhost:26330/chat/`。公网访问时，用 HTTPS 反向代理转发至 26330/TCP，或配置 `services.control.tls` 下的 `certFile` 和 `keyFile`。默认探测端口为 26331/UDP 和 TCP，原生中继为 26332/UDP 和 TCP。若经 NAT 或反向代理，请将 `services.stun.publicAddress` 和 `services.relay.native.publicAddress` 设为客户端可达的地址。
+Windows PowerShell 使用 `.\goswarm-server.exe`。只有程序文件时，先执行 `./goswarm-server --init` 生成默认配置。若配置已存在，直接使用原文件。
 
-也可以从源码仓库启动 Docker Compose：
+保持程序运行，在第二个终端验证服务。
 
 ```sh
-docker compose -f deploy/service/compose.yaml up -d --build
+curl -fsS http://127.0.0.1:26330/healthz
+curl -fsS http://127.0.0.1:26330/p2p/v1/config
 ```
 
-## 配置功能与端口
+第二条命令会返回服务配置。在服务器本机可以打开 `http://localhost:26330/chat/`。
 
-服务从当前工作目录读取 `config.json`。解压包已附带模板。单独安装二进制时，在服务目录执行一次 `goswarm-server --init` 生成模板，编辑后运行 `goswarm-server`。已有配置会保留。也可以用 `--config PATH` 指定其他文件。数据库、Web 目录和 TLS 文件的相对路径以配置文件所在目录为准。
+## 2. 配置公网访问
 
-三个服务组默认都启用。如果用 Worker 做中控，Go 节点只提供 STUN 和中继，可使用这份 `config.json`。
+将域名解析到服务器。以下 Caddy 示例适用于代理和服务运行在同一台主机的情况。替换域名，让 Caddy 可以通过 80 和 443 端口申请证书并提供 HTTPS。
 
-```json
-{
-  "services": { "control": { "enable": false } }
+```text
+go.example.com {
+    reverse_proxy 127.0.0.1:26330
 }
 ```
 
-禁用本地中控后，26330 仍提供独立的 WebSocket 中继。Worker 可以用 `EXTERNAL_RELAYS` 登记此节点的 WSS 地址。
+使用 Nginx 时，请参考[仓库示例](https://github.com/monkeyWie/goswarm/blob/main/deploy/service/nginx.conf.example)，保留 WebSocket 升级。只通过本机代理访问时，可将 `services.control.listen` 设为 `127.0.0.1:26330`。也可以直接配置 `services.control.tls` 的 `certFile` 和 `keyFile`。
 
-从 RC.2 升级时，把原来靠省略来关闭的服务显式设为 `enable: false`。STUN 默认使用 26331，原生中继使用 26332，两个端口均同时监听 UDP 和 TCP。
+若启用探测和原生中继，请在防火墙和云安全组中分别放行 26331、26332 的 UDP 和 TCP。以下配置适用于服务器在 NAT 或 HTTP 代理之后的情况。将节点域名直接指向公网 IP。
 
-修改后重启 Go 服务。中控可以用 `services.control.stunServers` 在内置的 Cloudflare、Google 和哔哩哔哩（`stun.chat.bilibili.com:3478`）UDP 节点之外追加探测节点，用 `services.control.externalRelays` 登记外部中继的地址和节点凭据。
+```json
+{
+  "services": {
+    "control": { "enable": true },
+    "stun": { "publicAddress": "node.example.com:26331" },
+    "relay": { "native": { "publicAddress": "node.example.com:26332" } }
+  }
+}
+```
 
-## 安装与升级
+修改后重启。26330/TCP 用于控制台、配对、信令和 WebSocket 中继。26331 提供 STUN 探测，26332 提供原生中继，均使用 UDP 和 TCP。
 
-Linux 可使用源码仓库 `deploy/service/` 目录中的 systemd 服务文件。升级时保留 SQLite；复制备份前先停止服务并一并保留 WAL/SHM，或使用 SQLite 备份功能。数据库包含固定的服务 ID、签名密钥、设备元数据、凭据哈希与配对权限，不保存聊天明文。重启后检查 `/healthz`、`/p2p/v1/config` 和实际配对连接。
+在运行 Agent 的电脑打开 **设置 → 连接 → 配置服务**，保存 `https://go.example.com`，再打开 **远程访问**。另一台电脑或手机填同一根地址，浏览器打开 `https://go.example.com/chat/`。输入配对码，在电脑上批准。[完成配对并验证会话](/docs/self-hosting/connect)
 
-仓库 `deploy/service/README.md` 提供 Docker、Nginx、systemd 和安装脚本详情。直接 `go install` 的源码构建没有自动内嵌 Web 资产，应使用发布二进制或设置 `services.control.webDir` 指向构建好的控制台目录。
+## 3. 保持服务运行
+
+程序默认从工作目录读取 `config.json`，也可通过 `--config PATH` 指定。数据库和证书的相对路径以配置文件所在目录为准。默认数据库为 `data/goswarm.db`。
+
+Linux 可参考 [systemd 服务文件](https://github.com/monkeyWie/goswarm/blob/main/deploy/service/goswarm-server.service)。示例使用 `/opt/goswarm/goswarm-server` 和 `/etc/goswarm/config.json`。将配置里的 `services.control.database` 指向可写的 `/var/lib/goswarm/goswarm.db`。如果已有配对，请先停服并[保留现有数据库](/docs/self-hosting/operations)，再切换启动方式。
+
+只需要给已有 Worker 增加线路时，参阅[添加探测与中继节点](/docs/self-hosting/probe)。

@@ -1,39 +1,46 @@
 ---
-title: Welcome to Goswarm
-description: One workspace for your agents across desktop, mobile and Web.
+title: Goswarm guide
+description: Start a local session, split the work between agents, test on another computer and pick up the same session from another device.
 ---
 
-Goswarm brings Codex, Claude Code, Pi and other agent sessions together by project. Continue a conversation from your phone, desktop or browser. Your code, working directories and agents stay on the original computer.
-
-## Start here
+Goswarm is a lightweight Agent IDE that works out of the box. [Download Goswarm](/download) on the computer with your project and use the Codex, Claude Code or other agent you already have. Local work requires no pairing or server setup.
 
 <Cards>
-  <Card title="Quick start" href="/docs/quick-start">
-    Install a client, pair devices and send your first remote instruction.
+  <Card title="Start your first session" href="/docs/quick-start">
+    Open a project and ask an agent to find the start and test commands in its
+    README.
   </Card>
-  <Card title="Connect Codex" href="/docs/agents/codex">
-    Connect your desktop App and continue the same session across devices.
+  <Card title="Connect an agent" href="/docs/agents">
+    Find installation, sign-in and session instructions for your tool.
   </Card>
-  <Card title="Self-hosting" href="/docs/self-hosting">
-    Run a Go server on your machine or deploy a Cloudflare Worker.
+  <Card title="Split the work" href="/docs/guides/swarm">
+    Use @ to pick the sign-in page and # to bring in agents to add password
+    reset and improve load time.
   </Card>
-  <Card title="Contributing" href="/docs/contributing">
-    Set up development, add a provider or improve the docs.
+  <Card title="Test across platforms" href="/docs/guides/device-link">
+    Run acceptance tests on Windows and Linux with one agent on your Mac.
+  </Card>
+  <Card title="Connect from another device" href="/docs/guides/devices">
+    Scan with your phone or enter a pairing code on another computer or in a
+    browser to resume the same chat.
+  </Card>
+  <Card title="Open a remote terminal" href="/docs/guides/terminal">
+    Run tests on the computer with your project and check the development server
+    in a separate tab.
+  </Card>
+  <Card title="Host your own service" href="/docs/self-hosting">
+    Deploy to Cloudflare in one click, use Docker or run the binary on a VPS.
+  </Card>
+  <Card title="Connect to your service" href="/docs/self-hosting/connect">
+    Enter your service URL, pair another device and open an existing session to
+    verify the connection.
   </Card>
 </Cards>
 
-## Three roles
+## Common tasks
 
-| Role               | Runs on                                | Responsibility                                                   |
-| ------------------ | -------------------------------------- | ---------------------------------------------------------------- |
-| Host               | Desktop computer with agents installed | Agent readiness, pairing and remote commands                     |
-| Controller         | Desktop, phone or browser              | Connect to computers, manage sessions and send messages or files |
-| Connection service | Go server or Cloudflare Worker                      | Discovery, pairing signaling and encrypted relay when available  |
+- [Open in web](/web) to reach a computer running Goswarm. For self-hosting, open `/chat/` on your own service.
+- [Review edits, approve actions and resume a session](/docs/guides/sessions) or [preview a development server from another device](/docs/guides/preview).
+- [Troubleshoot a connection](/docs/guides/troubleshooting) or [manage device access and local data](/docs/privacy).
 
-The desktop app is both a host and a controller. Phones and browsers are controllers; they do not move your agents into the cloud.
-
-## Connect your agents
-
-Connect Codex and Codex CLI while keeping your model accounts, projects and sessions. The open provider architecture makes additional agent integrations possible. [Choose your setup](/docs/agents).
-
-Goswarm spans macOS, Windows, Linux, iOS, Android and Web. [Choose your platform](/download) or open the [Web console](/web).
+See the [architecture diagram](/docs/architecture) to learn how Goswarm works, or read the [contributor guide](/docs/contributing) to get involved.

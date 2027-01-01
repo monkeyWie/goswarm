@@ -1,0 +1,32 @@
+---
+title: Agent Swarm
+description: Have Codex plan a change, Claude Code build it and Antigravity speed up the initial page load in one chat.
+---
+
+You can run the whole workflow on one computer. Enable your tools under **Settings → Agent Management**, then check **Settings → Agent Swarm**. This example uses [Codex](/docs/agents/codex), [Claude Code](/docs/agents/claude-code) and [Antigravity](/docs/agents/antigravity).
+
+## Pick a file with @
+
+Start a Codex session in your project. Type `@`, search for the sign-in component and select it from the list. Use your own filename in place of `SignIn.tsx`.
+
+> Read this file first. How can we add “Forgot password?” without making sign-in slower? Propose a plan and leave the code unchanged.
+
+## Pick collaborators with `#`
+
+1. Review the plan, type `#` and choose **Claude Code**.
+2. Type `#` again and choose **Antigravity**. Check the name and computer on both references.
+3. Describe the order of work and the result you expect.
+
+> Have Claude Code implement password reset as planned. Then ask Antigravity to load the reset form only when someone clicks “Forgot password?” and verify that it stays out of the initial bundle. Summarize which files changed and what still needs testing.
+
+Selecting from the list creates a reference with an icon. Pasting a name inserts plain text. When two members need to edit the same file, specify who goes first.
+
+## Review progress and permissions
+
+Expand the task card and open a task to inspect its child session. Child sessions inherit the parent’s permissions, including full access, where supported by the target agent. Check the computer, directory and command before approving an action. Return to the main chat for the results.
+
+## Save a member
+
+On desktop, open **Settings → Agent Swarm → Members** and choose **New Member**. Save a device, agent, model and reasoning level under a name like “Performance reviewer”. Set its role to check loading behavior and ask before editing. Next time, type `#` to select it by name.
+
+For acceptance tests on a second computer, [use Device Link](/docs/guides/device-link) to select the computer directly. It can run commands without installing the same agent.

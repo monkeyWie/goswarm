@@ -7,6 +7,16 @@ import (
 	qroute "github.com/monkeyWie/qent/route"
 )
 
+// ReportRelayAccess forwards the host's actual signal admission to the
+// controller. The controller's own subscription may belong to another account.
+func ReportRelayAccess(ctx context.Context, allowed bool) {
+	access := "locked"
+	if allowed {
+		access = "available"
+	}
+	qroute.Note(ctx, "relay-access", "signal", "", access, "info")
+}
+
 // RouteMode belongs to a controller connection attempt. Changing it interrupts
 // only transport setup, allowing a pending pairing approval to finish once.
 type RouteMode struct {

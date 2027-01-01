@@ -5,7 +5,7 @@ description: 为原生客户端和网页账号页选择登录入口，了解 OAu
 
 使用 Goswarm 官方服务（SaaS）的用户可以直接选择客户端提供的登录方式，无需申请 OAuth 凭据。自己编译客户端并连接官方服务时，可以在构建时选择显示 Google、GitHub、两者或都不显示。
 
-[开源自部署](/zh-CN/docs/self-hosting)的 Go 服务和 Cloudflare Worker 通过设备码配对，均不提供账号服务。给它们设置 OAuth 环境变量，或在客户端打开登录按钮，都无法启用第三方登录。
+[开源自部署](/zh-CN/docs/self-hosting)的 Go 服务和 Cloudflare Worker 使用配对码连接设备，均不提供账号服务。给它们设置 OAuth 环境变量，或在客户端打开登录按钮，都无法启用第三方登录。
 
 ## 选择登录入口
 

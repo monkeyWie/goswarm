@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -18,16 +19,18 @@ import (
 
 // Each candidate owns an authenticated peer, encryption counters and request inbox.
 func ConnectRoutes(ctx context.Context, p Pairing, device string, cached relay.Routes, fetch func(context.Context) (relay.Routes, error)) (*Client, error) {
+	mapping := func(c *Client, path string) qroute.Mapping {
+		c.mu.Lock()
+		peer := c.pc
+		c.mu.Unlock()
+		if p, ok := peer.(interface{ Mapping() qroute.Mapping }); ok {
+			return p.Mapping()
+		}
+		return qroute.Mapping{}
+	}
 	pool := qroute.NewPathPool(ctx, qroute.PathOps[*Client]{
-		Mapping: func(c *Client, path string) qroute.Mapping {
-			c.mu.Lock()
-			peer := c.pc
-			c.mu.Unlock()
-			if p, ok := peer.(interface{ Mapping() qroute.Mapping }); ok {
-				return p.Mapping()
-			}
-			return qroute.Mapping{}
-		},
+		Mapping: mapping,
+		IsLAN:   func(c *Client, path string) bool { return localWebRTC(mapping(c, path)) },
 		Signal: func(c *Client) string {
 			if c.ws == nil {
 				return ""
@@ -56,7 +59,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, device string, cached relay.R
 			return err
 		},
 	})
-	race, stop := context.WithTimeout(pool.Context(), qroute.StageTimeout)
+	race, stop := context.WithTimeout(pool.InitialDial(), qroute.StageTimeout)
 	p.logical = id()
 	creds := &relay.RouteCredentials{Initial: make(chan *relay.Routes, 1)}
 	p.credentials = creds
@@ -65,11 +68,11 @@ func ConnectRoutes(ctx context.Context, p Pairing, device string, cached relay.R
 	var mu sync.Mutex
 	seen := map[string]bool{}
 	var failure error
-	start := func(name, path, via, address string, connect func(context.Context) (*Client, error)) {
+	start := func(name, path, via, address string, connect func(context.Context) (*Client, error)) bool {
 		mu.Lock()
 		if seen[name] {
 			mu.Unlock()
-			return
+			return false
 		}
 		seen[name] = true
 		mu.Unlock()
@@ -87,6 +90,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, device string, cached relay.R
 			qroute.Note(race, "route:"+name, "transport", locales.Current().BcVerifiedRoute(), name, "success")
 			pool.AddRoute(race, c, c.meter.ProbeDuration(), name)
 		})
+		return true
 	}
 	addNode := func(r relay.Routes) {
 		for _, n := range r.ClientNodes(p.Host, device, true) {
@@ -116,6 +120,24 @@ func ConnectRoutes(ctx context.Context, p Pairing, device string, cached relay.R
 	hasWSSNode := len(assigned) > 0
 	addNode(cached)
 	if !connectivity.SkipService(ctx) {
+		connectService := func(ctx context.Context) (*Client, error) {
+			return connectivity.RetrySetup(ctx, func(setup context.Context) (*Client, error) {
+				return connectOnce(setup, p, func(c *Client, endpoint string) {
+					if !start("signal/relay", "Relay · WebSocket", "service", p.Relay, func(dial context.Context) (*Client, error) {
+						data, err := c.openRelay(dial, endpoint)
+						if err != nil {
+							c.Close()
+							return nil, err
+						}
+						c.dataWS.Store(data)
+						go c.runRelay(endpoint)
+						return c.verify(dial)
+					}) {
+						c.Close()
+					}
+				})
+			})
+		}
 		if hasWSSNode {
 			wg.Go(func() {
 				timer := time.NewTimer(800 * time.Millisecond)
@@ -125,17 +147,12 @@ func ConnectRoutes(ctx context.Context, p Pairing, device string, cached relay.R
 					return
 				case <-timer.C:
 				}
-				if pool.Active() != nil {
-					return
+				if pool.Active() == nil {
+					start("signal", path, "service", p.Relay, connectService)
 				}
-				start("signal", path, "service", p.Relay, func(ctx context.Context) (*Client, error) {
-					return Connect(ctx, p)
-				})
 			})
 		} else {
-			start("signal", path, "service", p.Relay, func(ctx context.Context) (*Client, error) {
-				return Connect(ctx, p)
-			})
+			start("signal", path, "service", p.Relay, connectService)
 		}
 	}
 	if fetch != nil && !connectivity.SkipService(ctx) {
@@ -146,7 +163,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, device string, cached relay.R
 					return
 				case <-time.After(800 * time.Millisecond):
 				}
-				if c := pool.Active(); c != nil && (assigned[0].ControlURL == "" || c.Path() == "P2P · WebRTC") {
+				if pool.Active() != nil && assigned[0].ControlURL == "" {
 					return
 				}
 			}
@@ -225,4 +242,32 @@ func connectNode(ctx context.Context, p Pairing, n *relay.Enrollment) (*Client, 
 		return nil, err
 	}
 	return c, nil
+}
+
+// Browsers do not expose interface masks. Require two selected host
+// candidates on the same private prefix. Redacted addresses stay in the race.
+func localWebRTC(m qroute.Mapping) bool {
+	if !m.HostPair {
+		return false
+	}
+	a, err := netip.ParseAddrPort(m.LocalAddress)
+	if err != nil {
+		return false
+	}
+	b, err := netip.ParseAddrPort(m.PeerAddress)
+	if err != nil {
+		return false
+	}
+	local, peer := a.Addr().Unmap(), b.Addr().Unmap()
+	if local.IsLoopback() {
+		return peer.IsLoopback()
+	}
+	if !local.IsPrivate() && !local.IsLinkLocalUnicast() {
+		return false
+	}
+	bits := 64
+	if local.Is4() {
+		bits = 24
+	}
+	return netip.PrefixFrom(local, bits).Contains(peer)
 }

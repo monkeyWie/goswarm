@@ -23,17 +23,26 @@ func (f *staleTurnAPI) Call(ctx context.Context, method string, p Object, target
 }
 
 func TestStalePiFollowUpRestoresDraftAndReadsCompletedTurn(t *testing.T) {
+	testStaleFollowUp(t, "pi", "turn changed")
+}
+
+func TestStaleCodexFollowUpRestoresDraftAndReadsCompletedTurn(t *testing.T) {
+	testStaleFollowUp(t, "codex-app", "no active turn to steer (RPC -32600)")
+}
+
+func testStaleFollowUp(t *testing.T, agent, reason string) {
+	t.Helper()
 	f := &staleTurnAPI{
 		independentStreamAPI: &independentStreamAPI{demoAPI: newDemoAPI(), snapshots: make(chan snapshotRequest, 4), events: make(chan Object, 8), approvalsStarted: make(chan struct{})},
 		mutations:            &retryMessageAPI{requests: make(chan retryRequest, 2)},
 	}
 	app, s := conversationFixture(t, f, 360, nil, true)
 	app.Post(func() {
-		s.selected = Object{"id": "demo-chat", "providerId": "pi", "writeAccess": "writable"}
+		s.selected = Object{"id": "demo-chat", "providerId": agent, "writeAccess": "writable"}
 		w := s.workspace(s.target)
-		w.providers = []Object{{"id": "pi", "capabilities": Object{"steer": true, "send": true, "interrupt": true}}}
+		w.providers = []Object{{"id": agent, "capabilities": Object{"steer": true, "send": true, "interrupt": true}}}
 		s.workspaces[s.target] = w
-		s.applyCataloguePage("pi", []Object{s.selected}, true)
+		s.applyCataloguePage(agent, []Object{s.selected}, true)
 		s.startSessionWatch()
 	})
 	app.WaitUntil(time.Second, func() bool { return len(f.snapshots) == 1 && s.stream.epoch == "live" })
@@ -49,10 +58,20 @@ func TestStalePiFollowUpRestoresDraftAndReadsCompletedTurn(t *testing.T) {
 	if str(stale.params, "method") != "steer" || str(stale.params, "turn") != "work" {
 		t.Fatal("did not exercise a follow-up to the stale turn")
 	}
-	stale.result <- &control.ResponseError{Code: control.TurnChanged, Message: "turn changed"}
+	stale.result <- &control.ResponseError{Code: control.TurnChanged, Message: reason}
 	app.WaitUntil(time.Second, func() bool { return len(f.snapshots) == 1 })
-	(<-f.snapshots).reply <- Object{"streamEpoch": "live", "streamCursor": 1, "session": Object{"id": "demo-chat", "status": "completed"}, "turns": []Object{history}}
+	status := "completed"
+	if agent == "codex-app" {
+		status = "idle" // app-server reports idle on the thread, completed on its last turn.
+	}
+	(<-f.snapshots).reply <- Object{"streamEpoch": "live", "streamCursor": 1, "session": Object{"id": "demo-chat", "status": status}, "turns": []Object{history}}
 	app.WaitUntil(time.Second, func() bool { return activeTurn(s.transcript) == nil && !s.stream.snapshotInFlight })
+	app.WaitFor("text:会话状态已变化，请查看最新消息后重试。", time.Second)
+	app.Press("id:session-error-details")
+	app.WaitFor("id:session-error-raw", time.Second)
+	if app.Find("id:session-error-raw").Text != reason {
+		t.Fatal("missing diagnostic details")
+	}
 	if app.Find("id:chat-input").Text != "  next question  " || len(f.mutations.requests) != 0 || len(s.outgoing[s.key()]) != 0 {
 		t.Fatal("reconciliation lost the draft, repeated the write or retained the failed bubble")
 	}

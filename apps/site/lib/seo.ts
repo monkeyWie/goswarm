@@ -1,4 +1,5 @@
 import { localizeHref, locales, type Locale } from "./i18n";
+import { homeFaq } from "./home-faq";
 
 // Set at build time. A self-hosted instance must never canonicalize to the SaaS site.
 const configured = import.meta.env.VITE_SITE_URL;
@@ -20,6 +21,10 @@ export function pageMetadata(
 ) {
   const url = siteOrigin && siteOrigin + localizeHref(path, locale);
   const image = siteOrigin && siteOrigin + "/og/" + locale + ".png";
+  const imageAlt =
+    locale === "en"
+      ? "Goswarm, a lightweight Agent IDE"
+      : "Goswarm，开箱即用的轻量级 Agent IDE";
   return {
     meta: [
       { title },
@@ -44,9 +49,10 @@ export function pageMetadata(
             { property: "og:image:height", content: "630" },
             {
               property: "og:image:alt",
-              content: "Goswarm — Your agents. Anywhere.",
+              content: imageAlt,
             },
             { name: "twitter:image", content: image },
+            { name: "twitter:image:alt", content: imageAlt },
           ]
         : []),
     ],
@@ -62,17 +68,53 @@ export function pageMetadata(
 }
 export function marketingHead(lang: Locale, path: keyof typeof marketingMeta) {
   const [title, desc] = marketingMeta[path][lang];
-  return pageMetadata(lang, path, title, desc);
+  const head = pageMetadata(lang, path, title, desc);
+  if (path !== "/") return head;
+  const url = siteOrigin && siteOrigin + localizeHref("/", lang);
+  const structured = [
+    {
+      "@type": "SoftwareApplication",
+      name: "Goswarm",
+      applicationCategory: "DeveloperApplication",
+      operatingSystem: ["macOS", "Windows", "Linux", "Android", "iOS"],
+      description: desc,
+      ...(url && {
+        url,
+        downloadUrl: siteOrigin + localizeHref("/download", lang),
+        image: siteOrigin + "/og/" + lang + ".png",
+      }),
+    },
+    {
+      "@type": "FAQPage",
+      ...(url && { "@id": url + "#faq" }),
+      mainEntity: homeFaq(lang).map(([name, text]) => ({
+        "@type": "Question",
+        name,
+        acceptedAnswer: { "@type": "Answer", text },
+      })),
+    },
+  ];
+  return {
+    ...head,
+    scripts: structured.map((item) => ({
+      type: "application/ld+json",
+      children: JSON.stringify({
+        "@context": "https://schema.org",
+        inLanguage: lang,
+        ...item,
+      }).replaceAll("<", "\\u003c"),
+    })),
+  };
 }
 export const marketingMeta = {
   "/": {
     en: [
-      "Goswarm · Cross-device agent collaboration",
-      "One prompt. Multiple agents. Across devices. Coordinate Codex, Claude Code and Pi with Agent Swarm, transfer files with Device Link and follow the results from your phone.",
+      "Goswarm · Lightweight Agent IDE for Codex, Claude Code and Gemini",
+      "Use Codex, Claude Code, Gemini CLI and Pi together in one lightweight Agent IDE. Pair devices, resume chats and open a remote terminal from another computer or phone.",
     ],
     "zh-CN": [
-      "Goswarm · 跨设备 Agent 协同",
-      "一句指令，调度多台设备上的 AI。通过 Agent 协同让 Codex、Claude Code 和 Pi 分工，用设备互联传输文件、执行命令，在手机上查看结果。",
+      "Goswarm · 开箱即用的轻量级 Agent IDE",
+      "Goswarm 是开箱即用的轻量级 Agent IDE，支持 Codex、Claude Code、Gemini CLI 和 Pi。让多个 Agent 协同工作，通过设备互联跨平台验收，在另一台电脑、手机或浏览器上远程访问会话和终端。",
     ],
   },
   "/features": {
@@ -108,11 +150,11 @@ export const marketingMeta = {
   "/download": {
     en: [
       "Downloads · Goswarm",
-      "Platform support, developer previews and installation notes for Goswarm desktop, Android, iOS and Web clients.",
+      "Download Goswarm for macOS, Windows, Linux, Android and iOS. Deploy to Cloudflare in one click, run Docker or download a standalone server.",
     ],
     "zh-CN": [
       "下载 · Goswarm",
-      "Goswarm 原生桌面、Android、iOS 与 Web 的平台支持、开发预览和安装说明。",
+      "下载 Goswarm 的 macOS、Windows、Linux、Android 和 iOS 客户端，一键部署到 Cloudflare、使用 Docker 或下载独立服务端。",
     ],
   },
 } as const;

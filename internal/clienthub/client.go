@@ -148,7 +148,7 @@ func (h *Hub) List() ([]map[string]any, error) {
 	h.mu.Unlock()
 	if local != nil {
 		features := local.HostFeatures()
-		r = append(r, map[string]any{"id": control.LocalTarget, "name": name, "local": true, "platform": features.Platform, "webPreview": features.WebPreview, "deviceLink": features.DeviceLink, "terminal": features.Terminal, "terminalProfiles": features.TerminalProfiles, "delegationEnabled": features.Delegation, "connected": true, "path": "In-process"})
+		r = append(r, map[string]any{"id": control.LocalTarget, "name": name, "local": true, "platform": features.Platform, "tokenUsage": features.TokenUsage, "webPreview": features.WebPreview, "deviceLink": features.DeviceLink, "terminal": features.Terminal, "terminalProfiles": features.TerminalProfiles, "delegationEnabled": features.Delegation, "connected": true, "path": "In-process"})
 	}
 	for _, k := range keys {
 		var s Saved
@@ -165,7 +165,7 @@ func (h *Hub) List() ([]map[string]any, error) {
 			path = c.Path()
 		}
 		connected := c != nil && path != "Disconnected"
-		r = append(r, map[string]any{"id": s.ID, "service": s.Service, "connectionId": s.ConnectionID, "name": s.Name, "platform": s.Platform, "webPreview": features.WebPreview, "deviceLink": features.DeviceLink, "terminal": features.Terminal, "terminalProfiles": features.TerminalProfiles, "delegationEnabled": features.Delegation, "host": s.Host, "public": s.Public, "relayOnly": s.RelayOnly, "path": path, "connected": connected, "network": func() any {
+		r = append(r, map[string]any{"id": s.ID, "service": s.Service, "connectionId": s.ConnectionID, "name": s.Name, "platform": s.Platform, "tokenUsage": features.TokenUsage, "webPreview": features.WebPreview, "deviceLink": features.DeviceLink, "terminal": features.Terminal, "terminalProfiles": features.TerminalProfiles, "delegationEnabled": features.Delegation, "host": s.Host, "public": s.Public, "relayOnly": s.RelayOnly, "path": path, "connected": connected, "network": func() any {
 			if c != nil {
 				return c.Metrics()
 			}

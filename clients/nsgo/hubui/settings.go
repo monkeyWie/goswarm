@@ -73,14 +73,18 @@ func settingsSections(cx *core.Scope) []settingsSection {
 	items := []settingsSection{
 		{"general", l.SettingsGeneral(), strings.Join(generalKeywords, " "), lucide.SlidersHorizontal},
 		{"agents", l.SettingsAgentManagement(), strings.Join([]string{l.LocalAgents(), l.SettingsAddAgent(), "provider ACP"}, " "), lucide.Bot},
-		{"swarm", l.AgentDelegation(), strings.Join([]string{l.SwarmProfiles(), l.SwarmRole(), l.SwarmModel(), l.ThinkingEffort()}, " "), lucide.Workflow},
+		{"swarm", l.AgentDelegation(), strings.Join([]string{l.SwarmProfiles(), l.SwarmRole(), l.SwarmModel(), l.ThinkingEffort()}, " "), swarmIcon},
 		{"connection", l.SettingsConnection(), strings.Join([]string{l.ConfigureService(), l.SettingsConnectDevice(), l.DirectControl(), l.RemoteTerminal(), l.AutoForwardPorts(), l.SettingsPassword()}, " "), lucide.Network},
 		{"account", l.AccountTitle(), strings.Join([]string{l.ConfirmLogin(), l.SignInTitle()}, " "), lucide.User},
 	}
 	if cx.Env().Desktop() || isWeb() {
 		items = append(items, settingsSection{"shortcuts", l.ShortcutSettings(), l.ShortcutPalette(), lucide.Keyboard})
 	}
-	return append(items, settingsSection{"about", l.SettingsAbout(), strings.Join([]string{l.SettingsDocs(), l.SettingsSource(), l.TourReplay(), appVersionLabel(), "Goswarm"}, " "), lucide.Info})
+	about := []string{l.SettingsDocs(), l.SettingsSource(), l.TourReplay(), appVersionLabel(), "Goswarm"}
+	if nativeAppUpdates {
+		about = append(about, l.UpdateCheck())
+	}
+	return append(items, settingsSection{"about", l.SettingsAbout(), strings.Join(about, " "), lucide.Info})
 }
 
 func (s *State) preferences(cx *core.Scope, initial string) core.Node {

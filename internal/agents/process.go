@@ -36,13 +36,18 @@ func resolveExecutable(command string) (string, error) {
 			return path, nil
 		}
 	}
-	if path, err := exec.LookPath(command); err == nil {
+	path, err := lookupExecutable(command)
+	if err == nil {
 		return path, nil
 	}
 	if !strings.ContainsAny(command, "/\\") {
 		if path := executableIn(agentInstallDirs(), command); path != "" {
 			return path, nil
 		}
+	}
+	var lookupErr *exec.Error
+	if !errors.As(err, &lookupErr) {
+		return "", err
 	}
 	return "", fmt.Errorf("未找到可执行程序 %s", command)
 }
@@ -52,7 +57,7 @@ func executableIn(dirs []string, command string) string {
 		if dir == "" {
 			continue
 		}
-		if path, err := exec.LookPath(filepath.Join(dir, command)); err == nil {
+		if path, err := lookupExecutable(filepath.Join(dir, command)); err == nil {
 			return path
 		}
 	}
@@ -66,7 +71,13 @@ func resolveAgentExecutable(def config.Agent) (string, error) {
 		}
 		return "", fmt.Errorf("在配置的 PATH 中未找到 %s", def.Command)
 	}
-	return resolveExecutable(def.Command)
+	path, err := resolveExecutable(def.Command)
+	if err != nil && def.Protocol == "acp" {
+		if installed := installedACPExecutable(def.Command); installed != "" {
+			return installed, nil
+		}
+	}
+	return path, err
 }
 
 // Only the default preset may substitute a bundled executable. An explicit
@@ -181,9 +192,6 @@ func agentCommand(life context.Context, def config.Agent, extra []string, cwd st
 	}
 	path, err := resolveAgentExecutable(def)
 	if err != nil {
-		return nil, err
-	}
-	if err := validateExecutable(path); err != nil {
 		return nil, err
 	}
 	cmd := exec.CommandContext(life, path, append(append([]string{}, def.Args...), extra...)...)

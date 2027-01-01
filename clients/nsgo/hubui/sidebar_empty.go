@@ -110,7 +110,7 @@ func (s *State) emptyCatalogue(cx *core.Scope) core.Node {
 			case "account-error":
 				return core.Group{label(cx, l.SessionsDevicesUnavailable(), 13, true), button(cx, "empty-account-action", l.RefreshAccountDevices(), nil, "ghost", s.refreshAccountStatus)}
 			case "create":
-				return sessionGuide(cx, "chat", l.NewSession(), l.SessionsCreateHint(), func() { s.openSessionCreation(nil) })
+				return sessionGuide(cx, "chat", l.NewSession(), l.SessionsCreateHint(), s.openNewSession)
 			case "install":
 				return sessionGuide(cx, "agent", l.SessionsInstallAgent(), l.SessionsInstallHint(), settings)
 			case "enable":

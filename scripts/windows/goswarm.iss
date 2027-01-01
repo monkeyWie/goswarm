@@ -90,6 +90,49 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppName}.exe"; Tasks: d
 
 [Run]
 Filename: "{app}\{#MyAppName}.exe"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppName}.exe"; Flags: nowait skipifnotsilent; Check: RelaunchAfterUpdate
 
 [UninstallRun]
 Filename: "{app}\{#MyAppName}.exe"; Parameters: "agent uninstall-skill"; RunOnceId: "GoswarmUninstallSkill"; Flags: runhidden waituntilterminated skipifdoesntexist
+
+[Code]
+function OpenProcess(Access: Cardinal; InheritHandle: Boolean; PID: Cardinal): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Timeout: Cardinal): Cardinal;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function InitializeSetup(): Boolean;
+var
+  Previous: String;
+  PID: Integer;
+  ProcessHandle: THandle;
+begin
+  Result := True;
+  Previous := GetEnv('NSGO_RESTART_AFTER');
+  if (Previous = '') or not WizardSilent then
+    Exit;
+  { NSGo starts Setup just before exiting. Wait for the executable and DLL
+    to be released without terminating any process if the wait times out. }
+  Result := False;
+  PID := StrToIntDef(Previous, 0);
+  if PID <= 0 then
+    Exit;
+  ProcessHandle := OpenProcess($00100000, False, PID); { SYNCHRONIZE }
+  if ProcessHandle = 0 then
+  begin
+    Result := DLLGetLastError = 87; { ERROR_INVALID_PARAMETER if already gone }
+    Exit;
+  end;
+  try
+    Result := WaitForSingleObject(ProcessHandle, 10000) = 0;
+  finally
+    CloseHandle(ProcessHandle);
+  end;
+end;
+
+function RelaunchAfterUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:STARTAPP|0}') = '1';
+end;

@@ -71,13 +71,9 @@ export function PricingCards({
           <div className="pricing-selfhost-info">
             <span className="site-eyebrow">SELF-HOSTED INSTANCE</span>
             <h2>{t("你正在访问自建服务。")}</h2>
-            <p>
-              {t(
-                "这套自建部署不启用商业账号或套餐限制，可以直接连接自己的设备。",
-              )}
-            </p>
+            <p>{t("打开网页版，输入这套服务分配的配对码即可连接设备。")}</p>
             <Link className="button primary" href="/web">
-              {t("打开控制台")}
+              {t("打开网页版")}
               <ArrowUpRight size={15} />
             </Link>
             <a
@@ -176,11 +172,9 @@ export function PricingCards({
           })}
       </div>
       <div className="selfhost-row">
-        <span>
-          {t("自己部署，自己决定。")} {t("无需账号与订阅")}
-        </span>
+        <span>{t("需要自行管理设备连接？")}</span>
         <Link className="site-text-link" href="/docs/self-hosting">
-          {t("开始部署")} →
+          {t("自托管指南")} →
         </Link>
       </div>
       {data?.deployment === "saas" && data.plans.length === 0 && (

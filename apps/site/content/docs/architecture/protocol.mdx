@@ -5,12 +5,12 @@ description: Connection endpoints use /p2p/v1/; providers retain native agent pr
 
 ## Public connection endpoints
 
-| Endpoint      | Responsibility                                     |
-| ------------- | -------------------------------------------------- |
+| Endpoint         | Responsibility                                     |
+| ---------------- | -------------------------------------------------- |
 | `/p2p/v1/config` | Capabilities, signing identity and optional probes |
 | `/p2p/v1/signal` | Handshake and direct-connection signaling          |
 | `/p2p/v1/relay`  | End-to-end encrypted application frames            |
-| `/healthz`    | Service health                                     |
+| `/healthz`       | Service health                                     |
 
 Use [`packages/protocol`](https://github.com/monkeyWie/goswarm/tree/main/packages/protocol) and [`docs/platform/protocol.md`](https://github.com/monkeyWie/goswarm/blob/main/docs/platform/protocol.md) as the source of truth for request types, device registration and pairing APIs.
 
@@ -26,4 +26,4 @@ Snapshots and incremental events have cursors/sequences. Gaps trigger resynchron
 
 The official service may issue short-lived signed leases bound to host, controller, product and connection entitlements. Hosts verify them at a shared call boundary, preventing direct access from bypassing quotas.
 
-Self-hosted services use the same protocol without a commercial subscription. On the official service, your plan determines host device, agent and relay access.
+Self-hosted and official services use the same connection protocol. See [plans](/pricing) for host slots and relay access on the official service.

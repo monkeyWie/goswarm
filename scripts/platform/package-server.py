@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / 'scripts/ci'))
 from release import checksum, version
 
 TARGETS = tuple((os_name, arch) for os_name in ('linux', 'darwin', 'windows') for arch in ('amd64', 'arm64'))
+CONTAINER_TARGETS = (('linux', '386'), ('linux', 'arm'))
 
 
 def main():
@@ -27,8 +28,8 @@ def main():
     parser.add_argument('--targets', default=','.join(f'{o}/{a}' for o, a in TARGETS))
     args = parser.parse_args()
     targets = [tuple(t.split('/')) for t in args.targets.split(',')]
-    if any(t not in TARGETS for t in targets) or len(set(targets)) != len(targets):
-        parser.error('targets must be unique linux/darwin/windows + amd64/arm64 pairs')
+    if any(t not in TARGETS + CONTAINER_TARGETS for t in targets) or len(set(targets)) != len(targets):
+        parser.error('expected unique release targets or linux/386 and linux/arm for Docker')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     if args.web_dir:
@@ -37,6 +38,8 @@ def main():
         subprocess.run(['node', 'scripts/platform/build-console.mjs', '--self-hosted'], cwd=ROOT, env={**os.environ, 'VERSION': args.version}, check=True)
         web = ROOT / 'build/self-hosted-assets/assets/chat'
     manifest = json.loads((web / 'nsgo.json').read_text())
+    if manifest.get('version') != args.version:
+        raise SystemExit(f"Web console version {manifest.get('version')!r} does not match server {args.version}")
     chunks = manifest['wasmChunks']
     if not chunks.get('boot') or not chunks.get('data'):
         raise SystemExit('Expected an NSGo split Web console')
@@ -72,7 +75,8 @@ def main():
             bundle.mkdir()
             binary = 'goswarm-server' + ('.exe' if os_name == 'windows' else '')
             subprocess.run(['go', 'build', '-trimpath', f'-ldflags=-s -w -X github.com/monkeyWie/goswarm/internal/servercmd.Version={args.version}', '-o', str(bundle / binary), './cmd/goswarm-server'], cwd=stage,
-                           env={**os.environ, 'GOWORK': 'off', 'GOOS': os_name, 'GOARCH': arch, 'CGO_ENABLED': '0'}, check=True)
+                           env={**os.environ, 'GOWORK': 'off', 'GOOS': os_name, 'GOARCH': arch,
+                                'GOARM': '7', 'CGO_ENABLED': '0'}, check=True)
             shutil.copy2(ROOT / 'deploy/service/config.json', bundle / 'config.json')
             archive = output / (name + ('.zip' if os_name == 'windows' else '.tar.gz'))
             if os_name == 'windows':

@@ -72,6 +72,37 @@ func TestNativePreviewSnapshotPixels(t *testing.T) {
 	}
 }
 
+func TestForgetPairedDeviceRemovesOnlyItsPreviewStore(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("uses isolated headless cookie stores")
+	}
+	env := core.Environment{
+		OS: core.OSMacOS, OSVersion: core.OSVersion{Major: 26}, Idiom: core.IdiomDesktop,
+		HasWebView: true, HasIsolatedWebDataStore: true,
+	}
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := workspaceLayoutFixture(cx)
+		s.devices = []Object{{"id": "fixture-host", "name": "Test PC", "connected": true}}
+		return s.workspaceView(cx)
+	}, nsgotest.Size(1000, 844), nsgotest.Environment(env))
+	removed, other := previewProfile("fixture-host"), previewProfile("second")
+	app.WebCookies = []core.WebCookie{{Name: "shared"}}
+	app.WebDataStores = map[string][]core.WebCookie{
+		removed: {{Name: "removed"}},
+		other:   {{Name: "retained"}},
+	}
+	showSessionDirectory(t, app)
+	app.Press("id:remote-devices")
+	app.Press("id:device-fixture-host")
+	app.Press("id:forget-device")
+	app.Press("id:confirm-forget")
+	app.WaitUntil(2*time.Second, func() bool { return len(app.DeletedWebDataStores) > 0 })
+	if len(app.DeletedWebDataStores) != 1 || app.DeletedWebDataStores[0] != removed ||
+		len(app.WebDataStores) != 1 || len(app.WebDataStores[other]) != 1 || len(app.WebCookies) != 1 {
+		t.Fatal("device removal must leave other preview profiles and the shared store intact")
+	}
+}
+
 func TestPreviewDeviceProfileAndSnapshot(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("uses headless web host callbacks")

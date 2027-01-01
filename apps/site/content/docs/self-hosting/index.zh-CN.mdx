@@ -1,22 +1,48 @@
 ---
-title: 自部署
-description: 选择设备配对、建立直连与转发加密流量的服务。
+title: 自托管
+description: 选一种部署方式，把同一个服务地址填到设备上，然后完成首次配对。
 ---
 
-Agent 和项目运行在你的电脑上。连接服务负责配对设备、协助建立直连，并在需要时转发加密流量。所有客户端填写同一个服务根地址，浏览器直接打开这个地址下的 `/chat/`。
+第一次自托管，建议从 **Cloudflare Worker 一键部署** 开始。只需要 Cloudflare 账号和代码仓库授权，部署后就有可用的 HTTPS 地址。
 
-| 部署位置                | 安装什么                                                                         | 对外开放什么                                           |
-| ----------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| 自己的电脑或服务器      | [Go 服务](/zh-CN/docs/self-hosting/go)，内置 Web 控制台和 SQLite                 | 控制台和信令使用 HTTPS，STUN 与原生中继使用 TCP 和 UDP |
-| 自己的 Cloudflare 账户  | [Cloudflare Worker](/zh-CN/docs/self-hosting/cloudflare)，使用 D1 和 Durable Objects | 一个 HTTPS 地址，包含加密 WebSocket 中继               |
-| 给已有中控加一个公网 IP | [额外的 Go 节点](/zh-CN/docs/self-hosting/probe)，可接 Go 或 Worker 中控         | 对外公布的 STUN、中继 TCP 和 UDP 端口                  |
+<Cards>
+  <Card title="Cloudflare Worker 一键部署" href="/docs/self-hosting/cloudflare">
+    按向导创建服务，无需维护服务器或准备域名。
+  </Card>
+  <Card title="Docker 一行启动" href="/docs/self-hosting/docker">
+    一行 docker run 启动，自动选择 CPU 架构，使用数据卷保存配对。
+  </Card>
+  <Card title="VPS 独立部署" href="/docs/self-hosting/go">
+    下载服务端程序，直接在服务器上运行，自行管理进程和证书。
+  </Card>
+</Cards>
 
-### 连接第一台设备
+## 哪些东西会放到服务器上？
 
-1. 打开服务地址，确认能看到 Web 控制台。
-2. 在运行 Agent 的桌面客户端中，将服务地址设为同一个根地址。
-3. 在手机或浏览器里输入桌面设备码，在电脑上批准配对，然后打开项目查看会话。
+连接服务提供 Web 控制台、设备配对和加密中继。项目文件和 Agent 仍在原电脑上。请留意云服务用量、服务器带宽和你使用的模型费用。
 
-开源 Go 服务和 Cloudflare Worker 均使用免账号配对，不提供 Google 或 GitHub 登录。自行编译的客户端若连接官方账号服务，可在构建时[选择第三方登录入口](/zh-CN/docs/contributing/social-login)。
+| 你关心的能力         | Cloudflare Worker      | Docker 和 VPS        |
+| -------------------- | ---------------------- | -------------------- |
+| 服务地址             | 自带 HTTPS，可绑定域名 | 公网使用需配置 HTTPS |
+| 设备和配对记录       | D1                     | SQLite               |
+| 加密中继             | WebSocket              | WebSocket、QUIC、TCP |
+| 自有 TCP 和 UDP 探测 | 可另加节点             | 内置                 |
 
-自部署费用由你选用的基础设施决定。升级时请参阅[备份与升级](/zh-CN/docs/self-hosting/operations)。
+## 哪些端口需要开放？
+
+| 端口             | 谁在用                   | 作用                                                                            |
+| ---------------- | ------------------------ | ------------------------------------------------------------------------------- |
+| 443/TCP          | Worker 或 HTTPS 反向代理 | 客户端和网页通过 HTTPS、WSS 连接。Worker 由 Cloudflare 托管，无需手动开放端口   |
+| 26330/TCP        | Docker 和 VPS            | 内置 HTTP 入口，提供控制台、配对、信令与 WebSocket 中继，公网建议只允许代理访问 |
+| 26331/UDP 和 TCP | Docker 和 VPS            | 自建 STUN 地址探测，需直接转发                                                  |
+| 26332/UDP 和 TCP | Docker 和 VPS            | 原生 QUIC 和 TLS/TCP 中继，需直接转发                                           |
+
+## 部署后怎么用？
+
+在运行 Agent 的电脑打开 **设置 → 连接 → 配置服务**，保存服务根地址，例如 `https://go.example.com`。打开 **远程访问**，在另一台设备填相同地址，输入配对码并授权。使用浏览器时打开自己的 `https://go.example.com/chat/`。
+
+<Card title="将 Goswarm 接入自托管服务" href="/docs/self-hosting/connect">
+  选择正确的地址，连接另一台电脑、手机或浏览器，验证可以打开项目和会话。
+</Card>
+
+[备份与升级](/docs/self-hosting/operations) · [添加探测与中继节点](/docs/self-hosting/probe)

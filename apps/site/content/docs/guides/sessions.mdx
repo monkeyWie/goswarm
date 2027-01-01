@@ -1,28 +1,36 @@
 ---
 title: Sessions and messages
-description: Group sessions by project and keep your workflow.
+description: Find a project conversation, choose a model, review changes and respond to approval requests.
 ---
 
-## Projects and ordering
+## Find the right project
 
-Sessions are grouped by the full working directory on the host, with recent updates first. Provider icons identify sessions from different agents in the same project. Switching projects does not change an agent's working directory.
+Sessions are organized by computer and working directory. Folders with the same name on two computers can hold different copies of the code. Check the device, directory and agent icon before sending a message.
 
-Only ready providers accept new messages. Cached or historical sessions do not imply access to an active task owned by another independent backend.
+Forgot where you discussed an issue? Search the sidebar for a phrase like “duplicate order”. Filter by device, project or agent and select a match to jump back to that conversation.
 
-## Live output
+## Add context to a request
 
-Long-lived connections carry incremental text. The UI uses virtual lists and Markdown rendering. Thinking appears at the start before public output. Public text replaces it; active tool operations are collapsed until expanded. Temporary activity disappears on completion.
+| Type | Choose from the list | Example |
+| --- | --- | --- |
+| `@` | Files or directories in this project | Pick the sign-in component and ask about form validation |
+| `#` | Members, agents or connected computers | Ask Claude Code for a review or run checks on Windows |
+| `$` | Skills, MCP servers or tools available to your agent | Select a configured tool to help investigate |
 
-Structured question replies render as answered cards, hiding transport fields. Completed messages support whole-message copying, timestamps and desktop hover actions. Mobile does not require hovering.
+Move with the arrow keys, select with Enter or Tab and dismiss with Esc. On mobile, tap a result. For images or attachments, use the [plus button](/docs/guides/files).
 
-## Models, drafts and sending
+## Choose a model and send
 
-Choose from models offered by the provider in the composer. The host agent determines model availability and permissions. Goswarm does not provide model access or include model subscription costs.
+Select a model below the message box. Available models, reasoning levels and permissions depend on the agent and project configuration. You keep your existing model account and pay its fees separately.
 
-Desktop and Web: Enter sends, Shift + Enter adds a line. Mobile uses the send button. Unsent drafts are retained per session.
+On desktop and Web, Enter sends and Shift + Enter starts a new line. On mobile, tap Send. Unsent drafts are saved per session.
 
-## Reconnection and caches
+## Approve actions and review changes
 
-Native SQLite and browser IndexedDB retain synchronized content. You can read cached content offline, but cannot submit remote commands.
+Expand a tool action for details. Before approving a command, check the computer, working directory and expected changes. If unsure, decline and ask the agent to explain the impact.
 
-Reconnecting fetches current state. Gaps in incremental events trigger a snapshot before subscriptions resume. A cache is not a complete backup or a guarantee of offline access to unsynchronized history.
+Open the file changes for a turn to inspect added and removed lines. To explore a different approach from the same conversation, use **Branch chat** in the session menu where available.
+
+## Resume after a disconnect
+
+You can read cached messages offline. Let the session sync after reconnecting. When a send outcome is unclear, check the latest messages and files before trying again. See [troubleshooting](/docs/guides/troubleshooting) if the session remains read-only.

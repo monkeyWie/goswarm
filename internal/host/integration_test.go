@@ -22,6 +22,7 @@ import (
 	"github.com/monkeyWie/goswarm/internal/store"
 	"github.com/monkeyWie/goswarm/internal/syncstate"
 	"github.com/monkeyWie/goswarm/internal/testagent"
+	"github.com/monkeyWie/goswarm/internal/tokens"
 )
 
 func eventually(t *testing.T, f func() bool) {
@@ -60,6 +61,14 @@ func TestDevicePairingControlAndRevocation(t *testing.T) {
 	cfg.ServiceURL = server.URL
 	fake := testagent.New()
 	d := &control.Dispatcher{Providers: map[string]provider.Provider{"demo": fake}}
+	d.ReadTokens = func(ctx context.Context, q tokens.Query) (tokens.Page, error) {
+		if len(q.Starts) != tokens.Days+1 {
+			return tokens.Page{}, provider.ErrUnavailable
+		}
+		return tokens.Page{Epoch: "fixture", After: 1, Rows: []tokens.Row{{
+			Key: tokens.Key{Agent: "demo", Session: tokens.ID("existing"), Day: q.First}, Counts: tokens.Counts{Input: 11},
+		}}}, nil
+	}
 	db, e := store.Open(filepath.Join(cfg.DataDir, "host.db"))
 	if e != nil {
 		t.Fatal(e)
@@ -126,6 +135,23 @@ func TestDevicePairingControlAndRevocation(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer hub.Disconnect(saved.ID)
+	listed, err := hub.List()
+	if err != nil || len(listed) != 1 || listed[0]["tokenUsage"] != true {
+		t.Fatal("encrypted handshake did not advertise token usage", err)
+	}
+	calendar, _ := json.Marshal(tokens.Calendar(time.Now()))
+	for _, enabled := range []bool{false, true, false} {
+		invoke(t, manager, "host.tokens.enabled", map[string]bool{"enabled": enabled})
+		value, err := hub.Call(ctx, saved.ID, control.Request{Method: tokens.Method, Params: calendar, Fresh: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(value)
+		var page tokens.Page
+		if json.Unmarshal(b, &page) != nil || page.Denied == enabled || enabled && (len(page.Rows) != 1 || page.Rows[0].Total() != 11) || !enabled && len(page.Rows) != 0 {
+			t.Fatalf("unexpected usage response for enabled=%v: %+v", enabled, page)
+		}
+	}
 	directory, e := hub.Sync(ctx, saved.ID, "demo")
 	if e != nil || len(directory.([]map[string]any)) != 1 {
 		t.Fatalf("initial sync: %v %v", directory, e)

@@ -1,4 +1,12 @@
 {
   "title": "Self-hosting",
-  "pages": ["index", "cloudflare", "go", "probe", "operations"]
+  "pages": [
+    "index",
+    "cloudflare",
+    "docker",
+    "go",
+    "connect",
+    "operations",
+    "probe"
+  ]
 }

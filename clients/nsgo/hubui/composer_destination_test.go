@@ -163,3 +163,83 @@ func TestDestinationDefault(t *testing.T) {
 		t.Fatal("reconnect retargeted draft or lost preference")
 	}
 }
+
+func TestDestinationPickerDesktop(t *testing.T) { checkDestinationPicker(t, false) }
+func TestDestinationPickerPhone(t *testing.T)   { checkDestinationPicker(t, true) }
+
+func checkDestinationPicker(t *testing.T, phone bool) {
+	t.Helper()
+	f := &folderPickerAPI{projectCreationAPI: &projectCreationAPI{staticWorkspaceAPI: &staticWorkspaceAPI{newDemoAPI()}, writes: make(chan questionSubmission, 1)}}
+	env := core.Environment{OS: choose(phone, core.OSAndroid, core.OSMacOS), Idiom: choose(phone, core.IdiomPhone, core.IdiomDesktop), Locale: "zh-CN"}
+	width := choose(phone, core.Points(340), 1060)
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := workspaceLayoutFixture(cx)
+		s.api = f
+		s.width.Set(width)
+		s.setAppearance(choose(phone, "light", "dark"))
+		s.showHome()
+		s.homeChoice = composerDestination{host: "remote", agent: "codex-app", path: "/fixture/home/work"}
+		s.sessions[0]["cwd"] = "/Users/dev/Projects/goswarm"
+		return s.workspaceView(cx)
+	}, nsgotest.Size(width, 750), nsgotest.Environment(env))
+	shot := func(mode string) {
+		app.Advance(300 * time.Millisecond)
+		app.Screenshot("destination-picker-" + mode + choose(phone, "-phone", "-desktop"))
+	}
+	app.WaitFor("id:draft-folder", time.Second)
+	app.Press("id:draft-folder")
+	app.WaitFor("id:folder-empty", time.Second)
+	app.Find("text:没有子目录")
+	if app.Find("id:folder-use").Props.Disabled {
+		t.Fatal("an empty directory must be selectable")
+	}
+	app.Find("id:folder-list >> id:folder-parent >> text:..")
+	shot("empty")
+	app.Press("id:folder-parent")
+	child := "id:" + sessionFilterID("folder", "/fixture/home/work")
+	app.WaitFor(child, time.Second)
+	if globalBounds(app.Find("id:folder-parent")).Origin.Y >= globalBounds(app.Find("id:"+sessionFilterID("folder", "/fixture/home/Documents"))).Origin.Y {
+		t.Fatal("parent must precede the first subfolder")
+	}
+	shot("directories")
+	app.Type("id:new-session-cwd", "unknown")
+	app.WaitFor("text:没有匹配的目录", time.Second)
+	if app.Exists("id:folder-parent") || !app.Find("id:folder-use").Props.Disabled {
+		t.Fatal("a folder search cannot select its parent")
+	}
+	app.Press("id:new-session-cwd-clear")
+	app.WaitFor(child, time.Second)
+	app.Press("id:home-project")
+	app.WaitFor("id:project-choices", time.Second)
+	shot("projects")
+	app.Type("id:project-search", "design")
+	app.Press("id:home-directory")
+	app.WaitFor(child, time.Second)
+	if app.Find("id:new-session-cwd").Text != "/fixture/home/" || app.Exists("id:project-search") {
+		t.Fatal("tab switch lost the directory or retained an inactive input")
+	}
+	app.Press("id:home-project")
+	if app.Find("id:project-search").Text != "design" || app.Exists("id:folder-use") {
+		t.Fatal("tab switch lost project search or retained the directory action")
+	}
+	app.Press("id:home-directory")
+	app.Press(child)
+	app.WaitFor("id:folder-empty", time.Second)
+	app.Press("id:folder-new")
+	app.Type("id:folder-name", "client")
+	if phone && nsgotest.Target() == "" {
+		env.KeyboardHeight = 320
+		app.SetEnvironment(env)
+		app.Advance(350 * time.Millisecond)
+		b := globalBounds(app.Find("id:folder-create"))
+		if b.Origin.Y+b.Size.Height > 750-env.KeyboardHeight || b.Origin.X+b.Size.Width > width {
+			t.Fatal("new folder action unavailable above the keyboard", b)
+		}
+	}
+	app.Press("id:folder-cancel")
+	app.Press("id:folder-use")
+	app.WaitForGone("id:dialog-create", time.Second)
+	if len(f.writes) > 0 {
+		t.Fatal("browsing created a session")
+	}
+}

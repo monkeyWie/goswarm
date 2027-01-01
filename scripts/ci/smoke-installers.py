@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Inspect real installer payloads using each platform's packaging tools."""
 import argparse
+import os
 from pathlib import Path
 import plistlib
 import subprocess
@@ -11,6 +12,26 @@ import tempfile
 
 def output(*args):
     return subprocess.check_output([str(a) for a in args], text=True)
+
+
+def check_inno_update(setup, install_dir):
+    import winreg
+
+    key = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\ai.goswarm.app_is1'
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as registration:
+        location, _ = winreg.QueryValueEx(registration, 'InstallLocation')
+        assert Path(location).samefile(install_dir), 'Unexpected updater InstallLocation'
+    # Model a normal quit. The installer must wait for the exiting process,
+    # reuse the registered directory without /DIR and restore a missing file.
+    dll = install_dir / 'ghostty-vt.dll'
+    dll.unlink()
+    with subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3)']) as previous:
+        subprocess.run(
+            [setup, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-'],
+            env=dict(os.environ, NSGO_RESTART_AFTER=str(previous.pid)), check=True, timeout=90,
+        )
+        assert previous.poll() == 0, 'Inno did not wait for the previous process'
+        assert dll.is_file(), 'Inno did not update the registered directory'
 
 
 def validate(directory, version, targets, source=None):
@@ -55,6 +76,7 @@ def validate(directory, version, targets, source=None):
                         assert (install_dir / 'Goswarm.exe').is_file(), 'Missing extracted Goswarm.exe'
                         assert (install_dir / 'ghostty-vt.dll').is_file(), 'Missing extracted ghostty-vt.dll'
                         assert (install_dir / 'unins000.exe').is_file(), 'Missing Inno Setup uninstaller'
+                        check_inno_update(setup, install_dir)
                         subprocess.run(
                             ['go', 'run', str(script), '-bundle', str(install_dir), target, setup],
                             cwd=script.parents[2] / 'clients/nsgo',

@@ -420,15 +420,20 @@ func testDraftModelRecovery(t *testing.T, phone bool) {
 	app.Post(func() { s.draft.Set("keep draft") })
 	app.WaitFor("id:model-selector", time.Second)
 	app.Press("id:model-selector")
-	app.WaitFor("id:model-search-empty >> text:模型加载失败，请检查网络和登录状态后刷新。", time.Second)
+	app.WaitFor("id:model-search-empty >> text:模型加载失败，请检查网络和登录状态后重新打开模型列表。", time.Second)
 	app.Screenshot("draft-models-error-" + choose(phone, "phone-dark", "desktop-light"))
 	api.fail.Store(false)
-	app.Press("id:refresh-models")
+	if app.Exists("id:refresh-models") {
+		t.Fatal("unexpected refresh button")
+	}
+	app.Key("escape")
+	app.WaitForGone("id:model-panel", time.Second)
+	app.Press("id:model-selector")
 	app.WaitFor("role:button Gemini Test", time.Second)
 	app.Press("role:button Gemini Test")
 	app.WaitFor("id:effort-stop-high", time.Second)
 	app.Screenshot("draft-models-recovered-" + choose(phone, "phone-dark", "desktop-light"))
-	if d := s.projectDraft(s.selected); d.Model != "gemini-test" || d.Effort != "" || d.modelsFailed || api.calls.Load() != 2 {
+	if d := s.projectDraft(s.selected); d.Model != "gemini-test" || d.Effort != "" || d.modelsFailed || api.calls.Load() != 3 {
 		t.Fatal("lost selection or invented effort", api.calls.Load())
 	}
 }
@@ -482,8 +487,8 @@ func testDraftModelCachedList(t *testing.T, phone bool) {
 	app.WaitUntil(time.Second, func() bool { return !app.Find("id:send-message").Props.Disabled })
 	app.Press("id:model-selector")
 	app.WaitFor("role:button Gemini B", time.Second)
-	if app.Exists("id:loading-agent-models") || app.Exists("id:models-refreshing") {
-		t.Fatal("a cached list showed a loading indicator")
+	if app.Exists("id:loading-agent-models") || api.calls.Load() != 2 {
+		t.Fatal("opening blocked on a cached list or duplicated discovery")
 	}
 	app.Screenshot("draft-models-cached-" + choose(phone, "phone-dark", "desktop-light"))
 	app.Press("role:button Gemini B")
@@ -543,8 +548,8 @@ func TestHomeModelCachedList(t *testing.T) {
 	}
 	app.Press("id:model-selector")
 	app.WaitFor("role:button Gemini Test", time.Second)
-	if app.Exists("id:loading-agent-models") || app.Exists("id:models-refreshing") {
-		t.Fatal("a cached home list showed a loading indicator")
+	if app.Exists("id:loading-agent-models") || app.Find("id:home-send").Props.Disabled || api.calls.Load() != 2 {
+		t.Fatal("opening the picker blocked sending or duplicated discovery")
 	}
 	app.Screenshot("home-models-cached-desktop-light")
 	close(api.hold)
@@ -623,12 +628,17 @@ func TestHomeModelLoadingIndicators(t *testing.T) {
 	close(api.hold)
 	app.WaitFor("role:button Gemini Test", time.Second)
 	api.hold = make(chan struct{})
-	app.Press("id:refresh-models")
+	if app.Exists("id:refresh-models") {
+		t.Fatal("unexpected refresh button")
+	}
+	app.Key("escape")
+	app.WaitForGone("id:model-panel", time.Second)
+	app.Press("id:model-selector")
 	app.WaitFor("id:models-refreshing", time.Second)
 	if app.Exists("id:loading-agent-models") || !app.Exists("role:button Gemini Test") {
-		t.Fatal("manual refresh replaced a visible list")
+		t.Fatal("reopening replaced a visible list")
 	}
-	app.Screenshot("home-models-manual-refresh-phone-light")
+	app.Screenshot("home-models-reopen-phone-light")
 	close(api.hold)
 	app.WaitForGone("id:models-refreshing", time.Second)
 	app.Find("role:button Gemini Test")
@@ -743,7 +753,7 @@ func TestModelPickerRestoredAcrossProjects(t *testing.T) {
 			}
 			api.await(t, 1)
 			app.Settle()
-			if app.Exists("id:loading-agent-models") || app.Exists("id:models-refreshing") || !app.Exists("role:button Gemini Test") {
+			if app.Exists("id:loading-agent-models") || !app.Exists("role:button Gemini Test") {
 				t.Fatal("a project change blocked on discovery despite a persisted device list")
 			}
 			app.Press("role:button Gemini Test")

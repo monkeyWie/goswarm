@@ -41,7 +41,7 @@ type SessionCommand struct {
 	Turns     int
 }
 
-const MaxPlanNodes = 12
+const MaxPlanNodes = 256
 
 func validWorkspace(value string) bool {
 	switch value {

@@ -36,6 +36,8 @@ func (e *Error) Error() string { return fmt.Sprintf("%s (RPC %d)", e.Message, e.
 
 type Observer func(Message, func(context.Context, any) error)
 
+var ErrMessageTooBig = websocket.ErrMessageTooBig
+
 type Client struct {
 	conn     *websocket.Conn
 	read     func() ([]byte, error)
@@ -48,6 +50,7 @@ type Client struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	done     chan struct{}
+	readErr  error // published by closing done
 	observer Observer
 }
 
@@ -58,6 +61,16 @@ func Dial(ctx context.Context, endpoint string, observer Observer) (*Client, err
 // DialLocal performs a WebSocket handshake over a private local transport.
 func DialLocal(ctx context.Context, transport *http.Transport, observer Observer) (*Client, error) {
 	return dial(ctx, "ws://localhost/", nil, observer, &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
+}
+
+// DialLocalHistory connects a dedicated, read-only consumer. Only an isolated
+// single-turn retry may need more space than a normal control message.
+func DialLocalHistory(ctx context.Context, transport *http.Transport, largeTurn bool) (*Client, error) {
+	c, err := DialLocal(ctx, transport, nil)
+	if err == nil && largeTurn {
+		c.conn.SetReadLimit(64 << 20)
+	}
+	return c, err
 }
 
 // DialAuthenticated connects to an app-server with WebSocket capability auth.
@@ -137,6 +150,9 @@ func (c *Client) Call(ctx context.Context, method string, params any, result any
 		select {
 		case msg = <-ch:
 		default:
+			if errors.Is(c.readErr, ErrMessageTooBig) {
+				return ErrMessageTooBig
+			}
 			return errors.New("Codex connection closed")
 		}
 	case <-ctx.Done():
@@ -195,6 +211,7 @@ func (c *Client) readLoop() {
 			_, data, err = c.conn.Read(c.ctx)
 		}
 		if err != nil {
+			c.readErr = err
 			return
 		}
 		var m Message

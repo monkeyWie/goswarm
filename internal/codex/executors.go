@@ -41,6 +41,7 @@ func (a loginState) same(b loginState) bool {
 const maxPrivateExecutors = 8
 
 type privateExecutor struct {
+	history  *historyReader
 	slot     int
 	endpoint string
 	login    loginState
@@ -85,6 +86,9 @@ func (p *Provider) attachExecutors(ctx context.Context, cli string) error {
 			return err
 		}
 		if _, err = os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			p.mu.Lock()
+			p.finishRecoveryLocked(slot)
+			p.mu.Unlock()
 			if free == -1 {
 				free = slot
 			}
@@ -133,6 +137,9 @@ func (p *Provider) attachExecutor(ctx context.Context, cli string, slot int, fre
 			_ = c.Close()
 			return nil, err
 		}
+		state.history = newHistoryReader(c, func(ctx context.Context, large bool) (*rpc.Client, error) {
+			return rpc.DialLocalHistory(ctx, privateTransport(cli, path), large)
+		})
 		if !fresh {
 			// A proxy can reconnect long after the server read its credentials.
 			state.login.known = false
@@ -152,6 +159,7 @@ func (p *Provider) attachExecutor(ctx context.Context, cli string, slot int, fre
 	for id := range loaded {
 		p.loaded[id] = c
 	}
+	p.finishRecoveryLocked(slot)
 	p.runtimes[c] = state
 	if fresh || p.client == nil || !p.client.Alive() || p.runtimes[p.client].started.Before(state.started) {
 		p.client, p.endpoint = c, endpoint
@@ -301,12 +309,21 @@ func (p *Provider) reserveCreation(c *rpc.Client) (func(), error) {
 	}, nil
 }
 
+func (p *Provider) finishRecoveryLocked(slot int) {
+	for id, pending := range p.recovering {
+		if pending == slot {
+			delete(p.recovering, id)
+		}
+	}
+}
+
 // Losing one proxy must not discard other writers' approvals or projections.
 func (p *Provider) clearRuntime(c *rpc.Client) {
 	p.observeMu.Lock()
 	defer p.observeMu.Unlock()
 	p.mu.Lock()
-	if _, ok := p.runtimes[c]; !ok {
+	state, ok := p.runtimes[c]
+	if !ok {
 		p.mu.Unlock()
 		return
 	}
@@ -317,6 +334,12 @@ func (p *Provider) clearRuntime(c *rpc.Client) {
 	for _, threads := range []map[string]*rpc.Client{p.created, p.loaded} {
 		for id, owner := range threads {
 			if owner == c {
+				if state.endpoint == "local-socket" {
+					if p.recovering == nil {
+						p.recovering = make(map[string]int)
+					}
+					p.recovering[id] = state.slot
+				}
 				delete(threads, id)
 				delete(p.composerSettings, id)
 				ids[id] = true

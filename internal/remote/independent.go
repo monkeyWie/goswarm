@@ -295,6 +295,37 @@ func routeRank(path string) int {
 	return 0
 }
 
+// A host ICE candidate can be public. Only an on-link address reached
+// through the selected local interface qualifies for early settlement.
+func onLocalNetwork(m qroute.Mapping) bool {
+	if m.Local != "" || m.Remote != "" {
+		return false
+	}
+	parse := func(addr string) net.IP {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil
+		}
+		host, _, _ = strings.Cut(host, "%")
+		return net.ParseIP(host)
+	}
+	local, peer := parse(m.LocalAddress), parse(m.PeerAddress)
+	if peer == nil || local == nil {
+		return false
+	}
+	if peer.IsLoopback() {
+		return local.IsLoopback() || local.IsUnspecified()
+	}
+	addrs, _ := anet.InterfaceAddrs()
+	for _, a := range addrs {
+		ip, subnet, err := net.ParseCIDR(a.String())
+		if err == nil && (ip.Equal(local) || local.IsUnspecified()) && subnet.Contains(peer) {
+			return true
+		}
+	}
+	return false
+}
+
 // NetworkKey scopes address hints by the native controller's interface prefixes.
 func NetworkKey() string {
 	addresses, _ := anet.InterfaceAddrs()

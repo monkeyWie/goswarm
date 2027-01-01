@@ -542,10 +542,7 @@ func (p *Provider) writeRoute(ctx context.Context, id string) (*rpc.Client, stri
 			}
 			return nil, "", errOwnerUnreachable
 		}
-		if discovery != nil {
-			return nil, "", discovery
-		}
-		return nil, "", errors.New("此会话正由其他 Codex 窗口使用。请在原窗口继续，或在它释放会话后重试。")
+		return nil, "", provider.ErrUnavailable
 	}
 	// Resume must acquire the official server's writer lock. If another
 	// client acquired it after the probe, the resume fails before submission.
@@ -642,12 +639,23 @@ func (p *Provider) sendInput(ctx context.Context, id string, input []any, model 
 		var state map[string]any
 		_ = json.Unmarshal(raw, &state)
 		request := ipcTurnStart(state, id, input, model)
+		if scheduled := provider.ScheduledSubmissionFrom(ctx); scheduled != nil {
+			scheduled.Begin(p.stream().log)
+			scheduled.ClientID, _ = request["clientUserMessageId"].(string)
+		}
 		_, err = b.request(ctx, "thread-follower-start-turn", map[string]any{"conversationId": id, "turnStart": map[string]any{"request": request, "context": map[string]any{"useAppServerPermissionDefault": true}}}, owner)
 		return ipcWriteError("thread-follower-start-turn", err)
 	}
 	params := serverInputParams(id, input)
 	if model != "" {
 		params["model"] = model
+	}
+	if scheduled := provider.ScheduledSubmissionFrom(ctx); scheduled != nil {
+		scheduled.Begin(p.stream().log)
+		var response struct{ Turn struct{ ID string } }
+		err := p.threadWrite(ctx, c, "turn/start", params, &response)
+		scheduled.TurnID = response.Turn.ID
+		return err
 	}
 	return p.threadWrite(ctx, c, "turn/start", params, nil)
 }
@@ -679,13 +687,13 @@ func (p *Provider) steerInput(ctx context.Context, id, turn string, input []any)
 		if len(turns) == 0 || turns[len(turns)-1]["status"] != "inProgress" {
 			if provider.StrictSteer(ctx) {
 				p.stream().log.Publish(provider.StreamEvent{Kind: "snapshot", SessionID: id})
-				return errors.New("当前运行的回合已结束，未发送新消息")
+				return provider.ErrTurnChanged
 			}
 			return p.sendInput(ctx, id, input, "")
 		}
 		if turns[len(turns)-1]["id"] != turn {
 			p.stream().log.Publish(provider.StreamEvent{Kind: "snapshot", SessionID: id})
-			return errors.New("当前运行的回合已变化，请同步后重试")
+			return provider.ErrTurnChanged
 		}
 		_, err = b.request(ctx, "thread-follower-steer-turn", ipcSteerParams(state, id, input), owner)
 		var rejected codexipc.RemoteError
@@ -696,6 +704,7 @@ func (p *Provider) steerInput(ctx context.Context, id, turn string, input []any)
 			}
 			b.mu.Unlock()
 			p.stream().log.Publish(provider.StreamEvent{Kind: "snapshot", SessionID: id})
+			return errors.Join(provider.ErrTurnChanged, err)
 		}
 		return ipcWriteError("thread-follower-steer-turn", err)
 	}
@@ -704,9 +713,55 @@ func (p *Provider) steerInput(ctx context.Context, id, turn string, input []any)
 	err = p.threadWrite(ctx, c, "turn/steer", params, nil)
 	var rejected *rpc.Error
 	if errors.As(err, &rejected) && rejected.Code == -32600 && rejected.Message == "no active turn to steer" {
-		p.stream().log.Publish(provider.StreamEvent{Kind: "snapshot", SessionID: id})
+		defer p.stream().log.Publish(provider.StreamEvent{Kind: "snapshot", SessionID: id})
+		// This rejection proves the input was never accepted. Keep the same
+		// executor, input and message ID for the user's single direct send.
+		if !provider.StrictSteer(ctx) && p.canStartAfterSteer(ctx, c, id, turn) {
+			delete(params, "expectedTurnId")
+			return p.threadWrite(ctx, c, "turn/start", params, nil)
+		}
+		return errors.Join(provider.ErrTurnChanged, err)
 	}
 	return err
+}
+
+// An ordinary send targets the conversation. After a definite refusal the
+// writer's live state decides whether to start. A reconnected controller may
+// still show a turn older than the last completed one in persisted history.
+func (p *Provider) canStartAfterSteer(ctx context.Context, c *rpc.Client, id, turn string) bool {
+	if turn == "" || ctx.Err() != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var queue struct {
+		Data       []json.RawMessage
+		NextCursor *string
+	}
+	if err := c.Call(ctx, "thread/queue/list", map[string]any{"threadId": id, "limit": 1}, &queue); err != nil ||
+		queue.Data == nil || len(queue.Data) != 0 || queue.NextCursor != nil {
+		return false
+	}
+	var state struct{ Thread thread }
+	if err := c.Call(ctx, "thread/read", map[string]string{"threadId": id}, &state); err != nil ||
+		state.Thread.ID != id || state.Thread.Status.Type != "idle" || len(state.Thread.Status.ActiveFlags) != 0 {
+		return false
+	}
+	if b := p.appBridge(); b != nil {
+		b.mu.Lock()
+		o := b.owned[id]
+		ready := o != nil && len(o.queue) == 0 && !o.draining && !o.uncertain && o.inflight == ""
+		if active := activeOwnedTurn(o); active != "" && active != turn {
+			ready = false
+		}
+		b.mu.Unlock()
+		if !ready {
+			return false
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return ctx.Err() == nil && p.created[id] == c && p.attachedLocked(c)
 }
 
 func ipcWriteError(method string, err error) error {

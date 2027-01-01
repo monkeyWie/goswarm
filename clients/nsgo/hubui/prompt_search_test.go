@@ -35,6 +35,33 @@ type searchFixtureAPI struct {
 
 func (*searchFixtureAPI) Close() {}
 
+func TestPromptSearchHidesChildLinkedAfterQuery(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("inspects the in-process directory")
+	}
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = workspaceLayoutFixture(cx)
+		return core.View{Style: fill}
+	})
+	app.Settle()
+	child := Object{"id": "same", "deviceId": "remote", "providerId": "codex-app", "title": "Review"}
+	other := copyObject(child)
+	other["deviceId"] = "local"
+	s.sessions = []Object{child, other}
+	s.sessionSearch = "review"
+	s.promptSearch.hits = []persistence.PromptHit{
+		{Session: promptSession(child), Host: true, Matches: 1},
+		{Session: promptSession(other), Matches: 1},
+	}
+	s.setDelegationLinks([]Object{{"parentSession": "parent", "target": "remote", "agent": "codex-app", "session": "same"}})
+	var rows sidebarRows
+	s.appendPromptRows(&rows)
+	if len(rows.browse) != 2 || rows.browse[1].Prompt == nil || rows.browse[1].Prompt.Session != promptSession(other) {
+		t.Fatal("late host result exposed the child or hid another device's session")
+	}
+}
+
 func TestSidebarPromptSearch(t *testing.T) {
 	db, err := appdb.Open(appdb.Path(t.TempDir()))
 	if err != nil {
@@ -44,6 +71,7 @@ func TestSidebarPromptSearch(t *testing.T) {
 	sessions := []Object{
 		{"id": "one", "deviceId": "local", "providerId": "pi", "title": "设置页面设计", "cwd": "/work/design"},
 		{"id": "two", "deviceId": "remote", "providerId": "codex-app", "title": "优化桌面交互", "cwd": "/work/app", "project": Object{"name": "Goswarm"}, "model": "gpt-5"},
+		{"id": "child", "deviceId": "remote", "providerId": "codex-app", "title": "快捷键子任务", "delegated": true},
 	}
 	for i, ss := range sessions {
 		key := promptSession(ss)
@@ -51,7 +79,7 @@ func TestSidebarPromptSearch(t *testing.T) {
 			key.Env = "@managed"
 		}
 		value := Object{"turns": []Object{{"id": "a", "status": "completed", "items": []Object{
-			{"id": "sent", "role": "user", "text": []string{"把快捷键放在设置里面吧", "能不能自定义快捷键？最好也支持一键恢复默认值，这样我就不用逐个改回来了。"}[i]},
+			{"id": "sent", "role": "user", "text": []string{"把快捷键放在设置里面吧", "能不能自定义快捷键？最好也支持一键恢复默认值，这样我就不用逐个改回来了。", "检查快捷键子任务"}[i]},
 			{"id": "answer", "role": "assistant", "text": "独有回复"},
 		}}}}
 		if i == 1 {
@@ -64,7 +92,10 @@ func TestSidebarPromptSearch(t *testing.T) {
 		}
 	}
 	for i, ss := range sessions {
-		ids := []string{"a|sent", "b|more"}
+		ids := []string{"a|sent"}
+		if i == 1 {
+			ids = append(ids, "b|more")
+		}
 		if i == 0 {
 			ids = []string{"id:a|sent"}
 		}
@@ -95,7 +126,7 @@ func TestSidebarPromptSearch(t *testing.T) {
 	close(gate)
 	app.WaitFor("id:prompt:header", 3*time.Second)
 	app.Find(field + "-icon")
-	if len(s.promptSearch.hits) != 2 || app.Exists("id:search-empty") {
+	if len(s.promptSearch.hits) != 2 || app.Exists("id:search-empty") || app.Exists("text:快捷键子任务") {
 		t.Fatalf("unexpected results %+v", s.promptSearch)
 	}
 	localID := "prompt:" + sessionIdentity(sessions[0]) + ":id:"
@@ -187,6 +218,12 @@ func TestSidebarPromptSearch(t *testing.T) {
 	app.WaitUntil(2*time.Second, func() bool { return s.timeline.highlight.GetUntracked() == "b|more" })
 	if app.Find("id:"+remoteID).Props.Selected || app.Find("id:"+older).Props.Selected {
 		t.Fatal("a search result retained selection")
+	}
+	app.Press(field + "-clear")
+	app.Type(field, "子任务")
+	app.WaitFor("id:search-empty", 2*time.Second)
+	if app.Exists("id:prompt:header") || len(s.promptSearch.hits) != 0 {
+		t.Fatal("child-only search returned a cached message")
 	}
 	app.Press(field + "-clear")
 	app.Type(field, "独有回复")

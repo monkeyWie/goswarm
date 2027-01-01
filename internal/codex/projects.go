@@ -170,6 +170,11 @@ func (index *projectIndex) loadDesktopAssignments(home string) {
 		}
 	}
 }
+func SessionRoots() []string {
+	home := codexProjectHome()
+	return []string{filepath.Join(home, "sessions"), filepath.Join(home, "archived_sessions")}
+}
+
 func codexProjectHome() string {
 	if home := os.Getenv("CODEX_HOME"); home != "" {
 		return home

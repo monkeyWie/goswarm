@@ -145,24 +145,19 @@ func operationPercent(op Object) float32 {
 	return 0
 }
 
-// An unconfirmed write always needs attention, even when another operation
-// succeeded. Show progress for the running transfers with known sizes.
+// Keep active work visible. Once idle, the header follows the last submitted
+// operation. Each row keeps its own result, including missing acknowledgments.
 func operationStatus(l locales.Messages, ops []Object) (string, string) {
-	var last Object
 	var running bool
 	var done, size float64
 	for _, op := range ops {
-		last = op
-		switch str(op, "state") {
-		case "completed", "failed", "cancelled":
-		case "running":
-			running = true
-			if n := number(op, "size"); n > 0 {
-				size += float64(n)
-				done += float64(number(op, "done"))
-			}
-		default:
-			return "unconfirmed", l.LinkUnconfirmed()
+		if str(op, "state") != "running" {
+			continue
+		}
+		running = true
+		if n := number(op, "size"); n > 0 {
+			size += float64(n)
+			done += float64(number(op, "done"))
 		}
 	}
 	if running {
@@ -174,7 +169,10 @@ func operationStatus(l locales.Messages, ops []Object) (string, string) {
 		}
 		return "running", l.DelegateWorking()
 	}
-	// The list is in submission order. Keep older failures in the details.
+	if len(ops) == 0 {
+		return "unconfirmed", l.LinkUnconfirmed()
+	}
+	last := ops[len(ops)-1]
 	switch str(last, "state") {
 	case "failed":
 		if last["exitCode"] != nil {
@@ -186,8 +184,10 @@ func operationStatus(l locales.Messages, ops []Object) (string, string) {
 		return "failed", l.DelegateFailed()
 	case "cancelled":
 		return "cancelled", l.DelegateStopped()
-	default:
+	case "completed":
 		return "completed", l.DelegateComplete()
+	default:
+		return "unconfirmed", l.LinkUnconfirmed()
 	}
 }
 

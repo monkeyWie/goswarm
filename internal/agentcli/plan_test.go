@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/monkeyWie/goswarm/internal/control"
 	"github.com/monkeyWie/goswarm/internal/delegation"
@@ -32,7 +33,7 @@ func (h *flowHub) Call(ctx context.Context, target string, r control.Request) (a
 	if r.Session == "parent" && r.Method == "transcript" && h.moved.Load() {
 		return provider.Transcript{Session: provider.Session{ID: "parent", CWD: "/changed"}, Turns: []provider.Turn{{ID: "active", Status: "inProgress"}}}, nil
 	}
-	if r.Method == "watch" || r.Method == "composer.settings" || r.Session == "parent" || r.Method == "providers" || r.Method == "approvals" {
+	if r.Method == "projects" || r.Method == "watch" || r.Method == "composer.settings" || r.Session == "parent" || r.Method == "providers" || r.Method == "approvals" {
 		return h.eventHub.Call(ctx, target, r)
 	}
 	h.mu.Lock()
@@ -318,5 +319,65 @@ func TestPlanPermissionCeiling(t *testing.T) {
 		if mode := planPermission(tc.before, tc.after); mode != tc.want {
 			t.Fatal(tc, mode)
 		}
+	}
+}
+
+// Exercise the actual listener, durable reservations and lifecycle watchers
+// without submitting any work to a real Agent.
+func TestFullSwarm(t *testing.T) {
+	s, h, _ := flowFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	const count = 256
+	nodes := make([]planNode, count)
+	for i := range nodes {
+		nodes[i] = planNode{ID: fmt.Sprintf("n%d", i), Title: "Parallel task", Prompt: strings.Repeat("x", 400)}
+	}
+	plan := sendPlan(t, nodes, "")
+	args := []string{"wait", "--any"}
+	for _, job := range plan.Tasks {
+		args = append(args, job.Task)
+	}
+	if !(request{Args: args}).valid() || (request{Args: append(args, "overflow")}).valid() {
+		t.Fatal("unexpected wait batch limit")
+	}
+	var snap Snapshot
+	for {
+		var err error
+		snap, err = s.Watch(ctx, snap.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := 0
+		for _, l := range snap.Links {
+			if !l.Active {
+				t.Fatalf("unexpected %s state for %s", l.State, l.Node)
+			}
+			if l.State == "inProgress" {
+				started++
+			}
+		}
+		if started == count {
+			break
+		}
+	}
+	if h.sent.Load() != count {
+		t.Fatal("not all children started")
+	}
+	if r := execute([]string{"run", "--child", "remote", "codex", "project"}, strings.NewReader("extra")); !strings.Contains(r.Error, "task limit") || h.sent.Load() != count {
+		t.Fatalf("overflow: %v", r.Error)
+	}
+	h.finish(snap.Links[0], "completed")
+	if reply := execute(args, strings.NewReader("")); reply.Error != "" || reply.Result.(map[string]any)["task"] != snap.Links[0].ID {
+		t.Fatalf("waiting for full plan: %v", reply)
+	}
+	launch(t)
+	if h.sent.Load() != count+1 {
+		t.Fatal("completion did not release capacity")
+	}
+	s = restartController(t, s, h)
+	restored, err := s.Watch(ctx, "")
+	if err != nil || len(restored.Links) != count+1 || h.sent.Load() != count+1 {
+		t.Fatalf("restored %d links, %d sends: %v", len(restored.Links), h.sent.Load(), err)
 	}
 }

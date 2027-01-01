@@ -47,7 +47,7 @@ func (f *lockedChatAPI) Call(ctx context.Context, method string, p Object, targe
 	return f.independentStreamAPI.Call(ctx, method, p, target, r)
 }
 
-func lockedConversation(t *testing.T, f API, width core.Points, fork, dark bool) (*nsgotest.App, *State) {
+func lockedConversation(t *testing.T, f API, width core.Points, fork, dark bool, locale, device string) (*nsgotest.App, *State) {
 	t.Helper()
 	var s *State
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
@@ -56,11 +56,11 @@ func lockedConversation(t *testing.T, f API, width core.Points, fork, dark bool)
 		s.setAppearance(choose(dark, "dark", "light"))
 		s.width.Set(width)
 		s.target, s.selected = "demo-device", Object{"id": "demo-chat", "providerId": "codex-app", "writeAccess": "readOnly"}
-		s.devices = []Object{{"id": s.target, "connected": true}}
+		s.devices = []Object{{"id": s.target, "name": device, "connected": true}}
 		s.providers = []Object{{"id": "codex-app", "capabilities": Object{"sessionFork": fork}}}
 		s.applyCataloguePage("codex-app", []Object{s.selected}, true)
 		return s.conversation(cx, width < compactBreakpoint)
-	}, nsgotest.Size(width, 720), nsgotest.Environment(core.Environment{Locale: "zh-CN", Dark: dark}))
+	}, nsgotest.Size(width, 720), nsgotest.Environment(core.Environment{Locale: locale, Dark: dark}))
 	return app, s
 }
 
@@ -70,8 +70,8 @@ func TestClaudeReadOnlyGuidance(t *testing.T) {
 		width            core.Points
 		dark             bool
 	}{
-		{"code-phone", "custom", "请在 Claude Desktop 查看是否需要确认。", 320, true},
-		{"cowork-desktop", "cowork", "这里只能查看 Cowork 历史。请在 Claude Desktop 中继续对话。", 960, false},
+		{"code-phone", "custom", "请在「工作电脑」的 Claude Desktop 中查看是否有待确认的请求。", 320, true},
+		{"cowork-desktop", "cowork", "这里只能查看 Cowork 历史。请在「工作电脑」的 Claude Desktop 中继续对话。", 960, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := newLockedChatAPI()
@@ -81,7 +81,7 @@ func TestClaudeReadOnlyGuidance(t *testing.T) {
 				s.setAppearance(choose(tc.dark, "dark", "light"))
 				s.width.Set(tc.width)
 				s.target, s.selected = "demo-device", Object{"id": "demo-chat", "providerId": "claude-code", "sourceKind": tc.kind, "writeAccess": "readOnly"}
-				s.devices = []Object{{"id": s.target, "connected": true}}
+				s.devices = []Object{{"id": s.target, "name": "工作电脑", "connected": true}}
 				s.providers = []Object{{"id": "claude-code", "capabilities": Object{"send": true}}}
 				s.applyCataloguePage("claude-code", []Object{s.selected}, true)
 				return s.conversation(cx, tc.width < compactBreakpoint)
@@ -229,11 +229,14 @@ func TestPhoneSendWhileCodexDirectoryIsPending(t *testing.T) {
 
 func TestLockedComposerSyncsHistoryAndRetriesWithoutWriting(t *testing.T) {
 	f := newLockedChatAPI()
-	app, s := lockedConversation(t, f, 390, false, false)
+	app, s := lockedConversation(t, f, 390, false, false, "zh-CN", "")
 	app.Find("id:locked-composer")
+	app.Find("text:请先在被控电脑的 Codex 中关闭此会话，才能在这里继续。")
 	if app.Exists("id:chat-input") || app.Exists("id:fork-chat") {
 		t.Fatal("locked host offered an unavailable action")
 	}
+	app.Post(func() { s.devices[0]["name"] = "设计电脑"; s.changed() })
+	app.WaitFor("text:请先在「设计电脑」的 Codex 中关闭此会话，才能在这里继续。", time.Second)
 	app.Post(func() { s.cx.Post(s.startSessionWatch) })
 	page := func(text string) {
 		t.Helper()
@@ -260,19 +263,28 @@ func TestLockedComposerSyncsHistoryAndRetriesWithoutWriting(t *testing.T) {
 }
 
 func TestLockedComposerPhoneLayoutAndBranch(t *testing.T) {
-	testLockedComposerBranch(t, 320, true)
+	testLockedComposerBranch(t, 320, true, "zh-CN")
+}
+
+func TestLockedComposerPhoneEnglish(t *testing.T) {
+	testLockedComposerBranch(t, 320, false, "en-US")
 }
 
 func TestLockedComposerDesktopLayoutAndBranch(t *testing.T) {
-	testLockedComposerBranch(t, 1000, false)
+	testLockedComposerBranch(t, 1000, false, "zh-CN")
 }
 
-func testLockedComposerBranch(t *testing.T, width core.Points, dark bool) {
+func testLockedComposerBranch(t *testing.T, width core.Points, dark bool, locale string) {
 	t.Helper()
 	f := newLockedChatAPI()
-	app, s := lockedConversation(t, f, width, true, dark)
+	app, s := lockedConversation(t, f, width, true, dark, locale, "MacBook Pro")
 	app.Settle()
-	hint := globalBounds(app.Find("text:消息仍会同步。恢复写入后，可以在这里继续对话。"))
+	message := "请先在「MacBook Pro」的 Codex 中关闭此会话，才能在这里继续。"
+	if locale == "en-US" {
+		message = "Close this chat in Codex on “MacBook Pro” to continue here."
+	}
+	app.Find("id:locked-composer >> text:" + choose(locale == "en-US", "Open in another app", "已在另一个应用中打开"))
+	hint := globalBounds(app.Find("text:" + message))
 	retry := globalBounds(app.Find("id:retry-chat"))
 	fork := globalBounds(app.Find("id:fork-chat"))
 	card := globalBounds(app.Find("id:locked-composer"))
@@ -282,7 +294,7 @@ func testLockedComposerBranch(t *testing.T, width core.Points, dark bool) {
 	if width < compactBreakpoint && retry.Origin.Y < hint.Origin.Y+hint.Size.Height || width >= compactBreakpoint && retry.Origin.X < hint.Origin.X+hint.Size.Width {
 		t.Fatalf("actions overlapped hint: %v %v", hint, retry)
 	}
-	app.Screenshot(choose(width < compactBreakpoint, "locked-composer-phone", "locked-composer-desktop"))
+	app.Screenshot(choose(width < compactBreakpoint, "locked-composer-phone", "locked-composer-desktop") + "-" + locale)
 	app.Press("id:fork-chat")
 	app.WaitFor("id:chat-input", time.Second)
 	if len(f.forks) != 1 || <-f.forks != "demo-chat" || str(s.selected, "id") != "branch" {
@@ -320,6 +332,7 @@ func TestProviderReadOnlyRejectionRestoresDraft(t *testing.T) {
 	req := <-f.requests
 	req.result <- &control.ResponseError{Code: control.SessionReadOnly, Message: "native session is held"}
 	app.WaitFor("id:locked-composer", time.Second)
+	app.Find("text:消息仍会同步。恢复写入后，可以在这里继续对话。")
 	if app.Exists("id:chat-input") || s.error != "" {
 		t.Fatal("locked chat still offered input or a generic error")
 	}

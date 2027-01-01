@@ -84,7 +84,7 @@ func (s *State) routeModeSwitch(cx *core.Scope, id string, attempt func() *conne
 	}
 	// A plan change may revoke relay access while a forced preference is on.
 	// Always leave a way to go back to automatic selection.
-	disabled := func() bool { return !check() && s.relayPolicy(id) == "locked" }
+	disabled := func() bool { return !check() && s.connectionRelayPolicy(id, currentAttempt()) == "locked" }
 	onChange := func(on bool) {
 		if on && disabled() {
 			return

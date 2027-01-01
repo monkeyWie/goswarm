@@ -190,12 +190,14 @@ type SessionPage struct {
 }
 
 type Item struct {
-	PromptSpans PromptSpans     `json:"promptSpans,omitempty"`
-	FileChanges []codediff.File `json:"fileChanges,omitempty"`
-	ID          string          `json:"id"`
-	Type        string          `json:"type"`
-	Role        string          `json:"role"`
-	Text        string          `json:"text"`
+	// Local correlation for App-owned turns. Never expose the native client ID.
+	ClientMessageID string          `json:"-"`
+	PromptSpans     PromptSpans     `json:"promptSpans,omitempty"`
+	FileChanges     []codediff.File `json:"fileChanges,omitempty"`
+	ID              string          `json:"id"`
+	Type            string          `json:"type"`
+	Role            string          `json:"role"`
+	Text            string          `json:"text"`
 	// TextOffset is a UTF-8 byte offset used only in progressive history parts.
 	// Assembled transcripts contain complete text and omit this field.
 	TextOffset       *int         `json:"textOffset,omitempty"`

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monkeyWie/goswarm/clients/nsgo/hubui/locales"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -232,5 +233,127 @@ func TestDownloadFolderSettingsLayout(t *testing.T) {
 				app.Screenshot("download-folder-" + choose(narrow, "narrow", "desktop"))
 			}
 		})
+	}
+}
+
+func TestDownloadFolderLabel(t *testing.T) {
+	const tree = "content://com.android.externalstorage.documents/tree/"
+	for _, tc := range []struct{ path, want string }{
+		{tree + "primary%3A", "内部存储"},
+		{tree + "primary%3A%E4%B8%8B%E8%BD%BD%2F100%25%20done?query=ignored", "内部存储 / 下载 / 100% done"},
+		{tree + "984A-B173%3ADCIM%2F2026", "外部存储 / DCIM / 2026"},
+		{tree + "home%3AReports", "文档 / Reports"},
+		{"content://example.test/tree/primary%3AArchive", "primary:Archive"},
+		{tree + "primary%ZZ", ""},
+		{"", ""},
+		{"/Users/fixture/Downloads", "/Users/fixture/Downloads"},
+		{`C:\Users\fixture\Downloads`, `C:\Users\fixture\Downloads`},
+	} {
+		if got := (downloadFolder{Path: tc.path}).label(locales.In("zh-CN")); got != tc.want {
+			t.Errorf("folder %q: got %q, want %q", tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestMobileStorageSettings(t *testing.T) {
+	if isWeb() {
+		t.Skip("native download folder")
+	}
+	for _, dark := range []bool{true, false} {
+		t.Run(choose(dark, "dark", "light"), func(t *testing.T) {
+			uri := "content://com.android.externalstorage.documents/tree/primary%3A" + choose(dark, "%E4%B8%8B%E8%BD%BD", "Download%2FGoswarm")
+			want := choose(dark, "内部存储 / 下载", "Internal storage / Download / Goswarm")
+			var s *State
+			app := startRenderedView(t, func(cx *core.Scope) core.Node {
+				s = workspaceLayoutFixture(cx)
+				s.api = &cacheScopeAPI{demoAPI: newDemoAPI(), bytes: 15_700_000, files: 115, cleared: make(chan string, 1)}
+				s.mobileClient = true
+				s.loadLocale()
+				s.loadAppearance()
+				s.setAppearance(choose(dark, "dark", "light"))
+				s.downloads.publicDir = "Download/Goswarm"
+				s.downloads.folder.Set(downloadFolder{Path: uri})
+				s.openSettings("general")
+				return s.workspaceView(cx)
+			}, nsgotest.Size(choose(dark, core.Points(360), 320), 760), nsgotest.Environment(core.Environment{
+				OS: core.OSAndroid, Idiom: core.IdiomPhone, Pointer: core.PointerCoarse, Locale: choose(dark, "zh-CN", "en-US"), Dark: dark,
+			}))
+			app.WaitFor("text:15.7 MB", 2*time.Second)
+			if got := app.Find("id:settings-cache-usage").Text; got != "15.7 MB" {
+				t.Fatalf("cache usage = %q", got)
+			}
+			if got := app.Find("id:download-folder-value").Text; got != want || !strings.Contains(app.Find("id:settings-download-folder").Props.Label, want) {
+				t.Fatalf("folder label = %q, want %q", got, want)
+			}
+			var destination string
+			app.Post(func() {
+				s.downloadDestination(false, func(d downloadFolder, _ error) { destination = d.Path })
+			})
+			app.Settle()
+			if destination != uri {
+				t.Fatal("download did not retain the selected tree URI")
+			}
+			app.ScrollIntoView("id:settings-cache-usage")
+			app.Settle()
+			app.Advance(450 * time.Millisecond)
+			app.Screenshot("storage-" + choose(dark, "dark", "light"))
+			app.Post(func() { s.downloads.folder.Set(downloadFolder{Path: s.downloads.publicDir}) })
+			app.Settle()
+			app.Advance(450 * time.Millisecond)
+			app.Screenshot("storage-default-" + choose(dark, "dark", "light"))
+		})
+	}
+}
+
+func TestPublicDownloadDefaultAndReset(t *testing.T) {
+	if isWeb() || nsgotest.Target() != "" {
+		t.Skip("uses isolated picker and storage")
+	}
+	const public = "Download/Goswarm"
+	const custom = "content://com.android.externalstorage.documents/tree/primary%3AReports"
+	var s *State
+	picks := 0
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = newState(cx, newDemoAPI())
+		s.downloads.publicDir = public
+		s.downloads.folder.Set(loadDownloadFolder(cx, public))
+		s.downloads.pick = func(_ *core.Scope, persist bool, done func(downloadFolder, error)) {
+			picks++
+			if !persist {
+				t.Fatal("custom folder must request a reusable grant")
+			}
+			if picks == 2 {
+				done(downloadFolder{}, nil)
+				return
+			}
+			done(downloadFolder{Path: custom}, nil)
+		}
+		return core.View{Style: fill.Merge(core.Style{Padding: core.All(18)}), Children: []core.Node{s.downloadFolderSetting(cx)}}
+	}, nsgotest.Size(320, 640), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "zh-CN"}))
+	expect := func(want, label string, pickCount int) {
+		t.Helper()
+		var destination string
+		app.Post(func() {
+			s.downloadDestination(false, func(d downloadFolder, _ error) { destination = d.Path })
+		})
+		app.Settle()
+		if destination != want || loadDownloadFolder(s.cx, public).Path != want || picks != pickCount {
+			t.Fatalf("destination %q after %d picker calls, expected %q after %d", destination, picks, want, pickCount)
+		}
+		if app.Find("id:download-folder-value").Text != label {
+			t.Fatal("incorrect folder label or reset action")
+		}
+	}
+	expect(public, "内部存储 / Download / Goswarm", 0)
+	app.Press("id:settings-download-folder")
+	expect(custom, "内部存储 / Reports", 1)
+	app.Press("id:settings-download-folder")
+	app.Press("id:settings-download-choose")
+	expect(custom, "内部存储 / Reports", 2)
+	app.Press("id:settings-download-folder")
+	app.Press("id:settings-download-reset")
+	expect(public, "内部存储 / Download / Goswarm", 2)
+	if _, ok := s.cx.Storage().GetItem(downloadFolderKey); ok {
+		t.Fatal("reset retained a stored custom folder")
 	}
 }

@@ -383,6 +383,9 @@ func (f *accountPanelFixture) Call(ctx context.Context, method string, p Object,
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case result := <-f.status:
+			if result == nil {
+				return nil, errors.New("offline")
+			}
 			return result, nil
 		}
 	case "host.account.watch":

@@ -45,6 +45,12 @@ export async function smokeConsole(origin: string, html: string) {
 }
 
 export async function smokeSite(origin: string) {
+  // A broken D1 binding used to pass this check via the fallback GitHub link.
+  // An upstream outage still returns a valid (possibly empty) catalogue.
+  const releases = await fetch(origin + "/api/releases");
+  assert.equal(releases.status, 200, "Release cache unavailable");
+  const catalog = (await releases.json()) as { release: unknown };
+  assert.ok(Object.hasOwn(catalog, "release"));
   const pending = new Set(
     ["en", "zh-CN"].flatMap((lang) =>
       ["", "/technology", "/pricing", "/download", "/docs"].map((path) =>
@@ -119,6 +125,10 @@ export async function smokeSite(origin: string) {
           path,
         );
       } else {
+        assert.ok(markup.includes('id="server"'), path);
+        assert.ok(markup.includes('href="#server"'), path);
+        const connect = publicLocalePath("/docs/self-hosting/connect", lang);
+        assert.ok(markup.includes(`href="${connect}"`), path);
         assert.match(
           markup,
           /href="https:\/\/github.com\/monkeyWie\/goswarm\/releases(?:\/|")/,
@@ -127,15 +137,119 @@ export async function smokeSite(origin: string) {
       }
     }
     if (path === "/" || path === "/zh-CN") {
+      const header = html.match(
+        /<header class="site-header">([\s\S]+?)<\/header>/,
+      )?.[1];
+      const downloads = publicLocalePath("/download", lang);
+      const hero = html.match(
+        /<div class="pitch">([\s\S]*?)<div class="showcase">/,
+      )?.[1];
+      assert.ok(hero?.includes(`href="${downloads}"`), path);
+      assert.ok(
+        hero.includes(lang === "en" ? "Open in web" : "打开网页版"),
+        path,
+      );
+      assert.deepEqual(
+        [
+          ...html.matchAll(
+            /<section[^>]+id="(swarm|link|remote|terminal|tools|faq)"/g,
+          ),
+        ].map((m) => m[1]),
+        ["swarm", "link", "remote", "terminal", "tools", "faq"],
+        path,
+      );
+      const terminal = html.match(
+        /<section[^>]*id="terminal"[^>]*>([\s\S]*?)<\/section>/,
+      )?.[1];
+      assert.match(
+        terminal ?? "",
+        /class="term-pane"[\s\S]*class="term-grid"[\s\S]*npm test[\s\S]*12 passed/,
+        `Remote terminal must show test output before autoplay on ${path}`,
+      );
+      const structured = [
+        ...html.matchAll(
+          /<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g,
+        ),
+      ].map((m) => JSON.parse(m[1]));
+      const product = structured.find(
+        (s) => s["@type"] === "SoftwareApplication",
+      );
+      assert.equal(product?.name, "Goswarm");
+      if (canonicalOrigin)
+        assert.equal(product.downloadUrl, canonicalOrigin + downloads);
+      const faq = structured.find((s) => s["@type"] === "FAQPage");
+      assert.equal(faq?.inLanguage, lang);
+      const section = html.match(
+        /<section[^>]*id="faq"[^>]*>([\s\S]*?)<\/section>/,
+      )?.[1];
+      assert.ok(section && faq.mainEntity.length > 0);
+      assert.equal(section.match(/<summary>/g)?.length, faq.mainEntity.length);
+      for (const { name, acceptedAnswer } of faq.mainEntity) {
+        assert.ok(
+          section.includes(name) && section.includes(acceptedAnswer.text),
+          path,
+        );
+      }
+      assert.equal(
+        header?.split(`href="${downloads}"`).length,
+        3,
+        "Desktop and mobile download links on " + path,
+      );
       assert.ok(
         html.includes(
-          lang === "en" ? "Let Codex code on your Mac" : "跨设备协同",
+          lang === "en"
+            ? "A lightweight Agent IDE"
+            : "开箱即用的轻量级 Agent IDE",
         ),
         `Missing localized homepage introduction: ${path}`,
       );
+      assert.doesNotMatch(
+        html,
+        /<video\b|\/studio\/films\/|stage-actions|demo-track|scene-tabs/i,
+        path,
+      );
+      const menu = html.match(
+        /<details[^>]*class="site-language"[^>]*>([\s\S]*?)<\/details>/,
+      )?.[1];
+      assert.ok(
+        menu?.includes("<summary"),
+        "Missing language selector on " + path,
+      );
+      for (const option of ["en", "zh-CN"]) {
+        assert.ok(
+          menu?.includes("?lang=" + option + '"'),
+          "Missing language choice on " + path,
+        );
+      }
+      const methods = [
+        ...html.matchAll(
+          /<button[^>]*aria-controls="(worker|docker|vps)"[^>]*>/g,
+        ),
+      ];
+      assert.deepEqual(
+        methods.map((match) => match[1]),
+        ["worker", "docker", "vps"],
+        path,
+      );
+      assert.match(methods[0][0], /aria-pressed="true"/, path);
       for (const text of [
-        "/docs/self-hosting/go",
+        "Swarm it.",
+        "SignIn.tsx",
+        'data-scene="local"',
+        'data-scene="remote"',
+        'data-scene="swarm"',
+        'data-scene="link"',
+        'data-scene="ports"',
+        'data-scene="search"',
+        'data-scene="terminal"',
+        'data-scene="connection"',
+        'data-scene="hosting"',
+        `/studio/architecture.${lang}.svg`,
+        "/docs/architecture/performance",
         "/docs/self-hosting/cloudflare",
+        "/docs/self-hosting/docker",
+        "/docs/self-hosting/go",
+        "/docs/self-hosting/connect",
         "Claude Code",
         "/docs/guides/terminal",
         "macOS",
@@ -195,6 +309,14 @@ export async function smokeSite(origin: string) {
   for (const lang of ["en", "zh-CN"]) {
     for (const path of [
       "self-hosting/cloudflare",
+      "self-hosting/docker",
+      "self-hosting/go",
+      "self-hosting/connect",
+      "guides/swarm",
+      "guides/device-link",
+      "guides/devices",
+      "guides/terminal",
+      "guides/preview",
       "contributing/development",
       "architecture/stack",
       "architecture/performance",

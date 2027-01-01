@@ -190,7 +190,7 @@ func (s *State) destinationDialog(cx *core.Scope, dialog ui.Dialog, kind string,
 	}
 	if kind == "draft-folder" {
 		dialog.Label = l.WorkingDirectory()
-		choice := folderChoice{target: route.host, agent: route.agent, initial: route.path, label: l.UseWorkingDirectory(), back: close, close: close, use: func(path string) {
+		choice := folderChoice{target: route.host, agent: route.agent, initial: route.path, label: l.UseWorkingDirectory(), close: close, extra: errorView, use: func(path string) {
 			if path == route.path {
 				close()
 				return
@@ -200,14 +200,10 @@ func (s *State) destinationDialog(cx *core.Scope, dialog ui.Dialog, kind string,
 			apply(next)
 		}}
 		if home {
-			choice.extra = button(cx, "home-project", l.HomeChooseProject(), lucide.Folders, "ghost", func() {
-				if valid() {
-					s.createProject = nil
-					s.dialog.Set("create:home")
-				}
-			})
+			dialog.TestID = "dialog-create"
+			dialog.Label = ""
+			choice.projects = s.newProjectPicker(cx, nil, true, close)
 		}
-		choice.extra = core.Group{choice.extra, errorView}
 		return s.browseFolder(cx, dialog, choice)
 	}
 	dialog.Label = l.ChooseProjectDevice()

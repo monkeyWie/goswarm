@@ -15,17 +15,20 @@ NSGo renders native desktop and mobile views. Go handles devices, pairing, netwo
 
 The desktop app is both a controller and a host: connect to other computers or share local agents with authorized devices. Mobile apps act as controllers.
 
-## Web and connection service
+## Browser and connection service
 
-The NSGo browser console shares its Go UI with native clients and uses WebAssembly + DOM. TanStack Start and Fumadocs power the website and documentation. The Cloudflare Vite plugin packages the site and NSGo assets to one Cloudflare Worker alongside discovery, pairing and encrypted relay services.
+The browser runs the NSGo console through WebAssembly and the DOM. The connection service coordinates pairing, discovery and signaling. Paired devices encrypt sessions and attachments end to end. Relays forward ciphertext.
 
-- **Durable Objects** manage device rooms, online connections and WebSocket signaling.
-- **D1** stores device identities, pairing relationships and service metadata.
-- **End-to-end encryption** keeps session and attachment decryption on devices; relays forward ciphertext.
+- **Cloudflare Worker** stores identities and pairings in D1 and coordinates online connections through Durable Objects.
+- **Docker or VPS** runs the standalone Go server, with SQLite for device and pairing records and a built-in web console.
 
-## Direct connections first
+## How agents work together
 
-Clients gather LAN, IPv6 and STUN candidates. Native apps explore UDP and TCP paths; browsers use WebRTC. Once connected directly, application data flows between devices. When direct access is unavailable, an encrypted relay can carry traffic according to service access.
+[Agent Swarm](/docs/guides/swarm) delegates tasks to selected members and returns results to the main chat. [Device Link](/docs/guides/device-link) lets an agent run commands and transfer files on an authorized computer without starting another agent there.
+
+## How Goswarm chooses a connection
+
+Clients gather LAN, IPv6 and STUN candidates. Native apps explore UDP and TCP paths; browsers use WebRTC. A verified LAN path takes priority. Otherwise Goswarm compares direct and authorized relay paths using the time it takes the paired computer to respond.
 
 An optional Go probe provides TCP/UDP discovery on one public port. Its endpoints are published by the connection service. [Connection strategy](/docs/guides/connections).
 
@@ -35,4 +38,4 @@ Providers map native agent interfaces to shared session, message, model and atta
 
 ## Deployment options
 
-Use the official service to manage accounts and devices, or deploy your own Worker with the same clients, connection protocol and encryption. [Self-host Goswarm](/docs/self-hosting).
+Use the official service to sync devices through an account or [host your own service](/docs/self-hosting) with the same clients and encryption protocol.

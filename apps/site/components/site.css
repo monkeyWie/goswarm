@@ -1162,100 +1162,6 @@
   margin: 0 0 25px;
   padding-right: 35px;
 }
-.download-web {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 30px;
-  padding: 35px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-.download-web h2 {
-  font-size: 25px;
-  font-weight: 550;
-  letter-spacing: -0.6px;
-}
-.download-web p {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.85;
-  max-width: 650px;
-}
-.release-notice {
-  display: flex;
-  gap: 20px;
-  padding-block: 35px 0;
-  align-items: flex-start;
-}
-.release-notice > .site-tag {
-  margin-top: 4px;
-}
-.release-notice h2 {
-  font-size: 15px;
-  margin: 0;
-  font-weight: 550;
-}
-.release-notice p {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.85;
-  margin-bottom: 0;
-  max-width: 800px;
-}
-.release-notice .site-actions {
-  margin-top: 16px;
-  gap: 20px;
-}
-.download-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 18px;
-}
-.download-grid article {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 27px;
-}
-.download-grid h2 {
-  font-size: 22px;
-  font-weight: 550;
-  letter-spacing: -0.5px;
-  margin: 19px 0 7px;
-}
-.download-grid p {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.9;
-}
-.download-grid .download-arch {
-  font-size: 10px;
-  margin-bottom: 17px;
-}
-.download-grid .site-text-link {
-  font-size: 11px;
-  margin-top: 8px;
-}
-.download-source {
-  background: var(--surface);
-}
-.download-help {
-  padding-bottom: 90px;
-}
-.download-help h2 {
-  font-size: 24px;
-  font-weight: 550;
-}
-.download-help > p:not(.measurement-note) {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.9;
-  max-width: 720px;
-}
-.download-help .measurement-note {
-  margin-top: 30px;
-}
 @media (prefers-color-scheme: dark) {
   :root:not(.light) .site-shell {
     --site-green: var(--fg);
@@ -1377,15 +1283,6 @@
   }
   .site-mobile-menu {
     display: block;
-  }
-  .site-mobile-menu summary {
-    list-style: none;
-    display: flex;
-    cursor: pointer;
-    padding: 5px;
-  }
-  .site-mobile-menu summary::-webkit-details-marker {
-    display: none;
   }
   .site-mobile-menu nav {
     position: absolute;
@@ -1759,24 +1656,6 @@
   .faq-section summary {
     font-size: 12px;
   }
-  .download-web {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 25px;
-  }
-  .download-web h2 {
-    font-size: 23px;
-  }
-  .release-notice {
-    flex-direction: column;
-    gap: 12px;
-  }
-  .download-grid {
-    grid-template-columns: 1fr;
-  }
-  .download-help {
-    padding-bottom: 55px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .site-shell *,
@@ -1786,11 +1665,6 @@
   }
 }
 
-.site-shell .site-language-link {
-  font-size: 12px;
-  white-space: nowrap;
-  color: var(--muted);
-}
 .site-shell .site-header-actions {
   gap: 14px;
 }
@@ -2048,39 +1922,6 @@
   text-underline-offset: 4px;
 }
 
-.download-assets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 20px;
-}
-.download-assets .button {
-  font-size: 12px;
-  padding: 10px 12px;
-}
-.download-size,
-.download-unavailable {
-  color: var(--muted-foreground, #808080);
-  font-size: 12px;
-}
-.hosting-downloads,
-.download-grid article[id] {
-  scroll-margin-top: 90px;
-}
-.hosting-downloads h2 {
-  font-size: clamp(28px, 4vw, 48px);
-  letter-spacing: -0.04em;
-  margin: 0;
-}
-.hosting-downloads > p {
-  color: var(--muted);
-}
-.hosting-downloads .download-assets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .site-shell .button,
   .site-shell .site-nav a,
@@ -2134,11 +1975,7 @@
   max-width: 880px;
 }
 .pricing-card.featured {
-  background: linear-gradient(
-    155deg,
-    var(--surface),
-    var(--bg) 65%
-  );
+  background: linear-gradient(155deg, var(--surface), var(--bg) 65%);
   border-color: var(--border);
 }
 .pricing-card {
@@ -2248,8 +2085,17 @@ html.dark:has(.account-page) {
   margin: 0;
   gap: 12px;
 }
-.site-header-actions .site-language-link,
-.site-header-actions .site-theme-button {
+.site-header summary {
+  cursor: pointer;
+  list-style: none;
+}
+.site-header summary::-webkit-details-marker {
+  display: none;
+}
+.site-header-actions .site-github,
+.site-header-actions .site-language summary,
+.site-header-actions .site-theme-button,
+.site-mobile-menu > summary {
   display: grid;
   place-items: center;
   color: var(--fg);
@@ -2258,17 +2104,60 @@ html.dark:has(.account-page) {
   border: 0;
   border-radius: 9px;
 }
-.studio-web {
+
+.site-language,
+.site-features {
+  position: relative;
+  align-self: center;
+}
+.site-features summary {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 14px;
-  border: 1px solid var(--edge);
-  border-radius: 11px;
-  font-weight: 550;
-  white-space: nowrap;
+  gap: 5px;
+  color: color-mix(in srgb, var(--fg) 78%, transparent);
+  font-weight: 500;
+  padding: 8px 0;
 }
-.studio-web:hover,
+.site-features[open] summary svg {
+  transform: rotate(180deg);
+}
+.site-features div {
+  left: -20px;
+}
+.site-language div {
+  right: 0;
+}
+.site-language div,
+.site-features div {
+  position: absolute;
+  top: calc(100% + 10px);
+  min-width: 174px;
+  background: var(--surface);
+  border-radius: 13px;
+  padding: 7px;
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 34px #0002;
+}
+.site-nav .site-features a {
+  display: block;
+}
+.site-language-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--fg);
+}
+.site-language-link,
+.site-nav .site-features a {
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+.site-features a:hover,
+.site-github:hover,
+.site-language[open] summary,
+.site-language summary:hover,
+.site-language-link:focus-visible,
 .site-language-link:hover {
   background: var(--hover);
 }
@@ -2346,10 +2235,7 @@ html.light .site-shell .page-intro:before {
 }
 .pricing-card,
 .pricing-card.featured,
-.download-grid article,
-.download-grid .download-source,
-.selfhost-row,
-.release-notice {
+.selfhost-row {
   position: relative;
   background: linear-gradient(155deg, var(--surface), var(--bg));
   border: 1px solid var(--border);
@@ -2369,8 +2255,7 @@ html.light .site-shell .page-intro:before {
 .pricing-card li:not(.plan-unavailable) svg {
   color: #47964e;
 }
-.pricing-card .button,
-.site-shell .download-assets .button {
+.pricing-card .button {
   border-radius: 11px;
   min-height: 44px;
   font-size: 14px;
@@ -2391,72 +2276,6 @@ html.light .site-shell .page-intro:before {
 .pricing-status {
   text-align: center;
 }
-.release-notice {
-  padding: 18px 24px;
-  gap: 16px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.release-notice > div {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.release-notice .site-actions {
-  margin: 0 0 0 auto;
-}
-.release-notice p,
-.release-notice > .site-tag {
-  margin: 0;
-}
-.release-notice + .site-section {
-  padding: 18px 0 56px;
-  margin-top: 0;
-}
-.download-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: stretch;
-}
-.download-grid article {
-  padding: 26px;
-  min-width: 0;
-}
-.download-grid h2 {
-  font-size: 25px;
-}
-.download-grid p,
-.download-grid .download-arch,
-.release-notice p,
-.release-notice .site-text-link {
-  font-size: 14px;
-  line-height: 1.55;
-}
-.download-grid .download-arch {
-  display: inline;
-  margin-right: 12px;
-}
-.download-grid .download-assets {
-  display: grid;
-  gap: 8px;
-}
-.download-grid .download-assets .button {
-  justify-content: flex-start;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.download-grid .download-size {
-  margin-left: auto;
-  color: var(--muted);
-}
-.site-shell .hosting-downloads {
-  padding: 42px 0;
-  border-block: 1px solid var(--border);
-}
-.site-shell .download-web {
-  margin: 42px auto;
-}
 .site-shell .site-footer {
   padding-top: 50px;
 }
@@ -2469,11 +2288,6 @@ html.light .site-shell .page-intro:before {
   }
   .site-header-actions {
     margin-left: auto;
-  }
-  .site-mobile-menu summary {
-    list-style: none;
-    cursor: pointer;
-    display: flex;
   }
   .site-mobile-menu nav {
     position: absolute;
@@ -2491,8 +2305,20 @@ html.light .site-shell .page-intro:before {
   .site-mobile-menu nav a {
     padding: 10px;
   }
-  .download-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .site-mobile-menu nav summary {
+    display: flex;
+    padding: 10px;
+    align-items: center;
+  }
+  .site-mobile-menu nav summary svg {
+    margin-inline-start: auto;
+  }
+  .site-mobile-menu nav details[open] svg {
+    transform: rotate(180deg);
+  }
+  .site-mobile-menu nav details div {
+    display: grid;
+    padding-left: 16px;
   }
 }
 @media (max-width: 740px) {
@@ -2507,24 +2333,10 @@ html.light .site-shell .page-intro:before {
   .site-header .brand svg {
     width: 30px;
   }
-  .site-header-actions {
+  .site-shell .site-header-actions {
     gap: 4px;
   }
-  .studio-web {
-    display: none;
-  }
-  .release-notice > div {
-    display: grid;
-    gap: 6px;
-    flex-basis: 100%;
-  }
-  .release-notice .site-actions {
-    margin: 0;
-  }
-  .release-notice {
-    gap: 10px;
-  }
-  .download-grid,
+
   .pricing-cards {
     grid-template-columns: 1fr;
   }
@@ -2537,23 +2349,50 @@ html.light .site-shell .page-intro:before {
   .plan-intro p {
     margin-top: 14px;
   }
-  .download-grid article {
-    padding: 22px;
-  }
 }
 
-.linux-options summary {
+.site-shell .docker-command {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.docker-command code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font:
+    13px/1.65 ui-monospace,
+    monospace;
+  user-select: all;
+}
+.site-shell .docker-command button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: none;
   cursor: pointer;
-  color: var(--muted);
-  font-size: 14px;
-  padding: 8px 0;
+  color: var(--bg);
+  background: var(--fg);
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  flex: none;
+  min-width: 116px;
+  min-height: 44px;
+  padding: 0 14px;
 }
-.linux-options .button {
-  width: 100%;
-  margin-top: 8px;
+.site-shell .docker-command button:hover {
+  opacity: 0.86;
 }
-@media (min-width: 741px) {
-  .download-grid article[id] p:not(.download-arch) {
-    min-height: 4.65em;
+@media (max-width: 700px) {
+  .site-shell .docker-command {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

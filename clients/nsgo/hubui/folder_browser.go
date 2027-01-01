@@ -8,6 +8,7 @@ import (
 
 	"github.com/monkeyWie/goswarm/clients/nsgo/hubui/locales"
 	"github.com/monkeyWie/goswarm/internal/control"
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -40,7 +41,7 @@ type folderBrowser struct {
 	target, agent, home, parent, cursor string
 	windows                             bool
 	input, query, confirmed, problem    *core.Signal[string]
-	highlight                           *core.Signal[string]
+	highlight, up                       *core.Signal[string]
 	visible                             []core.ViewToken
 	rows                                *core.Signal[[]Object]
 	matches                             *core.Memo[[]Object]
@@ -60,6 +61,7 @@ type folderChoice struct {
 	back, close                   func()
 	use                           func(string)
 	extra                         core.Node
+	projects                      *projectPicker
 }
 
 func (s *State) browseFolder(cx *core.Scope, d ui.Dialog, choice folderChoice) core.Node {
@@ -69,10 +71,13 @@ func (s *State) browseFolder(cx *core.Scope, d ui.Dialog, choice folderChoice) c
 	b := &folderBrowser{s: s, cx: cx, ctx: ctx, target: target, agent: agent,
 		windows: str(s.networkDevice(target), "platform") == "windows",
 		input:   core.NewSignal(cx, "~/"), query: core.NewSignal(cx, ""), confirmed: core.NewSignal(cx, ""), problem: core.NewSignal(cx, ""),
-		highlight: core.NewSignal(cx, ""), rows: core.NewSignalFunc(cx, []Object(nil), nil), loading: core.NewSignal(cx, false)}
+		highlight: core.NewSignal(cx, ""), up: core.NewSignal(cx, ""), rows: core.NewSignalFunc(cx, []Object(nil), nil), loading: core.NewSignal(cx, false)}
 	b.matches = core.NewMemoFunc(cx, func() []Object {
 		q, dirs := strings.ToLower(b.query.Get()), b.rows.Get()
 		if q == "" {
+			if parent := b.up.Get(); parent != "" {
+				return append([]Object{{"name": "..", "path": parent}}, dirs...)
+			}
 			return dirs
 		}
 		var matches []Object
@@ -91,32 +96,110 @@ func (s *State) browseFolder(cx *core.Scope, d ui.Dialog, choice folderChoice) c
 		b.parent, _ = folderQuery(input, "", b.windows)
 	}
 	b.read("")
+	if p := choice.projects; p != nil {
+		projects := core.NewSignal(cx, false)
+		return core.Show{When: p.manual.Get, Then: func(cx *core.Scope) core.Node {
+			return p.editorDialog(cx, d, choice.close)
+		}, Else: func(cx *core.Scope) core.Node {
+			return b.picker(cx, d, choice, projects)
+		}}
+	}
+	return b.picker(cx, d, choice, nil)
+}
+
+// Keep both modes in one dialog. Only the active editor owns focus and keys.
+func (b *folderBrowser) picker(cx *core.Scope, d ui.Dialog, choice folderChoice, projects *core.Signal[bool]) core.Node {
 	l := locales.For(cx)
-	h := choose(ui.Touch(cx), core.Points(44), 40)
-	back := labelledIconButton(cx, "back-to-projects", l.NavigateBack(), lucide.ArrowLeft, choice.back).(core.View)
-	back.Style.Width, back.Style.Height, back.Style.MinHeight, back.Style.Padding = core.Pt(h), core.Pt(h), core.Pt(h), core.All(0)
+	h := choose(ui.Touch(cx), core.Points(44), 36)
 	confirm := func() {
 		if b.ready() {
 			choice.use(b.confirmed.GetUntracked())
 		}
 	}
-	use := button(cx, "folder-use", choice.label, nil, "outline", confirm).(core.View)
+	inProjects := func() bool { return projects != nil && projects.Get() }
+	var heading core.Node
+	if projects != nil {
+		heading = destinationTabs(cx, projects)
+		d.LabelFunc = func() string { return choose(inProjects(), l.HomeChooseProject(), l.WorkingDirectory()) }
+	} else if choice.back != nil {
+		heading = row(labelledIconButton(cx, "back-to-projects", l.NavigateBack(), lucide.ArrowLeft, choice.back), label(cx, l.ChooseProjectFolder(), 15, false))
+	} else {
+		heading = label(cx, l.WorkingDirectory(), 15, false)
+	}
+	top := row(heading, spacer()).(core.View)
+	if !ui.Touch(cx) {
+		top.Children = append(top.Children, dialogCloseButton(cx, "destination-close", choice.close))
+	}
+	tools := core.Show{When: inProjects, Then: func(cx *core.Scope) core.Node {
+		return choice.projects.searchBar(cx, choice.close, nil)
+	}, Else: func(cx *core.Scope) core.Node {
+		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, choice.close)
+		return b.pathBar(cx, confirm)
+	}}
+	size := func() core.Style {
+		room := cx.Env().Window().Height - cx.Env().KeyboardHeight()
+		return core.Style{Height: core.Pt(min(220, max(2*h, room*.34))), MinHeight: core.Pt(0)}
+	}
+	body := core.Show{When: inProjects, Then: func(cx *core.Scope) core.Node {
+		return core.Group{choice.projects.projectsView(cx, size), choice.projects.loadFeedback()}
+	}, Else: func(cx *core.Scope) core.Node {
+		return core.Group{core.View{StyleFunc: size, Children: []core.Node{b.results(cx, h)}}, choice.extra}
+	}}
+	use := button(cx, "folder-use", choice.label, nil, "primary", confirm).(core.View)
 	use.Style.Height, use.Style.MinHeight, use.Style.CornerRadius = core.Pt(h), core.Pt(h), 8
 	use.Disabled = func() bool { return !b.ready() }
-	path := editorInput{TestID: "new-session-cwd", Label: l.FolderPath(), Placeholder: l.FolderPath(), Value: b.input.Get, OnChange: b.change, Disabled: b.busy, AutoFocus: cx.Env().Desktop(), NoAutoCorrect: true,
+	folders := b.folderActions(cx, h, use)
+	footer := core.Show{When: inProjects, Then: func(cx *core.Scope) core.Node {
+		newProject := button(cx, "choose-other-folder", l.NewProject(), lucide.FolderPlus, "ghost", choice.projects.editor.start).(core.View)
+		newProject.Style.MinHeight, newProject.Style.Padding, newProject.Style.Gap = core.Pt(h), core.Symmetric(0, (h-16)/2), (h-16)/2+4
+		return row(newProject, spacer())
+	}, Else: func(*core.Scope) core.Node { return folders }}
+	d.Style.Width, d.Style.Padding, d.Style.Gap, d.Style.CornerRadius = core.Pt(560), core.All(14), 8, 16
+	d.ContentStyle = core.Style{Gap: 8, Padding: core.All(12)}
+	d.Children = []core.Node{body}
+	d.Footer = []core.Node{core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Borders: core.Edges{Top: 1}, Padding: core.Edges{Top: 10}},
+		StyleFunc: func() core.Style { return core.Style{BorderColor: palette(cx).border} }, Children: []core.Node{footer}}}
+	header := core.View{Style: core.Style{Gap: 12, FlexShrink: core.NoShrink}, Children: []core.Node{top, tools}}
+	return modalWithHeader(cx, d, header)
+}
+
+func destinationTabs(cx *core.Scope, projects *core.Signal[bool]) core.Node {
+	l := locales.For(cx)
+	tab := func(id, title string, icon func() *core.SVG, project bool) base.Tab {
+		active := func() bool { return projects.Get() == project }
+		return base.Tab{TestID: id, Label: title, Selected: active, OnPress: func(core.PressEvent) { projects.Set(project) },
+			Style: core.Style{Direction: core.Row, Gap: 7, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				MinHeight: core.Pt(choose(ui.Touch(cx), core.Points(44), 32)), Padding: core.Symmetric(0, 14), CornerRadius: 8},
+			StyleFunc: func() core.Style {
+				c, st := palette(cx), pressStyle(cx)
+				st.Color = c.mutedText
+				if active() {
+					st.Color, st.Background = c.foreground, c.elevated
+					st.Hover, st.Active = nil, nil
+					st.Shadows = []core.BoxShadow{ui.Shadow(0, 1, 3, 0, ui.Black(.12))}
+				}
+				return st
+			},
+			Children: []core.Node{glyph(cx, icon, 15), core.Text{Content: title, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}}}}
+	}
+	return base.Tabs{TestID: "destination-tabs", Label: l.WorkingDirectory(),
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.All(3), CornerRadius: 11},
+		StyleFunc: func() core.Style { return core.Style{Background: palette(cx).muted} },
+		Children:  []core.Node{tab("home-directory", l.FolderResults(), lucide.Folder, false), tab("home-project", l.Projects(), lucide.Folders, true)}}
+}
+
+func (b *folderBrowser) pathBar(cx *core.Scope, confirm func()) core.Node {
+	path := editorInput{Ref: &b.pathField, TestID: "new-session-cwd", Label: locales.For(cx).FolderPath(),
+		Value: b.input.Get, OnChange: b.change, Disabled: b.busy, AutoFocus: cx.Env().Desktop(),
 		OnSubmit: func(v string) {
 			if v == b.input.GetUntracked() {
 				confirm()
 			}
-		}, Style: core.Style{Width: core.Pt(0), FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(h), FontSize: 16, CornerRadius: 6, Padding: core.Edges{Right: 4}},
-		StyleFunc: func() core.Style {
-			return textInputStyle(cx).Merge(core.Style{Hover: &core.Style{Background: palette(cx).muted}})
 		}}
 	keyboard := cx.Env().Desktop() || cx.Env().OS() == core.OSWeb
 	var bindings core.Node
 	if keyboard {
 		focused, composing := core.NewSignal(cx, false), core.NewSignal(cx, false)
-		path.Ref = &b.pathField
 		path.OnFocus = func() { focused.Set(true) }
 		path.OnBlur = func() { focused.Set(false); composing.Set(false); b.highlight.Set("") }
 		path.OnCompositionChange = func(c core.Composition) { composing.Set(c.Composing) }
@@ -143,15 +226,7 @@ func (s *State) browseFolder(cx *core.Scope, d ui.Dialog, choice folderChoice) c
 			return nil
 		}}
 	}
-	header := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{back, path, use, bindings}}
-	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, choice.close)
-	d.Style.Width, d.Style.Padding, d.Style.Gap = core.Pt(540), core.All(12), 10
-	d.Children = []core.Node{b.results(cx, h)}
-	d.Footer = []core.Node{b.createFolder(cx, h)}
-	if choice.extra != nil {
-		d.Children = append(d.Children, choice.extra)
-	}
-	return modalWithHeader(cx, d, header)
+	return row(searchField{editorInput: path, filled: true, hideIcon: true, iconInset: projectChoiceInset, clearTo: b.pathBase}, bindings)
 }
 
 func (b *folderBrowser) busy() bool { return b.s.actionPending("new-project-folder:" + b.target) }
@@ -173,7 +248,11 @@ func (b *folderBrowser) moveHighlight(step int) {
 	index = min(len(dirs)-1, max(0, index+step))
 	dir := dirs[index]
 	b.highlight.Set(str(dir, "path"))
-	b.cx.Announce(str(dir, "name"))
+	name := str(dir, "name")
+	if name == ".." {
+		name = locales.For(b.cx).ParentFolder()
+	}
+	b.cx.Announce(name)
 	if !slices.ContainsFunc(b.visible, func(row core.ViewToken) bool { return row.Index == index }) {
 		b.list.ScrollToIndexAt(index, choose(step > 0, float32(1), 0), 0, false)
 	}
@@ -193,12 +272,24 @@ func (b *folderBrowser) change(input string) {
 	b.fillMatches()
 }
 
-func (b *folderBrowser) enter(name string) {
-	input, leaf := b.input.GetUntracked(), b.query.GetUntracked()
-	base := strings.TrimSuffix(input, leaf)
+func (b *folderBrowser) pathBase() string {
+	base := strings.TrimSuffix(b.input.Get(), b.query.Get())
 	if base == "" {
-		base = "~" + choose(b.windows, "\\", "/")
+		return choose(b.windows, "~\\", "~/")
 	}
+	return base
+}
+
+func (b *folderBrowser) enter(name string) {
+	if name == ".." {
+		// Only the host knows its parent path, including drive and share roots.
+		if dir := b.up.GetUntracked(); dir != "" && !b.busy() {
+			sep := choose(b.windows, "\\", "/")
+			b.change(strings.TrimSuffix(dir, sep) + sep)
+		}
+		return
+	}
+	base := b.pathBase()
 	sep := base[len(base)-1:]
 	b.change(base + name + sep)
 }
@@ -223,6 +314,7 @@ func (b *folderBrowser) read(cursor string) {
 	if cursor == "" {
 		b.rows.Set(nil)
 		b.confirmed.Set("")
+		b.up.Set("")
 		b.cursor = ""
 	}
 	b.loading.Set(true)
@@ -262,6 +354,7 @@ func (b *folderBrowser) read(cursor string) {
 				}
 			}
 			b.confirmed.Set(confirmed)
+			b.up.Set(str(page, "parent"))
 			b.cursor = str(page, "nextCursor")
 			dirs := append(slices.Clone(b.rows.GetUntracked()), objects(page["folders"])...)
 			slices.SortFunc(dirs, func(a, c Object) int { return cmp.Compare(str(a, "path"), str(c, "path")) })
@@ -273,9 +366,13 @@ func (b *folderBrowser) read(cursor string) {
 
 func (b *folderBrowser) results(cx *core.Scope, h core.Points) core.Node {
 	l := locales.For(cx)
-	caption := label(cx, l.FolderResults(), 12, true)
-	caption.Style.Padding = core.Edges{Left: (h - 16) / 2, Top: 4, Bottom: 4}
 	list := core.List{TestID: "folder-list", Ref: &b.list, Style: fill, EstimatedSize: h,
+		StyleFunc: func() core.Style {
+			if len(b.rows.Get()) == 0 {
+				return core.Style{MaxHeight: core.Pt(h)}
+			}
+			return core.Style{}
+		},
 		ViewabilityConfig:     core.ViewabilityConfig{ItemVisiblePercentThreshold: 100},
 		OnViewableItemsChange: func(items core.ViewableItems) { b.visible = items.Viewable },
 		Count:                 func() int { return len(b.matches.Get()) },
@@ -297,6 +394,10 @@ func (b *folderBrowser) results(cx *core.Scope, h core.Points) core.Node {
 						b.pathField.Focus()
 					}
 				})).(core.View)
+				if name == ".." {
+					v.TestID, v.Label = "folder-parent", l.ParentFolder()
+					v.Tooltip = tooltipCard(cx, label(cx, l.ParentFolder(), 12, false))
+				}
 				v.Selected = func() bool { return b.highlight.Get() == path }
 				style := v.StyleFunc
 				v.StyleFunc = func() core.Style {
@@ -311,7 +412,8 @@ func (b *folderBrowser) results(cx *core.Scope, h core.Points) core.Node {
 				return v
 			})
 		}}
-	body := core.Show{When: func() bool { return len(b.matches.Get()) > 0 }, Then: func(*core.Scope) core.Node { return list }, Else: func(cx *core.Scope) core.Node {
+	body := core.Show{When: func() bool { return len(b.matches.Get()) > 0 }, Then: func(*core.Scope) core.Node { return list }}
+	empty := core.Show{When: func() bool { return len(b.rows.Get()) == 0 || len(b.matches.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			if b.problem.Get() != "" {
 				return nil
@@ -319,7 +421,9 @@ func (b *folderBrowser) results(cx *core.Scope, h core.Points) core.Node {
 			if b.loading.Get() {
 				return core.View{Style: fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), Children: []core.Node{b.s.loadingRing("folder-loading", l.LoadingFolders(), 16)}}
 			}
-			return emptySearchResults(cx, "folder-empty", choose(b.query.Get() == "", l.NoSubfolders(), l.NoFolderMatches()))
+			title := choose(b.query.Get() == "", l.NoSubfolders(), l.NoFolderMatches())
+			return core.View{TestID: "folder-empty", Style: fill.Merge(core.Style{Gap: 8, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
+				Children: []core.Node{tintedGlyph(lucide.FolderOpen, 28, func() core.Color { return palette(cx).mutedText }), label(cx, title, 13, true)}}
 		})
 	}}
 	failure := core.Show{When: func() bool { return b.problem.Get() != "" }, Then: func(cx *core.Scope) core.Node {
@@ -327,13 +431,10 @@ func (b *folderBrowser) results(cx *core.Scope, h core.Points) core.Node {
 		msg.Style.TextAlign = core.TextAlignCenter
 		return core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexGrow: 1, Padding: core.Symmetric(4, 12)}, Children: []core.Node{msg, button(cx, "folder-retry", l.PreviewRetry(), nil, "ghost", func() { b.read(b.cursor) })}}
 	}}
-	return core.View{Children: []core.Node{caption, core.View{StyleFunc: func() core.Style {
-		room := cx.Env().Window().Height - cx.Env().KeyboardHeight()
-		return core.Style{Height: core.Pt(min(5*h, max(2*h, room*.36)))}
-	}, Children: []core.Node{body, failure}}}}
+	return core.Group{body, empty, failure}
 }
 
-func (b *folderBrowser) createFolder(cx *core.Scope, h core.Points) core.Node {
+func (b *folderBrowser) folderActions(cx *core.Scope, h core.Points, use core.Node) core.Node {
 	l := locales.For(cx)
 	name, adding := core.NewSignal(cx, ""), core.NewSignal(cx, false)
 	notice := core.NewSignal(cx, "")
@@ -375,10 +476,10 @@ func (b *folderBrowser) createFolder(cx *core.Scope, h core.Points) core.Node {
 	newFolder := leftButton(button(cx, "folder-new", l.NewFolder(), lucide.FolderPlus, "ghost", func() { name.Set(""); notice.Set(""); adding.Set(true) })).(core.View)
 	newFolder.Disabled = func() bool { return !b.ready() }
 	newFolder.Style.Height, newFolder.Style.MinHeight, newFolder.Style.Padding, newFolder.Style.Gap = core.Pt(h), core.Pt(h), core.Symmetric(0, (h-16)/2), (h-16)/2+4
-	return core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Borders: core.Edges{Top: 1}, Padding: core.Edges{Top: 6}}, StyleFunc: func() core.Style { return core.Style{BorderColor: palette(cx).border} }, Children: []core.Node{
-		core.Show{When: adding.Get, Else: func(*core.Scope) core.Node { return newFolder }, Then: func(cx *core.Scope) core.Node {
+	return core.View{Children: []core.Node{
+		core.Show{When: adding.Get, Else: func(*core.Scope) core.Node { return row(newFolder, spacer(), use) }, Then: func(cx *core.Scope) core.Node {
 			field := formInput{TestID: "folder-name", Label: l.FolderName(), Placeholder: l.FolderName(), Value: name.Get, OnChange: name.Set, Disabled: b.busy, AutoFocus: true, OnSubmit: func(string) { create() }, Style: projectInputStyle(cx).Merge(core.Style{Width: core.Pt(0), FlexGrow: 1, MinWidth: core.Pt(0)})}
-			ok := busyButton(cx, "folder-create", l.CreateChatAction(), nil, "outline", b.busy, create).(core.View)
+			ok := busyButton(cx, "folder-create", l.CreateChatAction(), nil, "primary", b.busy, create).(core.View)
 			ok.Disabled = func() bool { return !b.ready() || strings.TrimSpace(name.Get()) == "" }
 			ok.Style.Height, ok.Style.MinHeight = core.Pt(h), core.Pt(h)
 			cancel := labelledIconButton(cx, "folder-cancel", l.CancelRemoval(), lucide.X, func() { adding.Set(false); notice.Set("") }).(core.View)

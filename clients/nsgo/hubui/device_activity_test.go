@@ -205,6 +205,9 @@ func testDeviceLinkPanel(t *testing.T, theme string, phone bool) {
 	app.Scroll(list, view.Content.Height)
 	app.Advance(160 * time.Millisecond)
 	app.Find("id:device-dot-build-8-unconfirmed")
+	if got := app.Find("id:" + toggle).Props.Label; !strings.HasSuffix(got, "已完成") {
+		t.Fatal("older unconfirmed operation obscured the latest success", got)
+	}
 	app.Find("id:device-operation-build-10")
 	if globalBounds(app.Find("id:"+toggle)) != header || app.Find(list).Offset.Y <= 0 {
 		t.Fatal("scrolling operations should leave the header in place")
@@ -299,7 +302,12 @@ func TestDeviceLinkLatestOutcome(t *testing.T) {
 		{[]Object{done, offline}, "failed"},
 		{[]Object{offline, offline}, "failed"},
 		{[]Object{offline, {"state": "running"}, done}, "running"},
-		{[]Object{{"state": "unconfirmed"}, done}, "unconfirmed"},
+		{[]Object{{"state": "unconfirmed"}, done}, "completed"},
+		{[]Object{done, {"state": "unconfirmed"}}, "unconfirmed"},
+		{[]Object{{"state": "unconfirmed"}, offline}, "failed"},
+		{[]Object{{"state": "unconfirmed"}, {"state": "running"}, done}, "running"},
+		{[]Object{done, {"state": "unknown"}}, "unconfirmed"},
+		{nil, "unconfirmed"},
 		{[]Object{offline, {"state": "cancelled"}}, "cancelled"},
 	} {
 		if got, _ := operationStatus(l, tc.ops); got != tc.want {

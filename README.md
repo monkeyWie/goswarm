@@ -1,66 +1,55 @@
-<div align="center">
-  <img src="apps/site/app/icon.png" width="88" alt="">
-  <h1>Goswarm</h1>
-  <p>Run coding agents on your computers. Pick up the work from any screen.</p>
-  <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-  <p><a href="https://goswarm.ai/download">Download</a> · <a href="https://goswarm.ai/web">Web app</a> · <a href="https://goswarm.ai/docs">Documentation</a> · <a href="https://github.com/monkeyWie/goswarm/releases">Releases</a></p>
-</div>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/site/public/studio/mark.svg">
+    <img src="scripts/brand/mark.svg" width="42" height="42" align="absmiddle" alt="">
+  </picture>
+  Goswarm
+</h1>
 
-![Goswarm desktop workspace with active tasks and a mobile layout review](docs/images/workspace-en.png)
+<p align="center">A lightweight Agent IDE that brings agents from multiple computers into one session.</p>
 
-Start a change with Codex on your Mac, ask Claude Code on a Linux workstation to review it, and check the result from your phone. Your tools, projects and permissions stay on the computers where you set them up.
+<p align="center">
+  <a href="https://github.com/monkeyWie/goswarm/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/monkeyWie/goswarm/ci.yml?branch=main&amp;style=flat-square&amp;label=CI"></a>
+  <a href="go.mod"><img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/monkeyWie/goswarm?style=flat-square"></a>
+  <a href="LICENSE"><img alt="License MITNC-1.0" src="https://img.shields.io/badge/license-MITNC--1.0-6366f1?style=flat-square"></a>
+</p>
 
-## What you can do
+<p align="center">
+  <a href="https://goswarm.ai/download"><strong>Download</strong></a> ·
+  <a href="https://goswarm.ai/web">Open in web</a> ·
+  <a href="https://goswarm.ai/docs/quick-start">Quick start</a> ·
+  <a href="https://goswarm.ai/docs">Docs</a> ·
+  <a href="README.zh-CN.md">中文</a>
+</p>
 
-| | |
-| --- | --- |
-| **Coordinate agents** | Pick a model and a device for each member. Use `#` to bring a teammate into the conversation. |
-| **Keep track of tasks** | Group sessions by project, pin important work and see which tasks need your input. |
-| **Review on the go** | Inspect diffs, share attachments, respond to approvals and follow terminal output from another screen. |
-| **Preview local services** | Open a development server running on a paired computer without exposing its port publicly. |
-| **Choose your connection** | Connect directly when possible. Use encrypted relay on supported plans or run your own service. |
+[![The same Goswarm session on desktop and phone with tests passing on Mac and Windows](docs/images/workspace-en.png)](https://goswarm.ai/)
 
-Goswarm works with [Codex, Claude Code, Gemini CLI, Cursor, OpenCode, Pi and more](https://goswarm.ai/docs/agents). You can also [connect an ACP agent](https://goswarm.ai/docs/agents/acp).
+## Features
 
-## Get started
-
-1. [Install Goswarm](https://goswarm.ai/download) on the computer that runs your agents. Sign in to the agents you want to use.
-2. Open a project and start a session. To work remotely, pair your phone or [browser](https://goswarm.ai/web) from the device panel.
-3. Keep the host running. Select its session on the paired device to continue.
-
-[Quick start](https://goswarm.ai/docs/quick-start) · [Device pairing](https://goswarm.ai/docs/guides/devices) · [Hosted plans](https://goswarm.ai/pricing)
-
-## How it works
-
-Desktop, mobile and web share a Go + NSGo interface. Hosts connect to local agents through native integrations or ACP. A Go server or Cloudflare Worker handles discovery, pairing and signaling. Paired devices encrypt session traffic end to end, including when a relay forwards it.
-
-[Architecture](https://goswarm.ai/docs/architecture) · [Protocol](docs/platform/protocol.md) · [Privacy](https://goswarm.ai/docs/privacy)
+- **Ready out of the box** — Use Codex, Claude Code, Antigravity, Pi and [other agents](https://goswarm.ai/docs/agents).
+- **Agent Swarm** — Codex plans, Claude Code builds and Antigravity tunes performance in one workspace.
+- **Device Link** — Develop on your Mac. Have your agent test both Windows and Linux builds from one chat.
+- **Remote access** — Scan a QR code or enter a pairing code to resume your session on another device.
+- **Plans and usage** — Check agent quotas and reset times in one panel. Track token usage by device, model or session.
+- **Remote terminal** — Run tests and follow logs in separate tabs. Both keep running when you hide the panel.
+- **Port forwarding** — Preview `localhost` on your phone without opening a public port.
+- **Cross-device search** — Search messages across computers and filter by project, device or agent.
+- **[Qent](sdk/qent/README.md), our P2P engine** — Qent runs natively on Cloudflare Workers, supports QUIC, TCP and WebRTC, and selects routes based on measured latency. Direct and relayed connections are end-to-end encrypted.
 
 ## Self-hosting
 
-Run the standalone Go service with SQLite from the repository root.
-
-```sh
-docker compose -f deploy/service/compose.yaml up -d --build
-```
-
-Alternatively, deploy the Worker with D1 and Durable Objects.
+To manage device connections yourself, deploy Goswarm’s connection service to Cloudflare Workers in one click or run it on your own server. It provides device pairing, encrypted relay and a web console.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm)
 
-Set the same service address on every device. Self-hosting requires no Goswarm account or subscription. Infrastructure and model costs are separate. [Go setup](https://goswarm.ai/docs/self-hosting/go) · [Cloudflare setup](https://goswarm.ai/docs/self-hosting/cloudflare)
+[Cloudflare Worker](https://goswarm.ai/docs/self-hosting/cloudflare) · [Docker](https://goswarm.ai/docs/self-hosting/docker) · [Standalone VPS](https://goswarm.ai/docs/self-hosting/go) · [Connect your devices](https://goswarm.ai/docs/self-hosting/connect)
 
-## Development
+## Architecture and development
 
-Use the Go version in `go.mod`, Node.js 24 and pnpm 10.34.5. See [Contributing](CONTRIBUTING.md) and the [engineering guide](docs/engineering/README.md) for platform requirements and build commands.
+[![NSGo clients, Qent connections, Agent Swarm, Device Link, providers and local storage](apps/site/public/studio/architecture.en.svg)](https://goswarm.ai/docs/architecture)
 
-```sh
-pnpm install --frozen-lockfile
-pnpm check && pnpm test
-GOWORK=off go test ./...
-(cd clients/nsgo && GOWORK=off go test ./...)
-```
+[Local development](https://goswarm.ai/docs/contributing/development) · [Add an agent](https://goswarm.ai/docs/contributing/providers) · [Protocol](docs/platform/protocol.md) · [Contributing](CONTRIBUTING.md) · [Issues](https://github.com/monkeyWie/goswarm/issues) · [Report a vulnerability](SECURITY.md)
 
 ## License
 
-Goswarm is source-available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Section 2 excludes Anthropic, PBC, its affiliates and other defined parties. Independent users may use Claude Code for their own non-Anthropic purposes. Redistributors must preserve the notices and exclusion.
+The [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) excludes Anthropic and the other parties defined in Section 2. Independent users may use Claude Code for their own non-Anthropic purposes.

@@ -609,3 +609,22 @@ func TestProjectFilterSearchAndMultiSelect(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchMatchesProjectNameAndFolder(t *testing.T) {
+	s := State{sessions: []Object{
+		{"id": "one", "deviceId": "mac", "providerId": "a", "title": "untitled", "project": Object{"name": "GoSwarm 控制台"}, "cwd": "/projects/other"},
+		{"id": "two", "deviceId": "win", "providerId": "a", "title": "work", "cwd": `C:\projects\goswarm`},
+		{"id": "three", "deviceId": "mac", "providerId": "b", "title": "work", "cwd": "/goswarm/internal"},
+	}}
+	s.sessionSearch = "  GosWARM "
+	if n := len(s.filteredSessions()); n != 2 {
+		t.Fatalf("matched %d", n)
+	}
+	s.filters.Devices = map[string]bool{"mac": true}
+	if got := s.filteredSessions(); len(got) != 1 || str(got[0], "id") != "one" {
+		t.Fatal(got)
+	}
+	if got := s.matchCatalogue(sessionFilters{}, "控制台"); len(got) != 1 {
+		t.Fatal(got)
+	}
+}

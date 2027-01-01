@@ -25,6 +25,12 @@ func (h *Handle) ApplyHistory(ctx context.Context, k persistence.Session, p pers
 	}
 	defer tx.Rollback()
 	args := []any{k.Env, k.Provider, k.ID}
+	if k.Env == "@observed" {
+		var removed bool
+		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM removed_sessions WHERE provider=? AND session=?)", k.Provider, k.ID).Scan(&removed); err != nil || removed {
+			return err
+		}
+	}
 	if k.Env == "local" {
 		var managed bool
 		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM history_heads WHERE env='@managed' AND provider=? AND session=?)", k.Provider, k.ID).Scan(&managed); err != nil {
@@ -99,10 +105,13 @@ func (h *Handle) ApplyHistory(ctx context.Context, k persistence.Session, p pers
 				id, _ := r.Value["id"].(string)
 				text, _ := r.Value["text"].(string)
 				turn := strings.TrimPrefix(r.Turn, "id:")
-				if k.Env == "@managed" {
+				if hostHistory(k.Env) {
 					turn = r.Turn
 				}
 				_, err = tx.ExecContext(ctx, "INSERT INTO message_anchors VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(env,provider,session,turn,item) DO UPDATE SET row_id=excluded.row_id,preview=excluded.preview,position=excluded.position", k.Env, k.Provider, k.ID, r.Turn, r.Item, turn+"|"+id, persistence.Snippet(text), r.Position)
+				if err == nil && hostHistory(k.Env) && strings.TrimSpace(text) != "" {
+					err = indexHostPrompt(ctx, tx, k, r, text)
+				}
 			} else {
 				// Changes from user to another role are rare. An empty DELETE touches no rows.
 				_, err = tx.ExecContext(ctx, "DELETE FROM message_anchors WHERE "+sessionWhere+" AND turn=? AND item=?", k.Env, k.Provider, k.ID, r.Turn, r.Item)

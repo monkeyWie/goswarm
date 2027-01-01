@@ -1,0 +1,74 @@
+---
+title: Docker 一行启动
+description: 用 Docker Run 启动 Goswarm 连接服务，配置端口和 HTTPS，连接电脑、手机和浏览器。Compose 可选。
+---
+
+镜像内含 Web 控制台、设备配对和信令服务、加密中继与 SQLite。项目和 Agent 仍在你的电脑上。只需能运行 Linux 容器的 Docker 主机。Docker 自动选择 amd64、arm64、386 或 ARMv7。
+
+## 1. 启动服务
+
+以下命令会在主机所有网卡上发布端口，适合可信局域网。公网主机请先阅读第 3 步，限制 HTTP 入口。
+
+```sh
+docker run -d --name goswarm-server --restart unless-stopped -p 26330-26332:26330-26332/tcp -p 26331-26332:26331-26332/udp -v goswarm-data:/data liwei2633/goswarm-server:latest
+```
+
+`latest` 跟随正式版。固定版本时，改用 Docker Hub 已发布的 `vX.Y.Z` 标签。若镜像尚未发布，可在完整源码仓库根目录运行 `docker build -f deploy/service/Dockerfile -t goswarm-server:local .`，再把上面命令末尾的镜像名换成 `goswarm-server:local`。再次启动已有容器用 `docker start goswarm-server`。
+
+## 2. 验证启动
+
+```sh
+docker ps --filter name=goswarm-server
+curl -fsS http://127.0.0.1:26330/healthz
+curl -fsS http://127.0.0.1:26330/p2p/v1/config
+```
+
+两次请求应成功，第二次返回 JSON。本机打开 `http://localhost:26330/` 应跳转到 `/chat/`。启动异常时运行 `docker logs --tail 50 goswarm-server`，检查端口冲突和数据卷写权限。
+
+## 3. 选择要开放的端口
+
+| 端口 | 用途 | 访问方式 |
+| --- | --- | --- |
+| 26330/TCP | 控制台、配对、信令、WebSocket 中继 | 可信局域网可直接测试，公网经 HTTPS 和 WSS 代理 |
+| 26331/UDP 和 TCP | STUN 探测设备的网络地址 | 使用内置探测时，两种协议直接转发 |
+| 26332/UDP 和 TCP | 原生客户端的 QUIC 和 TLS/TCP 中继 | 使用原生中继时，两种协议直接转发 |
+
+使用同机反向代理时，把第一段 TCP 映射换成 `-p 127.0.0.1:26330:26330/tcp -p 26331-26332:26331-26332/tcp`。将域名指向主机，用下面的 Caddy 配置为所有路径代理 HTTPS 和 WebSocket。开放 443/TCP，并按证书验证方式放行 80/TCP。
+
+```text
+go.example.com {
+    reverse_proxy 127.0.0.1:26330
+}
+```
+
+公网使用 26331 和 26332 时，让节点域名直接解析到主机，防火墙和云安全组放行对应端口。HTTP 反向代理只能处理控制入口。在 NAT 后或端口映射不同时，按实际对外地址创建 `config.json`。
+
+```json
+{
+  "services": {
+    "control": { "enable": true },
+    "stun": { "publicAddress": "node.example.com:26331" },
+    "relay": { "native": { "publicAddress": "node.example.com:26332" } }
+  }
+}
+```
+
+在镜像名前加入 `-v "$PWD/config.json:/config.json:ro"`。已有容器可在[备份](/docs/self-hosting/operations)后停止并移除容器，保留 `goswarm-data` 卷，按新参数重新创建。镜像使用 UID 65532，需能读配置并写入 `/data`。
+
+## 4. 在 Goswarm 里使用
+
+在运行 Agent 的电脑打开 **设置 → 连接 → 配置服务**，保存 `https://go.example.com`。局域网原生端测试可填主机地址，例如 `http://192.168.1.10:26330`。打开 **远程访问**，在另一台电脑或手机使用相同服务地址，扫码或输入配对码并批准。浏览器直接打开 `https://go.example.com/chat/`。
+
+[逐端设置、配对和验证会话](/docs/self-hosting/connect)
+
+## 可选的 Docker Compose
+
+需要把构建、端口和配置文件一起维护时，在仓库根目录运行以下命令。Compose 会从源码构建，挂载 `deploy/service/config.json`，并使用自己的 `device-data` 卷。已有单容器部署时，请先备份并显式复用原卷，避免启动空数据库。
+
+```sh
+docker compose -f deploy/service/compose.yaml config -q
+docker compose -f deploy/service/compose.yaml up -d --build
+docker compose -f deploy/service/compose.yaml ps
+```
+
+修改宿主机端口可设置 `GOSWARM_HTTP_PORT`、`GOSWARM_TCP_PORT`、`GOSWARM_UDP_PORT` 和 `GOSWARM_NATIVE_PORT`。同步更新连接地址、代理和防火墙。升级时[保留原卷和服务身份](/docs/self-hosting/operations)。

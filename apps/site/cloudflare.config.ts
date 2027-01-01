@@ -14,6 +14,11 @@ export default defineConfig({
     triggers: [triggers.scheduled({ schedule: "17 * * * *" })],
     env: {
       ASSETS: bindings.assets(),
+      ...(process.env.GOSWARM_RELEASE_BUCKET
+        ? {
+            RELEASES: bindings.r2({ name: process.env.GOSWARM_RELEASE_BUCKET }),
+          }
+        : {}),
       DB: bindings.d1(),
       ROOMS: bindings.durableObject({
         worker: "goswarm",

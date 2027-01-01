@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+func probeDelay(ctx context.Context, d time.Duration) error {
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func TestSingleOpenButSilentPathIsWithdrawnAfterTwoPeerChecks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var silent atomic.Bool
@@ -88,7 +97,7 @@ func TestPathPoolRanksLatencyAndRecoversFromTimeouts(t *testing.T) {
 	})
 	defer pool.Close()
 	slow := &peer{name: "Relay · WebSocket", delay: 80 * time.Millisecond}
-	node := &peer{name: "Relay · WSS", delay: time.Millisecond}
+	node := &peer{name: "Relay · WSS", delay: 35 * time.Millisecond}
 	direct := &peer{name: "P2P · WebRTC", delay: 10 * time.Millisecond}
 	expect := func(want *peer) {
 		t.Helper()
@@ -117,6 +126,92 @@ func TestPathPoolRanksLatencyAndRecoversFromTimeouts(t *testing.T) {
 	direct.fail.Store(false)
 	pool.Check()
 	expect(direct)
+}
+
+func TestPathPoolComparesMeasuredDirectAndRelayLatency(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		direct, tcp, quic int
+		want              string
+	}{
+		{"fast links allow jitter", 90, 8, 13, "Relay · QUIC"},
+		{"fast links cap jitter", 90, 8, 14, "Relay · TCP"},
+		{"direct faster", 18, 20, 21, "P2P · WebRTC"},
+		{"direct ties best relay", 20, 20, 22, "P2P · WebRTC"},
+		{"close relays prefer QUIC", 90, 20, 23, "Relay · QUIC"},
+		{"inclusive threshold", 90, 40, 50, "Relay · QUIC"},
+		{"outside threshold", 90, 40, 51, "Relay · TCP"},
+		{"QUIC cannot leapfrog direct", 22, 20, 23, "Relay · TCP"},
+		{"TCP substantially faster", 90, 20, 45, "Relay · TCP"},
+		{"slow links have bounded preference", 400, 200, 221, "Relay · TCP"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, first := range []string{"P2P · WebRTC", "Relay · TCP", "Relay · QUIC"} {
+				synctest.Test(t, func(t *testing.T) {
+					delays := map[string]time.Duration{
+						"P2P · WebRTC": time.Duration(tc.direct) * time.Millisecond,
+						"Relay · TCP":  time.Duration(tc.tcp) * time.Millisecond,
+						"Relay · QUIC": time.Duration(tc.quic) * time.Millisecond,
+					}
+					pool := NewPathPool(t.Context(), PathOps[string]{
+						Name:   func(p string) string { return p },
+						Probe:  func(_ context.Context, p string) error { time.Sleep(delays[p]); return nil },
+						Select: func(context.Context, string, uint64) error { return nil },
+						Close:  func(string) {},
+					})
+					defer pool.Close()
+					pool.Add(t.Context(), first, delays[first])
+					for p, d := range delays {
+						if p != first {
+							pool.Add(t.Context(), p, d)
+						}
+					}
+					pool.Seal()
+					for range 3 {
+						time.Sleep(9 * time.Second)
+						synctest.Wait()
+						if got := pool.Active(); got != tc.want {
+							t.Fatalf("first %s, got %s, want %s", first, got, tc.want)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestSlowerBackgroundDirectDoesNotReplaceRelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var pool *PathPool[string]
+		var attempts atomic.Int32
+		pool = NewPathPool(t.Context(), PathOps[string]{
+			Name: func(p string) string { return p },
+			Probe: func(_ context.Context, p string) error {
+				if p == "P2P · QUIC" {
+					time.Sleep(90 * time.Millisecond)
+				} else {
+					time.Sleep(15 * time.Millisecond)
+				}
+				return nil
+			},
+			Select: func(context.Context, string, uint64) error { return nil },
+			Close:  func(string) {},
+			Recover: func(ctx context.Context, directOnly bool) {
+				if directOnly {
+					attempts.Add(1)
+					pool.Add(ctx, "P2P · QUIC", 90*time.Millisecond)
+				}
+			},
+		})
+		defer pool.Close()
+		pool.Add(t.Context(), "Relay · QUIC", 15*time.Millisecond)
+		pool.Seal()
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		if attempts.Load() != maxUpgradeAttempts || pool.Active() != "Relay · QUIC" {
+			t.Fatalf("attempts=%d active=%s", attempts.Load(), pool.Active())
+		}
+	})
 }
 
 func TestSelectionWindowReleasesOtherPeersAfterPendingCalls(t *testing.T) {
@@ -150,6 +245,7 @@ func TestSelectionWindowReleasesOtherPeersAfterPendingCalls(t *testing.T) {
 		add(idle)
 		time.Sleep(25 * time.Second)
 		add(direct)
+		synctest.Wait()
 		if pool.Active() != direct {
 			t.Fatal("late direct peer did not win inside the window")
 		}
@@ -347,8 +443,15 @@ func TestPathPoolNetworkChangeTriggersImmediateUpgrade(t *testing.T) {
 		netKey.Store("wifi-a")
 		var pool *PathPool[*peer]
 		pool = NewPathPool(t.Context(), PathOps[*peer]{
-			Name:       func(p *peer) string { return p.name },
-			Probe:      func(context.Context, *peer) error { return nil },
+			Name: func(p *peer) string { return p.name },
+			Probe: func(_ context.Context, p *peer) error {
+				if p == relay {
+					time.Sleep(20 * time.Millisecond)
+				} else {
+					time.Sleep(5 * time.Millisecond)
+				}
+				return nil
+			},
 			Select:     func(context.Context, *peer, uint64) error { return nil },
 			Close:      func(*peer) {},
 			NetworkKey: func() string { return netKey.Load().(string) },
@@ -384,7 +487,7 @@ func TestPathPoolPrefersQUICOverWebRTCWithoutFlapping(t *testing.T) {
 		var selects atomic.Int32
 		pool := NewPathPool(t.Context(), PathOps[*peer]{
 			Name:   func(p *peer) string { return p.name },
-			Probe:  func(context.Context, *peer) error { return nil },
+			Probe:  func(ctx context.Context, _ *peer) error { return probeDelay(ctx, 20*time.Millisecond) },
 			Select: func(context.Context, *peer, uint64) error { selects.Add(1); return nil },
 			Close:  func(*peer) {},
 		})
@@ -417,7 +520,7 @@ func TestPathPoolPrefersNativeRelaysOverWebSocketUnlessMuchSlower(t *testing.T) 
 		quic := &peer{name: "Relay · QUIC"}
 		pool := NewPathPool(t.Context(), PathOps[*peer]{
 			Name:   func(p *peer) string { return p.name },
-			Probe:  func(context.Context, *peer) error { return nil },
+			Probe:  func(ctx context.Context, _ *peer) error { return probeDelay(ctx, 60*time.Millisecond) },
 			Select: func(context.Context, *peer, uint64) error { return nil },
 			Close:  func(*peer) {},
 		})
@@ -468,8 +571,15 @@ func TestPathPoolStopsBackgroundUpgradeRetriesUntilNetworkChange(t *testing.T) {
 		var settled atomic.Int32
 		var pool *PathPool[*peer]
 		pool = NewPathPool(t.Context(), PathOps[*peer]{
-			Name:       func(p *peer) string { return p.name },
-			Probe:      func(context.Context, *peer) error { return nil },
+			Name: func(p *peer) string { return p.name },
+			Probe: func(_ context.Context, p *peer) error {
+				if p == relay {
+					time.Sleep(20 * time.Millisecond)
+				} else {
+					time.Sleep(5 * time.Millisecond)
+				}
+				return nil
+			},
 			Select:     func(context.Context, *peer, uint64) error { return nil },
 			Close:      func(*peer) {},
 			OnSettled:  func(*peer) { settled.Add(1) },
@@ -502,6 +612,54 @@ func TestPathPoolStopsBackgroundUpgradeRetriesUntilNetworkChange(t *testing.T) {
 		synctest.Wait()
 		if pool.Active() != direct || attempts.Load() != maxUpgradeAttempts+1 {
 			t.Fatalf("network change did not resume P2P upgrade: active=%v attempts=%d", pool.Active(), attempts.Load())
+		}
+	})
+}
+
+func TestLANStopsOtherDialsOnlyAfterSelectionAndRecovers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var lost, reject atomic.Bool
+		reject.Store(true)
+		var pool *PathPool[string]
+		pool = NewPathPool(t.Context(), PathOps[string]{
+			Name:  func(p string) string { return p },
+			IsLAN: func(p, path string) bool { return p == "P2P · TCP" },
+			Probe: func(context.Context, string) error { return nil },
+			Select: func(_ context.Context, p string, _ uint64) error {
+				if p == "P2P · TCP" && reject.Load() {
+					return errors.New("not admitted")
+				}
+				return nil
+			},
+			Close:  func(string) {},
+			Closed: func(p string) bool { return p == "P2P · TCP" && lost.Load() },
+			Recover: func(ctx context.Context, directOnly bool) {
+				if !directOnly && ctx.Err() == nil {
+					pool.Add(ctx, "Relay · QUIC", time.Millisecond)
+				}
+			},
+		})
+		defer pool.Close()
+		pool.Add(t.Context(), "Relay · TCP", time.Millisecond)
+		pool.Add(t.Context(), "P2P · TCP", 80*time.Millisecond)
+		synctest.Wait()
+		if pool.InitialDial().Err() != nil || pool.Active() != "Relay · TCP" {
+			t.Fatal("failed LAN selection retired the working relay")
+		}
+		reject.Store(false)
+		pool.Check()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if pool.InitialDial().Err() == nil || pool.Active() != "P2P · TCP" {
+			t.Fatal("verified LAN did not settle immediately")
+		}
+		pool.Seal()
+		lost.Store(true)
+		pool.Check()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if pool.Active() != "Relay · QUIC" {
+			t.Fatalf("no recovery after losing LAN: %v", pool.Active())
 		}
 	})
 }

@@ -92,6 +92,7 @@ func New(c config.Config, d *control.Dispatcher, ice func(config.Config) remote.
 	m.renewWake = make(chan struct{}, 1)
 	d.ProviderEnabled = m.agentEnabled
 	d.QuotaGrant = m.quotaGrant
+	d.TokenAccess = m.tokenAccess
 	d.RemotePreviewAllowed = func() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.cfg.AllowsRemotePreview() }
 	d.DeviceLinkAllowed = func() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.cfg.DeviceLinkEnabled }
 	d.RemoteTerminalAllowed = func() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.cfg.RemoteTerminalEnabled }
@@ -490,6 +491,20 @@ func (m *Manager) quotaGrant(peer string) string {
 	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(m.state.Identity.Service+"\x00"+peer+"\x00"+generation)))
 }
+func (m *Manager) tokenAccess(peer string) bool {
+	host, client, ok := strings.Cut(peer, "/")
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !ok || host == "" || client == "" || host != m.state.Identity.ID {
+		return false
+	}
+	if a, exists := m.accountKeys[client]; exists {
+		return a.Binding != "" && a.key != ""
+	}
+	g, exists := m.state.Grants[client]
+	return m.cfg.PairedTokenUsage && exists && g.Pairing != "" && g.Key != "" && !g.Revoked && (g.Expires == 0 || g.Expires > time.Now().Unix())
+}
+
 func (m *Manager) syncRevocations(ctx context.Context) error {
 	m.mu.Lock()
 	i := m.state.Identity
@@ -644,7 +659,7 @@ func (m *Manager) Local(ctx context.Context, r control.Request) (any, error) {
 		}
 	}
 	switch r.Method {
-	case "host.terminal.enabled", "host.preview.enabled", "host.deviceLink.enabled":
+	case "host.terminal.enabled", "host.preview.enabled", "host.deviceLink.enabled", "host.tokens.enabled":
 		if in.Enabled == nil {
 			return nil, fmt.Errorf("缺少开关状态")
 		}
@@ -654,6 +669,8 @@ func (m *Manager) Local(ctx context.Context, r control.Request) (any, error) {
 		cfg := m.cfg
 		m.mu.Unlock()
 		switch r.Method {
+		case "host.tokens.enabled":
+			cfg.PairedTokenUsage = *in.Enabled
 		case "host.deviceLink.enabled":
 			cfg.DeviceLinkEnabled = *in.Enabled
 		case "host.preview.enabled":
@@ -668,6 +685,7 @@ func (m *Manager) Local(ctx context.Context, r control.Request) (any, error) {
 		}
 		m.mu.Lock()
 		m.cfg.DeviceLinkEnabled = cfg.DeviceLinkEnabled
+		m.cfg.PairedTokenUsage = cfg.PairedTokenUsage
 		m.cfg.RemoteTerminalEnabled = cfg.RemoteTerminalEnabled
 		m.cfg.RemotePreviewEnabled = cfg.RemotePreviewEnabled
 		m.mu.Unlock()
@@ -839,7 +857,7 @@ func (m *Manager) Local(ctx context.Context, r control.Request) (any, error) {
 				status = "离线"
 			}
 		}
-		return map[string]any{"deviceId": i.ID, "connectionId": i.ConnectionID, "public": i.Public, "name": i.Name, "serviceUrl": m.cfg.ServiceURL, "status": status, "network": network, "activeRoutes": activeRoutes, "relayNodes": routes.DiagnosticNodes(m.network.IsRegistered), "passwordEnabled": m.state.PasswordHash != "", "remotePreviewEnabled": m.cfg.AllowsRemotePreview(), "deviceLinkEnabled": m.cfg.DeviceLinkEnabled, "remoteTerminalEnabled": m.cfg.RemoteTerminalEnabled, "pending": pending, "grants": grants, "qr": map[string]any{"version": 2, "service": i.Service, "connectionId": i.ConnectionID, "public": i.Public}}, nil
+		return map[string]any{"deviceId": i.ID, "connectionId": i.ConnectionID, "public": i.Public, "name": i.Name, "serviceUrl": m.cfg.ServiceURL, "status": status, "network": network, "activeRoutes": activeRoutes, "relayNodes": routes.DiagnosticNodes(m.network.IsRegistered), "passwordEnabled": m.state.PasswordHash != "", "remotePreviewEnabled": m.cfg.AllowsRemotePreview(), "deviceLinkEnabled": m.cfg.DeviceLinkEnabled, "remoteTerminalEnabled": m.cfg.RemoteTerminalEnabled, "pairedTokenUsage": m.cfg.PairedTokenUsage, "pending": pending, "grants": grants, "qr": map[string]any{"version": 2, "service": i.Service, "connectionId": i.ConnectionID, "public": i.Public}}, nil
 	case "host.configure":
 		url, e := device.ServiceURL(in.ServiceURL)
 		if e != nil {

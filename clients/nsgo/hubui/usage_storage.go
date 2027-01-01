@@ -51,6 +51,9 @@ func (s *State) loadUsageSnapshots() {
 }
 
 func (s *State) forgetUsage(target, agent string) {
+	if agent == "" {
+		s.cx.Storage().RemoveItem(tokenStoreKey(target))
+	}
 	for route := range s.usageSnapshots {
 		if route.target == target && (agent == "" || route.provider == agent) {
 			delete(s.usageSnapshots, route)
@@ -107,7 +110,7 @@ func (s *State) observeUsage(route usageRoute, u provider.Usage) {
 	s.changed()
 }
 
-func (s *State) usageNeedsRead(src usageSource, manual bool, now time.Time) bool {
+func (s *State) usageNeedsRead(src usageSource, now time.Time) bool {
 	r := usageRoute{src.target, src.id}
 	u := s.usageSnapshots[r]
 	if u.RetryAt > now.UnixMilli() {
@@ -117,17 +120,7 @@ func (s *State) usageNeedsRead(src usageSource, manual bool, now time.Time) bool
 	if u.Issue == "" && u.ObservedAt > 0 && age >= 0 && age < provider.UsageCooldown && !u.Changed && src.revision == s.usageRevisions[r] {
 		return false
 	}
-	if manual || src.revision != s.usageRevisions[r] {
-		return true
-	}
-	switch u.Issue {
-	case provider.UsageDenied, provider.UsageUnsupported:
-		return false
-	case "":
-		return u.ObservedAt == 0 || age < 0 || age >= provider.UsageTTL || u.Changed
-	default:
-		return true
-	}
+	return true
 }
 
 // A transient read failure does not invalidate a known future reset. Never

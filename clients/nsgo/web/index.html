@@ -17,14 +17,12 @@
       :root {
         --bg: #fff;
         --fg: #18181b;
-        --muted: #71717a;
         color-scheme: light;
       }
       @media (prefers-color-scheme: dark) {
         :root {
           --bg: #18181b;
           --fg: #fafafa;
-          --muted: #a1a1aa;
           color-scheme: dark;
         }
       }
@@ -51,17 +49,18 @@
       role="status"
       aria-label="Opening Goswarm"
     >
-      <div class="console-loading-content">
-        <div id="boot-progress" class="loading-mark" role="progressbar" aria-labelledby="boot-phase"></div>
-        <p id="boot-phase" aria-live="polite">Opening your workspace</p>
-      </div>
+      <div
+        id="boot-progress"
+        class="loading-mark"
+        role="progressbar"
+        aria-label="Opening your workspace"
+      ></div>
     </div>
     <noscript>Enable JavaScript to open your Goswarm workspace.</noscript>
     <script type="module">
       const config = __NSGO_CONFIG__;
       const root = document.getElementById("workspace");
       const boot = document.getElementById("boot");
-      const phase = document.getElementById("boot-phase");
       const progress = document.getElementById("boot-progress");
       const zh = (
         document.cookie.match(/(?:^|; )goswarm_locale=([^;]+)/)?.[1] ||
@@ -73,6 +72,10 @@
         "aria-label",
         text("Opening Goswarm", "正在打开 Goswarm"),
       );
+      progress.setAttribute(
+        "aria-label",
+        text("Opening your workspace", "正在打开工作区"),
+      );
       const observer = new MutationObserver(() => {
         if (root.childElementCount) {
           boot.hidden = true;
@@ -83,31 +86,36 @@
       function preparing(label) {
         boot.classList.add("preparing");
         progress.removeAttribute("aria-valuenow");
-        phase.textContent = label;
+        progress.setAttribute("aria-label", label);
       }
       const loaderURL = "/assets/chat/__LOADER__";
       let loader;
+      let downloaded = 0;
       async function start(attempt) {
         observer.observe(root, { childList: true });
-        boot.className = "console-loading";
-        progress.classList.remove("indeterminate");
-        progress.style.removeProperty("--fraction");
-        phase.textContent = text("Opening your workspace", "正在打开工作区");
         // Browsers cache rejected module imports. Only change the URL after
         // a failed import. NSGo also caches its Go runtime script by URL.
         const suffix = attempt ? "?retry=" + attempt : "";
         loader ??= await import(loaderURL + suffix);
         const { mount, trackDownloads } = loader;
-        phase.textContent = text("Downloading workspace", "正在下载工作区");
+        progress.setAttribute(
+          "aria-label",
+          text("Downloading workspace", "正在下载工作区"),
+        );
         const stop = trackDownloads(__DOWNLOAD_SIZES__, (fraction) => {
           if (fraction === null) {
             progress.removeAttribute("aria-valuenow");
-            progress.style.removeProperty("--fraction");
-            progress.classList.add("indeterminate");
-          } else if (fraction === 1) {
+            if (!downloaded) progress.classList.add("indeterminate");
+            return;
+          }
+          // A runtime retry can replay cached assets. Keep the last known fill.
+          if (fraction < downloaded) return;
+          downloaded = fraction;
+          progress.classList.remove("indeterminate");
+          progress.style.setProperty("--fraction", fraction);
+          if (fraction === 1) {
             preparing(text("Compiling workspace", "正在编译工作区"));
           } else {
-            progress.style.setProperty("--fraction", fraction);
             progress.setAttribute("aria-valuenow", Math.floor(fraction * 100));
           }
         });
@@ -115,7 +123,7 @@
           await mount(root, "nsgo.json", {
             config: { ...config, exec: config.exec + suffix },
             onProgress(value) {
-              if (value === null) {
+              if (value === null && downloaded === 1) {
                 preparing(text("Preparing workspace", "正在初始化工作区"));
               }
             },
@@ -134,13 +142,7 @@
           observer.disconnect();
           // No page reload: an offline browser keeps the shell and can recover.
           const seconds = Math.min(30, 2 ** attempt);
-          boot.className = "console-loading retrying";
           boot.hidden = false;
-          progress.removeAttribute("aria-valuenow");
-          phase.textContent = text(
-            `Unable to load workspace. Retrying in ${seconds}s…`,
-            `工作区加载失败，${seconds} 秒后自动重试…`,
-          );
           await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
         }
       }

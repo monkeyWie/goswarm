@@ -67,10 +67,10 @@ func TestSidebarEmptyGuidanceAndRecovery(t *testing.T) {
 		s.workspaces = map[string]workspaceCache{"local": {providers: demoProviders()}}
 		s.changed()
 	})
-	app.WaitFor("text:选择一个项目或工作目录", time.Second)
+	app.WaitFor("text:直接输入消息，或在输入框下方选择项目", time.Second)
 	app.Press("id:session-guide-action")
-	if s.dialog.GetUntracked() != "create" {
-		t.Fatal("ready Agent did not offer session creation")
+	if s.dialog.GetUntracked() != "" || s.selected != nil {
+		t.Fatal("ready Agent opened a picker before the home draft")
 	}
 	app.Post(func() { s.dialog.Set("") })
 	app.Settle()
@@ -219,7 +219,7 @@ func TestSidebarEmptyDeviceChanges(t *testing.T) {
 		delete(s.workspaces["pc"].providers[0], "needsAuthorization")
 		s.changed()
 	})
-	app.WaitFor("text:选择一个项目或工作目录", time.Second)
+	app.WaitFor("text:直接输入消息，或在输入框下方选择项目", time.Second)
 	assertSessionGuideCentered(t, app)
 	app.Screenshot("sidebar-empty-ready")
 	app.Resize(280, 340)
@@ -227,8 +227,8 @@ func TestSidebarEmptyDeviceChanges(t *testing.T) {
 	app.WaitForGone("id:session-guide-art", time.Second)
 	assertSessionGuideCentered(t, app)
 	app.Press("id:session-guide-action")
-	if s.dialog.GetUntracked() != "create" {
-		t.Fatal("remote Agent did not offer session creation")
+	if s.dialog.GetUntracked() != "" || s.selected != nil {
+		t.Fatal("remote Agent opened a picker before the home draft")
 	}
 }
 
@@ -254,9 +254,12 @@ func TestSidebarEmptyWaitsForNewAgentHistory(t *testing.T) {
 		t.Error("newly discovered Agent offered a session before history arrived")
 	}
 	req.result <- nil
-	app.WaitFor("text:选择一个项目或工作目录", time.Second)
+	app.WaitFor("text:直接输入消息，或在输入框下方选择项目", time.Second)
 	app.Screenshot("sidebar-ready-workspace")
 	app.Press("id:session-guide-action")
-	app.WaitFor("id:project-search", time.Second)
-	app.Find("id:choose-other-folder")
+	app.WaitFor("id:home-input", time.Second)
+	if app.Exists("id:project-search") || app.Exists("id:dialog-create") {
+		t.Fatal("empty sidebar should go directly to the home composer")
+	}
+	app.WaitUntil(time.Second, func() bool { return app.Find("id:home-input").Focused })
 }

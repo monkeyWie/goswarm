@@ -37,6 +37,8 @@ type conversationMenuAction struct {
 	selectAction func()
 	disabled     func() bool
 	count        func() int
+	badge        core.Node
+	label        func() string
 }
 
 func countedLabel(title string, count func() int) func() string {
@@ -48,12 +50,21 @@ func countedLabel(title string, count func() int) func() string {
 	}
 }
 
-func actionCountBadge(cx *core.Scope, id string, count func() int, corner bool) core.Node {
+const actionBadgeSize = 16
+
+func actionBadgeStyle(corner bool) core.Style {
+	st := core.Style{MinWidth: core.Pt(actionBadgeSize), Height: core.Pt(actionBadgeSize), FlexShrink: core.NoShrink,
+		CornerRadius: actionBadgeSize / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
+	if corner {
+		st.Position, st.Top, st.Right = core.Absolute, core.Pt(-3), core.Pt(-3)
+	}
+	return st
+}
+
+func actionCountBadge(id string, count func() int, corner bool) core.Node {
 	return core.Show{When: func() bool { return count() > 0 }, Then: func(cx *core.Scope) core.Node {
-		st := core.Style{MinWidth: core.Pt(15), MinHeight: core.Pt(15), Padding: core.Symmetric(0, 3), CornerRadius: 8, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
-		if corner {
-			st.Position, st.Top, st.Right = core.Absolute, core.Pt(0), core.Pt(0)
-		}
+		st := actionBadgeStyle(corner)
+		st.Padding = core.Symmetric(0, 3)
 		number := core.Text{ContentFunc: func() string { return strconv.Itoa(count()) }, MaxLines: 1, Style: core.Style{FontSize: 10, FontWeight: core.FontWeightSemibold, LineHeight: 13}}
 		return core.View{TestID: id + "-count", PointerEvents: core.PointerEventsNone, Style: st, StyleFunc: func() core.Style {
 			c := palette(cx)
@@ -62,12 +73,63 @@ func actionCountBadge(cx *core.Scope, id string, count func() int, corner bool) 
 	}}
 }
 
-func countedToolbarIcon(cx *core.Scope, id string, icon core.Node, count func() int) core.Node {
-	return core.View{Style: core.Style{Width: core.Pt(32), Height: core.Pt(32), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{icon, actionCountBadge(cx, id, count, true)}}
+func (s *State) downloadActivityLabel(cx *core.Scope, title string) func() string {
+	l := locales.For(cx)
+	return func() string {
+		text := title
+		if n := s.downloads.count.Get(); n > 0 {
+			text += " · " + l.DownloadsActiveCount(n)
+		}
+		if n := s.downloads.unseen.Get(); n > 0 {
+			text += " · " + l.DownloadsNewCount(n)
+		}
+		return text
+	}
+}
+
+// Keep the count still and animate only its rim. Restore the usual count
+// once the last transfer ends, without acknowledging any completed downloads.
+func (s *State) downloadBadge(id string, idleCount func() int, corner bool) core.Node {
+	return core.Show{When: func() bool { return s.downloads.count.Get() > 0 }, Then: func(cx *core.Scope) core.Node {
+		st := actionBadgeStyle(corner)
+		st.Width = core.Pt(actionBadgeSize)
+		number := core.Text{ContentFunc: func() string {
+			n := s.downloads.count.Get()
+			if n > 9 {
+				return "9+"
+			}
+			return strconv.Itoa(n)
+		}, MaxLines: 1, Style: core.Style{FontWeight: core.FontWeightSemibold, LineHeight: 12},
+			StyleFunc: func() core.Style {
+				return core.Style{FontSize: choose(s.downloads.count.Get() > 9, core.Points(8), 10)}
+			}}
+		rim := loadingRing{id: id + "-active", size: actionBadgeSize, motion: s.loadingMotion, label: locales.For(cx).DownloadInProgress(),
+			tint: func() core.Color { return palette(cx).foreground }}
+		return core.View{TestID: id + "-count", PointerEvents: core.PointerEventsNone, Style: st, StyleFunc: func() core.Style {
+			c := palette(cx)
+			return core.Style{Background: c.background, Color: c.foreground}
+		}, Children: []core.Node{
+			core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0)}, Children: []core.Node{rim}},
+			number,
+		}}
+	}, Else: func(*core.Scope) core.Node {
+		return actionCountBadge(id, idleCount, corner)
+	}}
+}
+
+func (s *State) downloadToolbarIcon(cx *core.Scope, id string, icon core.Node, count func() int) core.Node {
+	return core.View{Style: core.Style{Width: core.Pt(32), Height: core.Pt(32), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{icon, s.downloadBadge(id, count, true)}}
 }
 
 func (a conversationMenuAction) row(cx *core.Scope) core.Node {
-	return base.MenuItem{TestID: a.id, LabelFunc: countedLabel(a.title, a.count), Disabled: a.disabled, OnSelect: a.selectAction,
+	labelFunc := a.label
+	if labelFunc == nil {
+		labelFunc = countedLabel(a.title, a.count)
+	}
+	if a.badge == nil {
+		a.badge = actionCountBadge(a.id, a.count, false)
+	}
+	return base.MenuItem{TestID: a.id, LabelFunc: labelFunc, Disabled: a.disabled, OnSelect: a.selectAction,
 		Style: core.Style{MinHeight: core.Pt(48), Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(6, 14), Gap: 15, CornerRadius: 10},
 		StyleFunc: func() core.Style {
 			st := pressStyle(cx)
@@ -76,7 +138,7 @@ func (a conversationMenuAction) row(cx *core.Scope) core.Node {
 			}
 			return st
 		},
-		Children: []core.Node{glyph(cx, a.icon, 19), singleLine(cx, func() string { return a.title }, 15, false), spacer(), actionCountBadge(cx, a.id, a.count, false)},
+		Children: []core.Node{glyph(cx, a.icon, 19), singleLine(cx, func() string { return a.title }, 15, false), spacer(), a.badge},
 	}
 }
 
@@ -98,18 +160,14 @@ func (s *State) compactConversationActions(cx *core.Scope, open *core.Signal[boo
 	if terminal := s.terminalMenuItem(cx); terminal != nil {
 		actions = append(actions, *terminal)
 	}
-	actions = append(actions, conversationMenuAction{
-		id:           "copy-session-id",
-		title:        l.CopySessionID(),
-		icon:         lucide.Hash,
-		selectAction: func() { s.copy(s.copyableSessionID(s.selected)) },
-		disabled:     func() bool { return s.copyableSessionID(s.selected) == "" },
-		count:        func() int { return 0 },
-	})
 	if !isWeb() {
 		actions = append(actions, conversationMenuAction{id: "ports", title: l.Ports(), icon: lucide.Cable, selectAction: func() { s.dialog.Set("ports") }, count: s.forwardedPortCount})
 	}
-	actions = append(actions, conversationMenuAction{id: "downloads", title: l.Downloads(), icon: lucide.Download, selectAction: func() { s.dialog.Set("downloads") }, count: s.downloads.count.Get})
+	actions = append(actions, conversationMenuAction{
+		id: "downloads", title: l.Downloads(), icon: lucide.Download,
+		selectAction: func() { s.dialog.Set("downloads") }, count: s.downloads.unseen.Get,
+		badge: s.downloadBadge("downloads", s.downloads.unseen.Get, false), label: s.downloadActivityLabel(cx, l.Downloads()),
+	})
 	items := []core.Node{title}
 	for _, action := range actions {
 		items = append(items, action.row(cx))
@@ -121,15 +179,33 @@ func (s *State) compactConversationActions(cx *core.Scope, open *core.Signal[boo
 		}
 		return n
 	})
+	moreLabel := s.downloadActivityLabel(cx, l.MoreConversationActions())
 	return core.View{Ref: s.downloadTarget(cx), Children: []core.Node{base.Menu{
-		TestID: "conversation-more", LabelFunc: countedLabel(l.MoreConversationActions(), total.Get), Open: open.Get,
+		TestID: "conversation-more", Open: open.Get,
+		LabelFunc: func() string {
+			text := moreLabel()
+			for _, action := range actions {
+				if action.label == nil && action.count() > 0 {
+					text += " · " + countedLabel(action.title, action.count)()
+				}
+			}
+			return text
+		},
 		OnOpenChange: func(value bool, _ base.Reason) { open.Set(value) },
 		Placement:    core.PlaceBottom, Align: core.AlignEnd, Margin: 8,
 		// Bottom placement starts at the bottom of the centered trigger.
 		// Move the panel up to the top of the surrounding capsule.
-		Offset:    -(compactHeaderPillHeight + compactMoreButtonSize) / 2,
-		Style:     core.Style{Width: core.Pt(compactMoreButtonSize), Height: core.Pt(compactMoreButtonSize), CornerRadius: 22, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		StyleFunc: func() core.Style { return pressStyle(cx) }, Trigger: countedToolbarIcon(cx, "conversation-more", glyph(cx, lucide.Ellipsis, 20), total.Get),
+		Offset: -(compactHeaderPillHeight + compactMoreButtonSize) / 2,
+		Style:  core.Style{Width: core.Pt(compactMoreButtonSize), Height: core.Pt(compactMoreButtonSize), CornerRadius: 22, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		StyleFunc: func() core.Style {
+			st := pressStyle(cx)
+			if open.Get() {
+				// Keep the anchor in place without showing a badge behind the rounded menu.
+				st.Opacity = core.Alpha(0)
+			}
+			return st
+		},
+		Trigger:    s.downloadToolbarIcon(cx, "conversation-more", glyph(cx, lucide.Ellipsis, 20), total.Get),
 		PopupStyle: core.Style{Padding: core.All(8), CornerRadius: 22},
 		PopupStyleFunc: func() core.Style {
 			c := palette(cx)

@@ -5,6 +5,9 @@
 Go and Cloudflare Worker are independent deployment options with the same `/p2p/*` contract. The Go service does not need Cloudflare, an account service, Node at runtime or an external database. Both deployments include only the Web console and redirect `/` to `/chat/`; the official website/docs are built and published separately.
 
 ```sh
+# On a trusted network, with persistent SQLite data
+docker run -d --name goswarm-server --restart unless-stopped -p 26330-26332:26330-26332/tcp -p 26331-26332:26331-26332/udp -v goswarm-data:/data liwei2633/goswarm-server:latest
+# Or build the service from the repository root
 docker compose -f deploy/service/compose.yaml up -d --build
 # Or extract a standalone release and run:
 ./goswarm-server

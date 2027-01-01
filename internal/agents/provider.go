@@ -656,6 +656,10 @@ func (p *Provider) sendAttachments(ctx context.Context, id, text, model string, 
 	now := time.Now()
 	nowMS := now.UnixMilli()
 	turnID := device.Random()[:16]
+	if scheduled := provider.ScheduledSubmissionFrom(ctx); scheduled != nil {
+		scheduled.Begin(p.log)
+		scheduled.TurnID = turnID
+	}
 	s.turn = turnID
 	s.turnStarted = now
 	s.assistant = ""

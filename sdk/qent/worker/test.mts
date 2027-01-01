@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { setTimeout as delay } from "node:timers/promises";
 import { spawn } from "node:child_process";
 import { URL, fileURLToPath } from "node:url";

@@ -41,7 +41,7 @@ func activityTypeFor(l locales.Messages, kind string) activityAppearance {
 	case "fetch":
 		return activityAppearance{l.ActivityFetch(), lucide.Globe}
 	case "agent":
-		return activityAppearance{l.ActivityAgent(), lucide.UsersRound}
+		return activityAppearance{l.ActivityAgent(), swarmIcon}
 	case "image":
 		return activityAppearance{l.ActivityImage(), lucide.Image}
 	case "plan":

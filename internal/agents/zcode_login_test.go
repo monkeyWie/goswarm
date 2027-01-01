@@ -88,9 +88,16 @@ func TestZCodePrivateLoginAndSharedDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, func() bool {
-		login, err := p.zcodeLogin.token.savedBusiness(ctx, "fixture-access-token")
-		return err == nil && login.Token == "business-fixture-access-token" && !p.Status(ctx).NeedsAuthorization && p.Status(ctx).AuthorizationState == ""
+		status := p.Status(ctx)
+		return !status.NeedsAuthorization && status.AuthorizationState == ""
 	})
+	if len(api.sent()) != 0 {
+		t.Fatal("host tried to exchange a login the CLI had already verified")
+	}
+	login, err := p.zcodeLogin.token.loginToken(ctx, "zai")
+	if err != nil || login != "fixture-access-token" {
+		t.Fatal("CLI login was not preserved")
+	}
 	if got := f.directory(); got != id {
 		t.Fatalf("directory ID changed after login")
 	}

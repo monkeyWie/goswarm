@@ -86,7 +86,7 @@ func testMobileHeader(t *testing.T, dark bool) {
 		t.Fatal("unused menu actions showed a badge")
 	}
 	app.Post(func() {
-		s.downloads.count.Set(2)
+		s.downloads.unseen.Set(2)
 		s.portMappings = []portMapping{{device: s.target}, {device: "another-device"}}
 		s.changed()
 	})
@@ -99,8 +99,24 @@ func testMobileHeader(t *testing.T, dark bool) {
 		t.Fatal("the badge moved the More button")
 	}
 	app.Screenshot(choose(dark, "mobile-more-count-dark", "mobile-more-count"))
+	app.Post(func() { s.downloads.count.Set(12) })
+	app.WaitFor("id:conversation-more-count >> text:9+", time.Second)
+	app.Find("id:conversation-more-count >> id:conversation-more-active")
+	if globalBounds(app.Find("id:conversation-more")) != more {
+		t.Fatal("a large download queue moved the More button")
+	}
+	app.Screenshot(choose(dark, "mobile-more-active-dark", "mobile-more-active"))
 	app.Press("id:conversation-more")
-	app.Find("id:downloads-count >> text:2")
+	app.WaitFor("id:downloads-count >> text:9+", time.Second)
+	app.Find("id:downloads-count >> id:downloads-active")
+	app.Post(func() { s.downloads.count.Set(0) })
+	app.WaitFor("id:downloads-count >> text:2", time.Second)
+	if app.Exists("id:downloads-active") {
+		t.Fatal("finished downloads left the menu row spinning")
+	}
+	if app.Exists("id:copy-session-id") {
+		t.Fatal("mobile conversation menu exposed Copy session ID")
+	}
 	if !isWeb() {
 		app.Find("id:ports-count >> text:1")
 	}
@@ -113,7 +129,7 @@ func testMobileHeader(t *testing.T, dark bool) {
 		t.Fatal("menu heading must occupy the original More row", top, more)
 	}
 	app.Screenshot(choose(dark, "mobile-header-actions-dark", "mobile-header-actions"))
-	app.Post(func() { s.downloads.count.Set(0) })
+	app.Post(func() { s.downloads.unseen.Set(0) })
 	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:downloads-count") })
 	if app.Exists("id:attachment-cache") {
 		t.Fatal("device cache is in the conversation menu")

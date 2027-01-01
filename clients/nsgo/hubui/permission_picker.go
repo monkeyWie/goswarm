@@ -8,22 +8,24 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
-func permissionIcon(id string, full bool) func() *core.SVG {
+func permissionIcon(id string, modes map[string]string, full bool) func() *core.SVG {
+	mode := modes[id]
+	if mode == "" {
+		mode = id
+	}
 	switch {
 	case full:
-		return lucide.ShieldAlert
-	case id == "read-only":
+		return lucide.TriangleAlert
+	case mode == "read-only":
 		return lucide.Eye
-	case id == "plan":
+	case mode == "plan":
 		return lucide.ClipboardList
-	case id == "ask":
+	case mode == "ask":
 		return lucide.Hand
-	case id == "accept-edits":
+	case mode == "accept-edits":
 		return lucide.Pencil
-	case id == "auto":
+	case mode == "auto":
 		return lucide.ShieldCheck
-	case id == "guarded":
-		return lucide.Shield
 	default:
 		return lucide.Shield
 	}
@@ -35,9 +37,16 @@ func compactPermissionStyle() core.Style {
 		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 8}
 }
 
-func permissionGlyph(size core.Points, ink func() core.Color) core.Node {
-	return core.Icon{TestID: "permission-glyph", SVG: lucide.TriangleAlert(),
-		Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.Shrink(0)}, StyleFunc: ui.Colored(ink)}
+func permissionText(value string, size core.Points, weight core.FontWeight, ink func() core.Color) core.Text {
+	return core.Text{Content: value, Style: core.Style{FontSize: size, FontWeight: weight},
+		StyleFunc: func() core.Style { return core.Style{Color: ink()} }}
+}
+
+func permissionGlyph(icon func() *core.SVG, size core.Points, ink func() core.Color) core.Node {
+	glyph := tintedGlyph(icon, size, ink)
+	glyph.TestID = "permission-glyph"
+	glyph.Style.FlexShrink = core.Shrink(0)
+	return glyph
 }
 
 func permissionPicker(cx *core.Scope, id, title, selected string, options []chat.Option, modes map[string]string, fullIDs map[string]bool, fullSelected, compact bool, change func(string)) core.Node {
@@ -55,21 +64,17 @@ func permissionPicker(cx *core.Scope, id, title, selected string, options []chat
 		if fullIDs[opt.ID] {
 			ink, secondary, check = warning, warning, warning
 		}
-		mode := modes[opt.ID]
-		if mode == "" {
-			mode = opt.ID
-		}
-		icon := permissionIcon(mode, fullIDs[opt.ID])
-		lines := []core.Node{ui.Text(opt.Label, 13, ui.Medium, ink)}
+		icon := permissionIcon(opt.ID, modes, fullIDs[opt.ID])
+		lines := []core.Node{permissionText(opt.Label, 13, ui.Medium, ink)}
 		if opt.Description != "" {
-			lines = append(lines, ui.Text(opt.Description, 12, ui.Regular, secondary))
+			lines = append(lines, permissionText(opt.Description, 12, ui.Regular, secondary))
 		}
 		children := []core.Node{
-			ui.Icon(icon, 16, secondary),
+			tintedGlyph(icon, 16, secondary),
 			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: lines},
 		}
 		if opt.ID == selected {
-			children = append(children, ui.Icon(lucide.Check, 14, check))
+			children = append(children, tintedGlyph(lucide.Check, 14, check))
 		}
 		rows = append(rows, base.Button{Label: opt.Label, Selected: func() bool { return opt.ID == selected },
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 6},
@@ -77,10 +82,11 @@ func permissionPicker(cx *core.Scope, id, title, selected string, options []chat
 			OnPress:   func(core.PressEvent) { open.Set(false); change(opt.ID) }, Children: children})
 	}
 	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(4, 8), Gap: 4, CornerRadius: 8}
-	var trigger core.Node = core.Group{permissionGlyph(16, triggerInk), ui.Text(title, 13, ui.Regular, triggerInk)}
+	icon := permissionIcon(selected, modes, fullSelected)
+	var trigger core.Node = core.Group{permissionGlyph(icon, 16, triggerInk), permissionText(title, 13, ui.Regular, triggerInk)}
 	if compact {
 		style = compactPermissionStyle()
-		trigger = permissionGlyph(20, triggerInk)
+		trigger = permissionGlyph(icon, 20, triggerInk)
 	}
 	return base.Popover{TestID: "composer-setting-" + id, Label: title, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		Placement: core.PlaceTop, Align: core.AlignStart, Offset: 4, Margin: 8,

@@ -30,7 +30,14 @@ const plans = [
     id: "pro",
     name: "Pro",
     level: 100,
-    features: [{ zh: "加密中继", en: "Encrypted relay" }],
+    features: [
+      {
+        id: "relay",
+        type: "boolean" as const,
+        zh: "加密中继",
+        en: "Encrypted relay",
+      },
+    ],
     offers: {
       month: { base: 1700, due: 1700, renewal: 1700, introPeriods: 0 },
       year: { base: 18700, due: 18700, renewal: 18700, introPeriods: 0 },
@@ -44,6 +51,36 @@ for (const lang of ["en", "zh-CN"] as const) {
   const prefix = lang === "en" ? "" : "/zh-CN";
   test(`${lang} pricing HTML includes live prices and account-specific actions`, () => {
     const visitor = render(lang, { deployment: "saas", plans, account: null });
+    const quota = render(lang, {
+      deployment: "saas",
+      plans: [
+        plans[0],
+        {
+          ...plans[1],
+          termFeatures: {
+            month: [
+              {
+                id: "traffic",
+                type: "quantity",
+                zh: "中继流量 · 500 GB/月",
+                en: "Relay traffic · 500 GB / month",
+                name: { zh: "中继流量", en: "Relay traffic" },
+                display: { zh: "500 GB/月", en: "500 GB / month" },
+                value: 500,
+              },
+            ],
+          },
+        },
+      ],
+      account: null,
+    });
+    assert.ok(
+      quota.includes(
+        lang === "en"
+          ? "Relay traffic · 500 GB / month"
+          : "中继流量 · 500 GB/月",
+      ),
+    );
     assert.match(visitor, /\$17/);
     assert.match(visitor, /8%/);
     assert.doesNotMatch(visitor, /官方加密中继|Official encrypted relay/);

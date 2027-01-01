@@ -1,12 +1,14 @@
 package hubui
 
 import (
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func TestOfficialService(t *testing.T) {
@@ -67,11 +69,43 @@ func TestBillingPriceLabels(t *testing.T) {
 		t.Fatal("incorrect price or savings")
 	}
 }
+func TestBillingRefreshOnOpen(t *testing.T) {
+	f := &accountPanelFixture{newDemoAPI(), make(chan Object, 1)}
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = newState(cx, f)
+		s.applyColors()
+		s.accountOrigin = officialServiceOrigin
+		s.accountStatus = Object{"linked": true, "plan": "pro", "planName": "Pro"}
+		s.dialog.Set("subscriptions")
+		return core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })
+	}, nsgotest.Size(360, 660), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "zh-CN"}))
+	const warning = "text:暂时无法更新套餐信息，请重新打开套餐页面。"
+	app.WaitFor("id:billing-membership", time.Second)
+	f.status <- nil
+	app.WaitFor(warning, time.Second)
+	app.Find("id:billing-membership")
+	if app.Exists("id:account-refresh") || app.Exists("id:relay-plans-retry") {
+		t.Fatal("unexpected refresh action after a failed read")
+	}
+	app.Key("escape")
+	app.WaitForGone("id:subscriptions", time.Second)
+	app.Post(func() { s.dialog.Set("subscriptions") })
+	app.WaitFor("id:billing-membership", time.Second)
+	f.status <- Object{"linked": true, "service": officialServiceOrigin, "plan": "free", "planName": "Free"}
+	app.WaitForGone("id:billing-membership", time.Second)
+	app.Find("id:billing-view")
+	app.Settle()
+	if app.Exists(warning) || previewValue(app, func() bool { return s.accountStatusLoading }) {
+		t.Fatal("reopening did not resolve the failure or issued a duplicate request")
+	}
+}
+
 func TestBillingPlanSelection(t *testing.T) {
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		s := workspaceLayoutFixture(cx)
 		s.accountOrigin = "https://goswarm.ai"
-		s.accountStatus = Object{"linked": true, "plan": "free", "planName": "Free", "freePlan": Object{"id": "free", "level": 0, "name": "Free"}, "paidPlans": []Object{{"id": "pro", "name": "Pro", "purchasable": true, "offers": Object{"month": Object{"base": 800, "due": 800, "renewal": 800}, "year": Object{"base": 8800, "due": 8800, "renewal": 8800}}, "features": []Object{{"zh": "加密中继", "en": "Encrypted relay"}}}}}
+		s.accountStatus = Object{"linked": true, "plan": "free", "planName": "Free", "freePlan": Object{"id": "free", "level": 0, "name": "Free"}, "paidPlans": []Object{{"id": "pro", "name": "Pro", "purchasable": true, "offers": Object{"month": Object{"base": 800, "due": 800, "renewal": 800}, "year": Object{"base": 8800, "due": 8800, "renewal": 8800}}, "features": []Object{{"id": "relay", "zh": "加密中继", "en": "Encrypted relay"}}}}}
 		s.dialog.Set("subscriptions")
 		return s.workspaceView(cx)
 	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "zh-CN", Dark: true}))
@@ -79,12 +113,12 @@ func TestBillingPlanSelection(t *testing.T) {
 	if app.Exists("id:billing-membership") {
 		t.Fatal("Free has no membership summary")
 	}
-	app.Find("text:Free")
-	app.Find("text:月付 · 自动续订 $8")
+	app.Find("text:免费版")
+	app.Find("text:每月自动续费 $8，可随时取消")
 	app.Press("id:billing-year")
-	app.WaitFor("text:年付 · 自动续订 $88", time.Second)
+	app.WaitFor("text:每年自动续费 $88，可随时取消", time.Second)
 	app.Find("id:billing-checkout")
-	app.Find("id:billing-checkout >> text:订阅")
+	app.Find("id:billing-checkout >> text:订阅 Pro")
 	app.Settle()
 	app.Advance(500 * time.Millisecond)
 	app.Screenshot("subscribe")
@@ -129,7 +163,7 @@ func TestBillingOneTimeChoice(t *testing.T) {
 		app.WaitFor("text:年付 · 到期不续费", time.Second)
 		app.Find("text:$88")
 		app.Find("text:年度权益")
-		app.Find("id:billing-checkout >> text:购买")
+		app.Find("id:billing-checkout >> text:购买 Pro")
 		app.Settle()
 		app.Advance(500 * time.Millisecond)
 		app.Screenshot(choose(dark, "buy-dark", "buy-light"))
@@ -137,7 +171,7 @@ func TestBillingOneTimeChoice(t *testing.T) {
 			t.Fatal("month must be hidden")
 		}
 		app.Press("id:billing-auto")
-		app.WaitFor("text:月付 · 自动续订 $8", time.Second)
+		app.WaitFor("text:每月自动续费 $8，可随时取消", time.Second)
 	}
 }
 
@@ -156,11 +190,13 @@ func TestBillingIntroSelection(t *testing.T) {
 			return s.workspaceView(cx)
 		}, nsgotest.Size(340, 740), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "zh-CN", Dark: dark}))
 		app.WaitFor("text:月付 · 前 3 期优惠，之后自动续订 $8", time.Second)
-		app.Find("text:春节 · 限时优惠")
-		app.Find("text:$6.40 · 省 20%")
+		app.Find("text:春节")
+		app.Find("text:限时优惠")
+		app.Find("text:省 20%")
+		app.Find("text:$6.40")
 		app.Press("id:billing-year")
-		app.WaitFor("text:年付 · 仅首期优惠，之后自动续订 $96", time.Second)
-		if app.Exists("text:春节 · 限时优惠") {
+		app.WaitFor("text:次年起每年自动续费 $96，可随时取消", time.Second)
+		if app.Exists("text:春节") {
 			t.Fatal("showing a different product's banner")
 		}
 	}
@@ -206,11 +242,11 @@ func TestBillingMemberCatalog(t *testing.T) {
 					plan := func(id, name string, level, price int) Object {
 						return Object{"id": id, "name": name, "level": level, "purchasable": true,
 							"offers":   Object{"month": Object{"due": price, "base": price, "renewal": price, "upgradeQuote": Object{"token": "test", "timing": "immediate", "first": price, "credit": 400, "payable": price - 400, "expiresAt": time.Now().Unix() + 600}}, "year": Object{"due": price * 12, "base": price * 12, "renewal": price * 12}, "once_month": Object{"due": price, "base": price}},
-							"features": []Object{{"zh": "最多 10 台被控电脑"}, {"zh": "跨设备项目与会话管理"}, {"zh": "加密中继"}}}
+							"features": catalogBenefits(choose(id == "pro", 10, 25), true, true)}
 					}
 					pro := plan("pro", "Pro", 100, 800)
 					object(pro["offers"])["month"] = Object{"due": 640, "base": 800, "renewal": 800, "introPeriods": 1, "banner": Object{"title": Object{"zh": "首发限时优惠"}, "copy": Object{"zh": "月付 8 折，年付 6.5 折。一次性购买同享，订阅仅首期优惠，续费恢复原价。"}}}
-					s.accountStatus = Object{"linked": true, "plan": "pro", "planName": "Pro", "planLevel": 100, "freePlan": Object{"id": "free", "level": 0, "name": "Free", "features": []Object{{"zh": "免费权益"}}}, "paidPlans": []Object{pro, plan("max", "Max", 200, 1600)}}
+					s.accountStatus = Object{"linked": true, "plan": "pro", "planName": "Pro", "planLevel": 100, "freePlan": Object{"id": "free", "level": 0, "name": "Free", "features": catalogBenefits(1, false, false)}, "paidPlans": []Object{pro, plan("max", "Max", 200, 1600)}}
 					s.dialog.Set("subscriptions")
 					return s.workspaceView(cx)
 				}, size, nsgotest.Environment(env))
@@ -223,8 +259,12 @@ func TestBillingMemberCatalog(t *testing.T) {
 					s.changed()
 				})
 				app.WaitFor("text:预计下次续费 "+time.Unix(2000000000, 0).Local().Format("2006-01-02"), time.Second)
-				app.Find("text:$6.40 · 省 20%")
+				app.Find("text:$6.40")
 				app.Find("id:billing-manage")
+				app.Find("id:billing-upgrade")
+				app.Find("text:本次应付 $12 · 每月自动续费 $16，可随时取消")
+				app.Press("id:billing-tier-pro")
+				app.WaitFor("text:首发限时优惠", time.Second)
 				app.Find("text:加密中继")
 				app.Post(func() { s.setAppearance(choose(dark, "dark", "light")) })
 				app.Settle()
@@ -259,8 +299,10 @@ func TestBillingMemberCatalog(t *testing.T) {
 				app.Press("id:billing-tier-pro")
 				app.WaitFor("text:$96 >> nth=0", time.Second)
 				app.Press("id:billing-month")
-				app.Press("id:billing-tier-free")
-				app.WaitFor("text:免费权益", time.Second)
+				app.Find("text:免费版")
+				if app.Exists("id:billing-tier-free") {
+					t.Fatal("free is a comparison column only")
+				}
 				if app.Exists("id:billing-upgrade") || app.Exists("id:billing-checkout") {
 					t.Fatal("downgrade available")
 				}
@@ -268,7 +310,7 @@ func TestBillingMemberCatalog(t *testing.T) {
 				app.WaitFor("text:到期时间 "+time.Unix(2000000000, 0).Local().Format("2006-01-02 15:04"), time.Second)
 				app.Settle()
 				app.Press("id:billing-tier-pro")
-				app.WaitFor("text:$6.40 · 省 20%", time.Second)
+				app.WaitFor("text:$6.40", time.Second)
 				app.Press("id:billing-once")
 				app.WaitFor("id:billing-extend", time.Second)
 				app.Post(func() { s.accountStatus["renewing"] = true; s.changed() })
@@ -430,5 +472,224 @@ func TestBillingScheduledReviewEnglish(t *testing.T) {
 	app.WaitForGone("id:billing-confirm-upgrade", time.Second)
 	if app.Exists("id:billing-upgrade") {
 		t.Fatal("must block last-hour changes")
+	}
+}
+
+func catalogBenefits(hosts int, relay, smart bool) []Object {
+	f := []Object{
+		{"id": "hosts", "type": "quantity", "value": hosts, "name": Object{"zh": "可控设备", "en": "Controlled computers"}, "display": Object{"zh": fmt.Sprint(hosts) + " 台", "en": fmt.Sprint(hosts)}, "zh": "最多 " + fmt.Sprint(hosts) + " 台被控电脑", "en": "Up to " + fmt.Sprint(hosts) + " controlled computers"},
+		{"id": "sync", "zh": "设备目录同步", "en": "Device sync"},
+	}
+	if relay {
+		f = append(f, Object{"id": "relay", "zh": "加密中继", "en": "Encrypted relay"})
+	}
+	if smart {
+		f = append(f, Object{"id": "relay-auto", "zh": "线路优选", "en": "Smart routing"})
+	}
+	return append(f,
+		Object{"id": "agent-tools", "zh": "每台电脑不限 Agent 产品", "en": "Unlimited agent tools per computer"},
+		Object{"id": "sessions", "zh": "跨设备项目与会话管理", "en": "Manage projects and sessions across devices"},
+		Object{"id": "direct", "zh": "P2P 直连", "en": "Direct P2P connections"},
+		Object{"id": "encryption", "zh": "会话与附件端到端加密", "en": "End-to-end encryption for sessions and attachments"},
+	)
+}
+
+func catalogPlan(id, name string, level, hosts, monthly int) Object {
+	offers, features := Object{}, Object{}
+	for _, term := range []string{"month", "year", "once_month", "once_year"} {
+		base := monthly
+		if strings.HasSuffix(term, "year") {
+			base *= 12
+		}
+		once := strings.HasPrefix(term, "once")
+		offer := Object{"base": base, "due": base, "renewal": choose(once, 0, base)}
+		if id == "pro" {
+			offer["due"] = choose(base == 800, 640, 6240)
+			offer["introPeriods"] = choose(once, 0, 1)
+			offer["banner"] = Object{"title": Object{"zh": "Goswarm Pro 首发限时优惠", "en": "Goswarm Pro Launch Offer"}, "copy": Object{"zh": "月付 8 折，年付 6.5 折。一次性购买同享，订阅仅首期优惠，续费恢复原价。", "en": "Save 20% on monthly plans or 35% on annual plans. Valid for one-time purchases and the first subscription term. Renewals are at full price."}}
+		}
+		offers[term] = offer
+		features[term] = catalogBenefits(hosts, true, true)
+	}
+	return Object{"id": id, "name": name, "level": level, "purchasable": true, "offers": offers, "termFeatures": features}
+}
+
+type billingPreview struct {
+	name            string
+	width, height   int
+	multi, dark, en bool
+}
+
+func TestBillingCatalogSingle(t *testing.T) {
+	checkBillingCatalog(t, billingPreview{"single", 390, 844, false, true, false})
+}
+func TestBillingCatalogTiers(t *testing.T) {
+	checkBillingCatalog(t, billingPreview{"tiers", 375, 822, true, true, false})
+}
+func TestBillingCatalogDesktop(t *testing.T) {
+	checkBillingCatalog(t, billingPreview{"desktop", 1050, 890, true, false, false})
+}
+func TestBillingCatalogNarrow(t *testing.T) {
+	checkBillingCatalog(t, billingPreview{"narrow", 320, 640, true, false, true})
+}
+func checkBillingCatalog(t *testing.T, tc billingPreview) {
+	t.Helper()
+	env := core.Environment{OS: core.OSAndroid, Pointer: core.PointerCoarse, Idiom: core.IdiomPhone, Locale: choose(tc.en, "en-US", "zh-CN"), Dark: tc.dark}
+	if tc.width > 600 {
+		env.OS, env.Idiom, env.Pointer = core.OSMacOS, core.IdiomDesktop, core.PointerFine
+	}
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = workspaceLayoutFixture(cx)
+		s.accountOrigin = officialServiceOrigin
+		pro := catalogPlan("pro", "Pro", 100, 10, 800)
+		terms := object(pro["termFeatures"])
+		terms["once_year"] = append(objects(terms["once_year"]), Object{"id": "yearly", "zh": "年度专属权益", "en": "Annual benefit"})
+		plans := []Object{pro}
+		if tc.multi {
+			plans = append(plans, catalogPlan("max", "Max", 200, 25, 1600))
+		}
+		s.accountStatus = Object{"linked": true, "plan": "free", "freePlan": Object{"id": "free", "name": "Free", "features": catalogBenefits(1, false, false)}, "paidPlans": plans}
+		s.dialog.Set("subscriptions")
+		return s.workspaceView(cx)
+	}, nsgotest.Size(core.Points(tc.width), core.Points(tc.height)), nsgotest.Environment(env))
+	app.Post(func() { s.setAppearance(choose(tc.dark, "dark", "light")) })
+	app.WaitFor("id:billing-comparison", time.Second)
+	app.Find("text:" + choose(tc.en, "Controlled computers", "可控设备"))
+	routing := "id:billing-comparison >> text:" + choose(tc.en, "Smart routing", "线路优选")
+	app.Find(routing)
+	app.Find("text:" + choose(tc.en, "Included in all plans", "包含以下权益"))
+	app.Find("text:" + choose(tc.en, "Subscribe to Pro", "订阅 Pro"))
+	common := "text:" + choose(tc.en, "Unlimited agent tools per computer", "每台电脑不限 Agent 产品")
+	if app.Exists(common) || app.Exists("id:billing-tier-free") || app.Exists("id:billing-tier-pro") != tc.multi {
+		t.Fatal("unexpected initial plan or benefit state")
+	}
+	app.Settle()
+	app.Advance(500 * time.Millisecond)
+	app.Screenshot("catalog-" + tc.name)
+	if tc.en {
+		app.ScrollIntoView("id:billing-checkout")
+		app.Settle()
+		app.Advance(500 * time.Millisecond)
+		app.Screenshot("catalog-narrow-action")
+	}
+	app.ScrollIntoView("id:billing-shared")
+	app.Press("id:billing-shared")
+	app.WaitFor(common, time.Second)
+	app.ScrollIntoView("id:billing-year")
+	app.Press("id:billing-year")
+	app.WaitFor("text:$62.40", time.Second)
+	app.Find("text:" + choose(tc.en, "/ first year", "/ 首年"))
+	app.Find("text:" + choose(tc.en, "Save 35%", "省 35%"))
+	if tc.multi {
+		app.Press("id:billing-tier-max")
+		app.WaitForGone("id:billing-banner", time.Second)
+		app.Find("text:" + choose(tc.en, "Subscribe to Max", "订阅 Max"))
+		app.Find("id:billing-tier-max >> text:$192")
+		app.Find(common)
+		app.Settle()
+		app.Advance(500 * time.Millisecond)
+		app.Screenshot("shared-" + tc.name)
+	}
+	app.Press("id:billing-once")
+	app.WaitFor("text:"+choose(tc.en, "Annual benefit", "年度专属权益"), time.Second)
+	app.Find(routing)
+	app.Find(common)
+	app.Find("text:" + choose(tc.en, "Buy ", "购买 ") + choose(tc.multi, "Max", "Pro"))
+	app.ScrollIntoView("id:billing-shared")
+	app.Press("id:billing-shared")
+	app.WaitForGone(common, time.Second)
+}
+
+func TestBillingRoutingComparison(t *testing.T) {
+	plans := []Object{
+		{"features": catalogBenefits(1, false, false)},
+		{"features": catalogBenefits(5, true, false)},
+		{"features": catalogBenefits(10, true, true)},
+	}
+	rows, _, complete := compareBenefits(plans, "month", "zh")
+	if !complete || len(rows) != 3 || !rows[0].valued || number(rows[0].cells[1], "value") != 5 {
+		t.Fatal("missing controlled computer limits")
+	}
+	if rows[1].title != "加密中继" || rows[1].cells[0] != nil || rows[1].cells[1] == nil || rows[1].cells[2] == nil ||
+		rows[2].title != "线路优选" || rows[2].cells[0] != nil || rows[2].cells[1] != nil || rows[2].cells[2] == nil {
+		t.Fatal("relay and smart routing must have independent comparison rows")
+	}
+}
+
+func TestBillingVariableCatalog(t *testing.T) {
+	checkVariableCatalog(t, false)
+}
+func TestBillingVariableEnglish(t *testing.T) {
+	checkVariableCatalog(t, true)
+}
+func checkVariableCatalog(t *testing.T, en bool) {
+	t.Helper()
+	env := core.Environment{OS: core.OSAndroid, Pointer: core.PointerCoarse, Idiom: core.IdiomPhone, Locale: choose(en, "en-US", "zh-CN"), Dark: en}
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = workspaceLayoutFixture(cx)
+		s.accountOrigin = officialServiceOrigin
+		pro, max := catalogPlan("pro", "Pro", 100, 10, 800), catalogPlan("max", "Max", 200, 25, 1600)
+		for _, p := range []Object{pro, max} {
+			higher := str(p, "id") == "max"
+			terms := object(p["termFeatures"])
+			features := objects(terms["month"])
+			add := func(id, kind, zh, english string, v any, z, e string) {
+				features = append(features, Object{"id": id, "type": kind, "name": Object{"zh": zh, "en": english}, "value": v, "display": Object{"zh": z, "en": e}, "zh": zh + " · " + z, "en": english + " · " + e})
+			}
+			rate := choose(higher, 200, 100)
+			add("relay-bandwidth", "quantity", "中继带宽上限", "Relay bandwidth limit", rate, fmt.Sprint(rate)+" Mbps", fmt.Sprint(rate)+" Mbps")
+			add("relay-traffic", "quantity", "中继流量", "Relay traffic", choose[any](higher, "unlimited", 500), choose(higher, "不限", "500 GB/月"), choose(higher, "Unlimited", "500 GB / month"))
+			add("support-level", "choice", "支持等级", "Support level", choose(higher, "priority", "standard"), choose(higher, "优先", "标准"), choose(higher, "Priority", "Standard"))
+			terms["month"] = features
+		}
+		s.accountStatus = Object{"linked": true, "plan": "free", "freePlan": Object{"id": "free", "name": "Free", "features": catalogBenefits(1, false, false)}, "paidPlans": []Object{pro, max}}
+		s.dialog.Set("subscriptions")
+		return s.workspaceView(cx)
+	}, nsgotest.Size(choose(en, core.Points(320), core.Points(390)), 844), nsgotest.Environment(env))
+	app.Post(func() { s.setAppearance(choose(en, "dark", "light")) })
+	app.WaitFor("id:billing-comparison", time.Second)
+	for _, cell := range []string{"100 Mbps", "200 Mbps", choose(en, "500 GB / month", "500 GB/月"), choose(en, "Unlimited", "不限"), choose(en, "Priority", "优先")} {
+		app.Find("id:billing-comparison >> text:" + cell)
+	}
+	app.ScrollIntoView("id:billing-checkout")
+	app.Settle()
+	app.Advance(500 * time.Millisecond)
+	app.Screenshot(choose(en, "variables-en", "variables-zh"))
+	app.ScrollIntoView("id:billing-year")
+	app.Press("id:billing-year")
+	app.WaitForGone("text:100 Mbps", time.Second)
+}
+
+func TestBillingVariableBenefits(t *testing.T) {
+	value := func(id, kind, name string, v any, display string) Object {
+		return Object{"id": id, "type": kind, "name": Object{"zh": name}, "zh": name + " · " + display, "display": Object{"zh": display}, "value": v}
+	}
+	plan := func(amount any, display, level string) Object {
+		return Object{"features": []Object{
+			value("rate", "quantity", "带宽", 100, "100 Mbps"),
+			value("traffic", "quantity", "中继流量", amount, display),
+			value("support", "choice", "服务等级", level, level),
+		}}
+	}
+	rows, shared, complete := compareBenefits([]Object{plan(500, "500 GB/月", "普通"), plan("unlimited", "不限", "优先")}, "month", "zh")
+	if !complete || len(rows) != 2 || len(shared) != 1 || shared[0] != "带宽 · 100 Mbps" || rows[0].title != "中继流量" || !rows[1].valued || rows[1].title != "服务等级" {
+		t.Fatalf("unexpected typed comparison: %v %v", rows, shared)
+	}
+}
+
+func TestBillingBenefitIdentity(t *testing.T) {
+	plans := []Object{
+		{"features": []Object{{"id": "one", "zh": "同名"}, {"id": "both", "zh": "公共"}}},
+		{"features": []Object{{"id": "two", "zh": "同名"}, {"id": "both", "zh": "公共"}}},
+	}
+	rows, shared, complete := compareBenefits(plans, "month", "zh")
+	if !complete || len(rows) != 2 || rows[0].cells[1] != nil || rows[1].cells[0] != nil || len(shared) != 1 || shared[0] != "公共" {
+		t.Fatal("benefit identity was lost")
+	}
+	plans[1]["termFeatures"] = Object{"month": []Object{}}
+	if rows, shared, complete = compareBenefits(plans, "month", "zh"); !complete || len(rows) != 2 || len(shared) != 0 {
+		t.Fatal("empty product benefits inherited another term")
 	}
 }

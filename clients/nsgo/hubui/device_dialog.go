@@ -317,18 +317,87 @@ func (s *State) devicePairingSection(cx *core.Scope) core.Node {
 }
 
 func (s *State) devicePairingCode(cx *core.Scope) core.Node {
-	l := locales.For(cx)
-	code := s.localDeviceCode(cx, "panel-device-code", 22)
-	code.Style.LetterSpacing = 0.7
-	copyCode := s.copyButton(cx, "panel-copy-device-code", "", "ghost", func() string { return str(s.host, "connectionId") }, func() bool { s.read(); return str(s.host, "connectionId") == "" })
-	digits := row(code, copyCode).(core.View)
-	digits.Style.Gap = 0
-	info := core.View{Style: core.Style{MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 3}, Children: []core.Node{label(cx, l.ConnectionCode(), 12, true), digits}}
 	const size = 78
-	qr := core.View{TestID: "sidebar-show-qr", Role: core.RoleButton, Label: l.EnlargeQR(), Disabled: s.deviceQRUnavailable,
+	l := locales.For(cx)
+	retrying := core.NewMemo(cx, func() bool {
+		return !s.hasConnectionCode() && str(object(s.host["network"]), "state") == "error"
+	})
+	digits := core.Show{When: retrying.Get, Then: func(cx *core.Scope) core.Node {
+		msg := label(cx, l.ConnectionCodeRetrying(), 13, true)
+		msg.TestID, msg.Role = "connection-code-retrying", core.RoleStatus
+		return msg
+	}, Else: func(cx *core.Scope) core.Node {
+		code := core.Show{When: s.hasConnectionCode, Then: func(cx *core.Scope) core.Node {
+			text := s.localDeviceCode(cx, "panel-device-code", 22)
+			text.Style.LetterSpacing = .7
+			return text
+		}, Else: s.pairingCodeSkeleton}
+		copyCode := s.copyButton(cx, "panel-copy-device-code", "", "ghost", func() string { return str(s.host, "connectionId") }, func() bool { return !s.hasConnectionCode() })
+		line := row(code, copyCode).(core.View)
+		line.Style.Gap = 0
+		return line
+	}}
+	info := core.View{
+		Style:    core.Style{MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 3},
+		Children: []core.Node{label(cx, l.ConnectionCode(), 12, true), digits},
+	}
+	qr := core.View{TestID: "sidebar-show-qr", Role: core.RoleButton, Disabled: s.deviceQRUnavailable,
+		LabelFunc: func() string {
+			if s.deviceQRUnavailable() {
+				return l.DeviceQRCode()
+			}
+			return l.EnlargeQR()
+		},
+		Busy:      func() bool { return s.deviceQRUnavailable() && !retrying.Get() },
 		OnPress:   func(core.PressEvent) { s.openDeviceAction("qr") },
-		Style:     core.Style{Width: core.Pt(size), MinHeight: core.Pt(size), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, CornerRadius: 10, Overflow: core.Hidden},
+		Style:     core.Style{Width: core.Pt(size), Height: core.Pt(size), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, CornerRadius: 10, Overflow: core.Hidden},
 		StyleFunc: func() core.Style { return pressStyle(cx) },
-		Children:  []core.Node{pairingQRImage(cx, s.pairingPayload(cx), size)}}
-	return core.View{Style: core.Style{Padding: core.Edges{Top: 16}, Margin: core.Edges{Top: 8}}, Children: []core.Node{deviceRowDivider(cx), row(info, qr)}}
+		Children: []core.Node{core.Show{When: s.deviceQRUnavailable, Then: func(cx *core.Scope) core.Node {
+			return s.pairingQRSkeleton(cx, size, retrying.Get)
+		}, Else: func(cx *core.Scope) core.Node {
+			return pairingQRImage(cx, s.pairingPayload(cx), size)
+		}}},
+	}
+	content := row(info, qr).(core.View)
+	content.TestID = "device-pairing-content"
+	return core.View{Style: core.Style{Padding: core.Edges{Top: 16}, Margin: core.Edges{Top: 8}}, Children: []core.Node{deviceRowDivider(cx), content}}
+}
+
+// Follow the same three-plus-three grouping as an issued code, without
+// exposing fake digits to selection, accessibility or the clipboard.
+func (s *State) pairingCodeSkeleton(cx *core.Scope) core.Node {
+	slots := core.View{TestID: "connection-code-skeleton", Style: core.Style{Direction: core.Row, Gap: 3}}
+	for i := range 6 {
+		st := core.Style{Width: core.Pt(11), Height: core.Pt(19), CornerRadius: 3}
+		if i == 3 {
+			st.Margin.Left = 6
+		}
+		slots.Children = append(slots.Children, core.View{Style: st, StyleFunc: func() core.Style {
+			return core.Style{Background: palette(cx).foreground.Faded(.2)}
+		}})
+	}
+	// The QR ring owns the shared clock for the lifetime of this placeholder.
+	pulse := core.Interpolate(s.loadingMotion.rotation, core.Interpolation{Input: []float64{0, 180, 360}, Output: []float64{.58, 1, .58}})
+	slots.StyleFunc = func() core.Style {
+		if cx.Env().ReduceMotion() {
+			return core.Style{}
+		}
+		return core.Style{Animated: &core.AnimatedStyle{Opacity: pulse}}
+	}
+	return slots
+}
+
+func (s *State) pairingQRSkeleton(cx *core.Scope, size core.Points, retrying func() bool) core.Node {
+	// Use a symbolic outline so the placeholder cannot be mistaken for a valid code.
+	mark := glyph(cx, lucide.QrCode, size-4).(core.Icon)
+	mark.StyleFunc = func() core.Style { return core.Style{Color: palette(cx).foreground.Faded(.16)} }
+	surface := func() core.Style { return core.Style{Background: palette(cx).muted} }
+	return core.View{TestID: "pairing-qr-skeleton", Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: surface, Children: []core.Node{
+		mark, core.Show{When: func() bool { return !retrying() }, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Position: core.Absolute, Padding: core.All(5), CornerRadius: 16}, StyleFunc: surface, Children: []core.Node{loadingRing{
+				motion: s.loadingMotion, id: "connection-code-loading", label: locales.For(cx).ConnectionCodeLoading(), size: 18,
+				tint: func() core.Color { return palette(cx).foreground },
+			}}}
+		}},
+	}}
 }

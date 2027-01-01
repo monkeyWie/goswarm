@@ -191,6 +191,7 @@ func (p *Provider) observeIPCState(id, owner string, oldRaw json.RawMessage, nex
 				rawItems[stringValue(object(item)["id"])] = object(item)
 			}
 			refresh := false
+			indexed := false
 			for _, i := range t.Items {
 				if i.Role == "internal" {
 					continue
@@ -199,6 +200,10 @@ func (p *Provider) observeIPCState(id, owner string, oldRaw json.RawMessage, nex
 				prev, exists := items[i.ID]
 				if exists && reflect.DeepEqual(prev, i) {
 					continue
+				}
+				if i.Role == "user" && !indexed {
+					indexed = true
+					p.observePrompts(id, "", []provider.Turn{t})
 				}
 				// Keep existing cards until imported metadata is ready; publishing
 				// an unprocessed envelope here would replace images with file paths.
@@ -565,11 +570,11 @@ func (b *appIPC) loadOwned(ctx context.Context, id string, complete bool) error 
 			Data       []map[string]any
 			NextCursor string
 		}
-		params := map[string]any{"threadId": id, "limit": 30, "sortDirection": "desc", "itemsView": "full", "itemSnapshot": "latest"}
+		params := map[string]any{"threadId": id, "limit": fullTurnPageSize, "sortDirection": "desc", "itemsView": "full", "itemSnapshot": "latest"}
 		if cursor != "" {
 			params["cursor"] = cursor
 		}
-		if err := b.p.call(ctx, "thread/turns/list", params, &page); err != nil {
+		if err := b.p.readTurnPage(ctx, nil, params, &page); err != nil {
 			return err
 		}
 		if page.NextCursor != "" && seen[page.NextCursor] {

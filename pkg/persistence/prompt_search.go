@@ -10,6 +10,10 @@ type PromptHit struct {
 	Session
 	Landmark
 	Matches int
+	// A host cursor is meaningful only to the host. Never use its row offsets
+	// to address a controller's independently paginated history.
+	Host   bool
+	Cursor string
 }
 
 // PromptIndexer is a controller-local projection. IDs are the same row identities

@@ -112,9 +112,11 @@ func TestFirstUsableRouteDrainsPendingWriteOnUpgrade(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	close(hold)
-	waitFor(t, func() bool { return c.Path() == "P2P · TCP" })
+	waitFor(t, func() bool {
+		return c.Path() == "P2P · TCP" && c.Metrics()["paths"].(map[string]any)["Relay · WebSocket"] == "stopped"
+	})
 	paths = c.Metrics()["paths"].(map[string]any)
-	if paths["P2P · TCP"] != "active" || paths["Relay · WebSocket"] != "standby" {
+	if paths["P2P · TCP"] != "active" || paths["Relay · WebSocket"] != "stopped" {
 		t.Fatal("upgraded routes", paths)
 	}
 	for _, r := range c.Metrics()["routes"].([]map[string]any) {
@@ -160,7 +162,9 @@ func TestConnectRoutesSkipsServiceWhenCachedDirectSucceeds(t *testing.T) {
 	defer listener.Close()
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	direct := []packet.Endpoint{{Address: net.JoinHostPort("127.0.0.1", port), Pin: packet.Pin(key)}}
-	c, err := ConnectRoutes(ctx, p, opts, device, relay.Routes{}, direct)
+	// A valid enrollment would otherwise start a TCP relay dial after 100ms.
+	cached := relay.Routes{Node: &relay.Enrollment{Host: host, Device: device, Role: "client", Endpoint: packet.Endpoint{Pin: packet.Pin(key), TCPAddress: direct[0].Address}}}
+	c, err := ConnectRoutes(ctx, p, opts, device, cached, direct)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,8 +172,11 @@ func TestConnectRoutesSkipsServiceWhenCachedDirectSucceeds(t *testing.T) {
 	if c.Path() != "P2P · TCP" {
 		t.Fatalf("got path %q, want P2P · TCP", c.Path())
 	}
-	// Wait past the 300ms stagger window to ensure service signaling was skipped.
-	time.Sleep(450 * time.Millisecond)
+	// Wait past both stagger windows: LAN must cancel all competing dials.
+	time.Sleep(900 * time.Millisecond)
+	if routes := c.Metrics()["routes"].([]map[string]any); len(routes) != 1 || routes[0]["via"] != "direct" {
+		t.Fatalf("extra dials after LAN selection: %v", routes)
+	}
 	if got := serviceDials.Load(); got != 0 {
 		t.Fatalf("expected 0 service dials when cached direct won, got %d", got)
 	}

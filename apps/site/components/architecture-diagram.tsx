@@ -23,8 +23,8 @@ export function ArchitectureDiagram({
   };
   const captions = {
     overview: label(
-      "云端协调连接，设备间优先直连；Agent 和项目始终运行在你的电脑上。",
-      "The cloud coordinates connections. Devices connect directly first; agents and projects run on your computer.",
+      "云端协调连接，设备自动选路。Agent 和项目始终运行在你的电脑上。",
+      "The cloud coordinates connections. Devices select a path automatically. Agents and projects run on your computer.",
     ),
     connection: label(
       "首次授权建立信任，直连与中继使用同一套端到端加密。",
@@ -163,7 +163,7 @@ export function ArchitectureDiagram({
                 textAnchor="middle"
                 className="diagram-detail"
               >
-                {label("连接协调 / 中继回退", "Coordination / relay fallback")}
+                {label("连接协调 / 加密中继", "Coordination / encrypted relay")}
               </text>
               <path
                 d="M218 236 H302"
@@ -290,8 +290,8 @@ export function ArchitectureDiagram({
                 className="diagram-detail"
               >
                 {label(
-                  "直连不可用 → 服务加密中继",
-                  "Direct unavailable → encrypted service relay",
+                  "跨网时比较直连与中继延迟",
+                  "Compare direct and relay latency",
                 )}
               </text>
             </>

@@ -180,6 +180,9 @@ func dialSignal(ctx context.Context, p Pairing, role string, timeout time.Durati
 		return nil, relay.Frame{}, errors.New("unsupported service protocol")
 	}
 	qroute.Note(ctx, "signal", "signal", "信令连接已建立", u.Scheme+"://"+u.Host+"/p2p/v1/signal", "success")
+	if role == "client" {
+		connectivity.ReportRelayAccess(ctx, f.AllowRelay)
+	}
 	return ws, f, nil
 }
 

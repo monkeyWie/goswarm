@@ -19,6 +19,7 @@ import (
 	"github.com/monkeyWie/goswarm/internal/relay"
 	"github.com/monkeyWie/goswarm/internal/remote"
 	"github.com/monkeyWie/goswarm/internal/terminal"
+	"github.com/monkeyWie/goswarm/internal/tokens"
 )
 
 func TestReconnectSingleAdmissionAndRecovery(t *testing.T) {
@@ -64,7 +65,7 @@ func TestReconnectSingleAdmissionAndRecovery(t *testing.T) {
 	}}
 	manager := terminal.New(ctx, nil)
 	defer manager.Close()
-	go remote.RunHostObserved(ctx, pair, opts, &control.Dispatcher{Terminals: manager}, status)
+	go remote.RunHostObserved(ctx, pair, opts, &control.Dispatcher{Terminals: manager, ReadTokens: func(context.Context, tokens.Query) (tokens.Page, error) { return tokens.Page{}, nil }}, status)
 	until := time.Now().Add(5 * time.Second)
 	for status.Snapshot().State != "connected" {
 		if time.Now().After(until) {
@@ -106,8 +107,8 @@ func TestReconnectSingleAdmissionAndRecovery(t *testing.T) {
 	}
 	listed, err := h.list()
 	rows, _ := listed.([]Object)
-	if err != nil || len(rows) != 1 || rows[0]["terminal"] != true || rows[0]["terminalProfiles"] != terminal.SupportsProfiles {
-		t.Fatal("verified terminal features missing from device list", rows, err)
+	if err != nil || len(rows) != 1 || rows[0]["tokenUsage"] != true || rows[0]["terminal"] != true || rows[0]["terminalProfiles"] != terminal.SupportsProfiles {
+		t.Fatal("verified host features missing from device list", err)
 	}
 	network := obj(rows[0]["network"])
 	if obj(network["paths"])["Relay · WebSocket"] != "active" || network["signal"] != "connected" {

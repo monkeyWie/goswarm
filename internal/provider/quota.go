@@ -27,16 +27,25 @@ type QuotaStatus struct {
 	Known      bool   `json:"known"`
 }
 
-func (u Usage) Quota(model string) QuotaStatus {
-	var status QuotaStatus
+// SubscriptionModel checks the billing scope independently of any meter.
+func (u Usage) SubscriptionModel(model string) (string, bool) {
 	if u.ModelProvider != "" {
 		// ZCode can run personal models and multiple billing providers.
 		// An individual plan only covers that provider's own model IDs.
 		var ref struct{ ProviderID, ModelID string }
 		if json.Unmarshal([]byte(model), &ref) != nil || ref.ProviderID != u.ModelProvider || ref.ModelID == "" {
-			return status
+			return "", false
 		}
 		model = ref.ModelID
+	}
+	return model, true
+}
+
+func (u Usage) Quota(model string) QuotaStatus {
+	var status QuotaStatus
+	model, ok := u.SubscriptionModel(model)
+	if !ok {
+		return status
 	}
 	// Only an opaque UsageIdentity digest may cross the quota boundary.
 	if len(u.AccountKey) == 64 {

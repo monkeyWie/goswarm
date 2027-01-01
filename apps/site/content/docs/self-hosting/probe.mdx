@@ -38,7 +38,7 @@ EXTERNAL_STUN=["probe.example.com:26331"]
 
 Clients still configure only the Worker HTTPS URL. `/p2p/v1/config` publishes these endpoints.
 
-Put public and self-hosted nodes in the same list. The control service always advertises Cloudflare, Google and Bilibili (`stun.chat.bilibili.com:3478`) for UDP discovery. Omit the list or use `[]` to add no other nodes. A Go control service uses `services.control.stunServers` with the same values and also publishes its local STUN listeners. Browsers have no raw TCP API; TCP probing is primarily for native clients.
+Put public and self-hosted nodes in the same list. By default, the control service advertises Cloudflare, Google and Bilibili (`stun.chat.bilibili.com:3478`) for UDP discovery. To disable the built-in list, set `services.control.disablePublicStun` on Go or `DISABLE_PUBLIC_STUN` on the Worker to `true`. A Go control service uses `services.control.stunServers` with the same values and also publishes its local STUN listeners. Browsers have no raw TCP API; TCP probing is primarily for native clients.
 
 ## Add relay on the same machine
 

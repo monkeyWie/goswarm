@@ -33,6 +33,7 @@ jobs:
       - run: pnpm build:site
         env:
           SITE_URL: https://goswarm.ai
+          GOSWARM_RELEASE_BUCKET: ${{ vars.GOSWARM_RELEASE_BUCKET }}
           GOSWARM_GOOGLE_LOGIN: ${{ github.event_name != 'pull_request' && vars.GOSWARM_GOOGLE_LOGIN == 'true' }}
           GOSWARM_GITHUB_LOGIN: ${{ github.event_name != 'pull_request' && vars.GOSWARM_GITHUB_LOGIN == 'true' }}
       - name: Verify website routes, docs and console

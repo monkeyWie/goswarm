@@ -1,5 +1,9 @@
 package ai.goswarm.app;
 
+import android.app.DownloadManager;
+import android.content.ContentValues;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.os.Bundle;
 import android.os.Build;
 import android.content.ActivityNotFoundException;
@@ -17,6 +21,10 @@ import java.io.OutputStream;
 import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
@@ -30,6 +38,11 @@ import java.util.HashMap;
 public final class GoswarmActivity extends NsgoActivity {
     private static final int DOWNLOAD_DIRECTORY = 0x5248;
     private static final int DIRECTORY_ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+    // MediaStore may allocate the same filename to concurrent pending inserts.
+    // Serialize only local publication. Transfers and document providers stay independent.
+    private static final ThreadPoolExecutor publicDownloads = new ThreadPoolExecutor(
+            0, 1, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(64),
+            task -> new Thread(task, "public-download-save"));
     private static boolean downloadGrantsRestored;
     private NsgoView.HostReply directoryReply;
     boolean resumed;
@@ -57,6 +70,7 @@ public final class GoswarmActivity extends NsgoActivity {
             }
             folders.edit().putStringSet("grants", retained).apply();
         }
+        InlinePreview.register(view);
         view.handle("goswarm.focus-composer", (data, reply) -> {
             View entry = data instanceof String ? view.findViewWithTag(data) : null;
             View field = entry == null ? null : entry.findViewWithTag("chat-input");
@@ -132,15 +146,33 @@ public final class GoswarmActivity extends NsgoActivity {
             try { startActivityForResult(pick, DOWNLOAD_DIRECTORY); }
             catch (RuntimeException e) { directoryReply = null; reply.reject(e.toString()); }
         });
+        view.handle("goswarm.reset-download-directory", (data, reply) -> {
+            // Keep grants until the next process start for transfers still using them.
+            folders.edit().remove("last").apply();
+            reply.resolve(null);
+        });
         view.handle("goswarm.save-download", (data, reply) -> {
             Map<?,?> args = (Map<?,?>)data;
-            new Thread(() -> writeDownload(args, reply), "attachment-save").start();
+            boolean downloads = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    && (Environment.DIRECTORY_DOWNLOADS + "/Goswarm").equals(args.get("directory"));
+            Runnable save = () -> writeDownload(args, downloads, reply);
+            if (downloads) {
+                try { publicDownloads.execute(save); }
+                catch (RejectedExecutionException e) { reply.reject("Download queue full"); }
+            } else {
+                new Thread(save, "attachment-save").start();
+            }
         });
         view.handle("goswarm.open-download", (data, reply) -> {
             Map<?,?> args = (Map<?,?>)data;
             try {
                 Uri uri = Uri.parse((String)args.get("uri"));
                 boolean folder = Boolean.TRUE.equals(args.get("folder"));
+                if (folder && MediaStore.AUTHORITY.equals(uri.getAuthority())) {
+                    startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));
+                    reply.resolve(null);
+                    return;
+                }
                 if (folder) uri = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri));
                 String type = folder ? DocumentsContract.Document.MIME_TYPE_DIR : getContentResolver().getType(uri);
                 Intent intent = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
@@ -178,25 +210,44 @@ public final class GoswarmActivity extends NsgoActivity {
                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private void writeDownload(Map<?,?> args, NsgoView.HostReply reply) {
+    private void writeDownload(Map<?,?> args, boolean downloads, NsgoView.HostReply reply) {
+        String directory = (String)args.get("directory");
         Uri created = null;
         try {
             File file = new File((String) args.get("source")).getCanonicalFile();
             if (!getCacheDir().getCanonicalFile().equals(file.getParentFile()) || !file.getName().startsWith("rh-download-"))
                 throw new IllegalArgumentException("无效的下载文件");
-            Uri tree = Uri.parse((String) args.get("directory"));
-            if (!canWrite(tree)) {
-                reply.resolve(java.util.Collections.singletonMap("directoryExpired", true));
-                return;
+            String name = (String)args.get("name");
+            String mime = (String)args.get("mime");
+            if (downloads) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, directory + "/");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                created = getContentResolver().insert(MediaStore.Downloads.getContentUri(
+                        MediaStore.VOLUME_EXTERNAL_PRIMARY), values);
+            } else {
+                Uri tree = Uri.parse(directory);
+                if (!canWrite(tree)) {
+                    reply.resolve(java.util.Collections.singletonMap("directoryExpired", true));
+                    return;
+                }
+                Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+                created = DocumentsContract.createDocument(getContentResolver(), parent, mime, name);
             }
-            Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-            String name = (String) args.get("name");
-            created = DocumentsContract.createDocument(getContentResolver(), parent, (String)args.get("mime"), name);
             if (created == null) throw new java.io.IOException("无法创建文件");
             try (FileInputStream in = new FileInputStream(file); OutputStream out = getContentResolver().openOutputStream(created)) {
                 if (out == null) throw new java.io.IOException("无法打开文件");
                 byte[] buf = new byte[65536];
                 for (int count; (count = in.read(buf)) != -1;) out.write(buf, 0, count);
+            }
+            // Publish only once the completed stream has been closed successfully.
+            if (downloads) {
+                ContentValues ready = new ContentValues();
+                ready.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                if (getContentResolver().update(created, ready, null, null) != 1)
+                    throw new java.io.IOException("Unable to publish download");
             }
             // Providers can rename duplicates. The returned document URI always identifies this copy.
             try (Cursor cursor = getContentResolver().query(created, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
@@ -207,8 +258,11 @@ public final class GoswarmActivity extends NsgoActivity {
             result.put("uri", created.toString());
             reply.resolve(result);
         } catch (Exception e) {
-            if (created != null) try { DocumentsContract.deleteDocument(getContentResolver(), created); } catch (Exception ignored) { }
-            if (e instanceof SecurityException) {
+            if (created != null) try {
+                if (downloads) getContentResolver().delete(created, null, null);
+                else DocumentsContract.deleteDocument(getContentResolver(), created);
+            } catch (Exception ignored) { /* An unpublished MediaStore row also expires automatically. */ }
+            if (!downloads && e instanceof SecurityException) {
                 reply.resolve(java.util.Collections.singletonMap("directoryExpired", true));
                 return;
             }

@@ -28,7 +28,13 @@ func (b *appIPC) clearOwnerUnreachable(id string) {
 func (b *appIPC) markOwnerUnreachable(id string, started time.Time, conn *codexipc.Client) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if conn != b.conn || b.owned[id] != nil && b.backendAlive(id) {
+	// The private server can keep its locks while the proxy reconnects.
+	// Directory and watch probes must wait for thread/loaded/list.
+	b.p.mu.Lock()
+	_, recovering := b.p.recovering[id]
+	private := b.p.created[id] != nil || b.p.loaded[id] != nil
+	b.p.mu.Unlock()
+	if conn != b.conn || recovering || private || b.owned[id] != nil && b.backendAlive(id) {
 		return false
 	}
 	if f := b.followed[id]; f != nil && f.lastOwnerContact.After(started) {
@@ -77,7 +83,9 @@ func (b *appIPC) followForRead(ctx context.Context, id string, directory bool) (
 	}
 	started, conn := time.Now(), b.client()
 	if conn == nil || !conn.Alive() {
-		b.markOwnerUnreachable(id, started, conn)
+		if !b.markOwnerUnreachable(id, started, conn) {
+			return "", provider.ErrUnavailable
+		}
 		return "", errOwnerUnreachable
 	}
 	// A directory page has a two-second budget shared by all rows. Leave room
@@ -102,8 +110,11 @@ func (b *appIPC) followForRead(ctx context.Context, id string, directory bool) (
 	locked, lockErr := codexipc.WriterLocked(path)
 	if lockErr == nil && !locked {
 		b.clearOwnerUnreachable(id)
-	} else if locked && b.markOwnerUnreachable(id, started, conn) {
-		return "", errOwnerUnreachable
+	} else if locked {
+		if b.markOwnerUnreachable(id, started, conn) {
+			return "", errOwnerUnreachable
+		}
+		return "", provider.ErrUnavailable
 	}
 	return "", err
 }

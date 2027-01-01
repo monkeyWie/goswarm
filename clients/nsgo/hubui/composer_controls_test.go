@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,6 +59,7 @@ type composerSettingsAPI struct {
 	mu                          sync.Mutex
 	effort                      string
 	permission, permissionLabel string
+	models                      []Object
 	writes                      chan Object
 	result                      chan error
 }
@@ -65,6 +67,10 @@ type composerSettingsAPI struct {
 func (a *composerSettingsAPI) Call(ctx context.Context, method string, p Object, target string, r Object) (any, error) {
 	if method == "client.call" {
 		switch str(r, "method") {
+		case "models":
+			if a.models != nil {
+				return a.models, nil
+			}
 		case "composer.settings":
 			if _, hasDeadline := ctx.Deadline(); hasDeadline {
 				return nil, errors.New("composer.settings UI added a redundant timeout")
@@ -116,6 +122,53 @@ func assertModelIconAlignment(t *testing.T, app *nsgotest.App, action string) {
 	}
 }
 
+type sessionPickerAPI struct {
+	*demoAPI
+	reads atomic.Int32
+}
+
+func (a *sessionPickerAPI) Call(ctx context.Context, method string, p Object, target string, r Object) (any, error) {
+	if method == "client.call" && str(r, "method") == "models" && str(r, "session") == "saved-session" && flag(r, "fresh") {
+		if a.reads.Add(1) == 1 {
+			return nil, errors.New("offline")
+		}
+		return []Object{{"id": "first", "name": "First model"}, {"id": "new", "name": "New model"}}, nil
+	}
+	return a.demoAPI.Call(ctx, method, p, target, r)
+}
+
+func TestModelPickerReopensAfterFailedRead(t *testing.T) {
+	api := &sessionPickerAPI{demoAPI: newDemoAPI()}
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(core.DefaultTheme())
+		s = newState(cx, api)
+		s.applyColors()
+		s.target = "demo-device"
+		s.devices = []Object{{"id": s.target, "connected": true}}
+		s.selected = Object{"id": "saved-session", "deviceId": s.target, "providerId": "codex-app"}
+		s.model = "first"
+		s.models = []Object{{"id": "first", "name": "First model"}}
+		s.error = "unrelated"
+		return core.View{Style: fill, Children: []core.Node{spacer(), s.composerModelPicker(cx, func() bool { return false }, core.NewSignal(cx, false))}}
+	}, nsgotest.Size(720, 500), nsgotest.Environment(core.Environment{Locale: "zh-CN"}))
+	app.Press("id:model-selector")
+	app.WaitFor("id:model-refresh-error", time.Second)
+	app.Find("role:button First model")
+	app.Type("id:model-search", "first")
+	app.Settle()
+	if api.reads.Load() != 1 || app.Exists("id:refresh-models") {
+		t.Fatal("search retried the failed read or exposed a refresh action")
+	}
+	app.Key("escape")
+	app.WaitForGone("id:model-panel", time.Second)
+	app.Press("id:model-selector")
+	app.WaitFor("role:button New model", time.Second)
+	if api.reads.Load() != 2 || app.Exists("id:model-refresh-error") || previewValue(app, func() string { return s.error }) != "unrelated" {
+		t.Fatal("reopening did not recover in place")
+	}
+}
+
 func TestModelPickerKeepsBoundAgent(t *testing.T) {
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(core.DefaultTheme())
@@ -140,7 +193,9 @@ func TestModelPickerKeepsBoundAgent(t *testing.T) {
 	if !strings.Contains(pi.Props.Label, "设备离线") {
 		t.Fatal("missing reason for the disabled Agent", pi.Props.Label)
 	}
-	assertModelIconAlignment(t, app, "refresh-models")
+	if app.Exists("id:refresh-models") {
+		t.Fatal("unexpected refresh button")
+	}
 	app.Find("id:effort-heading >> text:默认")
 	if !app.Find("id:composer-setting-effort").Props.Disabled {
 		t.Fatal("missing Agent settings enabled the effort slider")
@@ -181,12 +236,9 @@ func TestModelPickerEffortDuringRefresh(t *testing.T) {
 		return s.windowFrame(cx, core.View{Style: fill.Merge(core.Style{AlignItems: core.AlignEnd}), Children: []core.Node{spacer(), picker}})
 	}, nsgotest.Size(640, 540), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "zh-CN"}))
 	app.Press("id:model-selector")
-	app.WaitFor("id:refresh-models", time.Second)
-	assertModelIconAlignment(t, app, "refresh-models")
+	app.WaitFor("id:models-refreshing", time.Second)
 	track := globalBounds(app.Find("id:composer-setting-effort"))
 	list := globalBounds(app.Find("id:model-results"))
-	app.Press("id:refresh-models")
-	app.WaitFor("id:models-refreshing", time.Second)
 	assertModelIconAlignment(t, app, "models-refreshing")
 	app.Find("id:effort-heading >> text:默认")
 	if !app.Find("id:composer-setting-effort").Props.Disabled || len(app.Find("id:effort-placeholder").Children) != 4 {
@@ -252,7 +304,7 @@ func TestModelPickerEffortDuringRefresh(t *testing.T) {
 	stable()
 	delta := spinner.Origin.X + spinner.Size.Width/2 - (list.Origin.X + list.Size.Width/2)
 	dy := spinner.Origin.Y + spinner.Size.Height/2 - (list.Origin.Y + list.Size.Height/2)
-	if delta < -1 || delta > 1 || dy < -1 || dy > 1 || app.Exists("id:models-refreshing") || !app.Find("id:refresh-models").Props.Disabled {
+	if delta < -1 || delta > 1 || dy < -1 || dy > 1 || app.Exists("id:models-refreshing") || app.Exists("id:refresh-models") {
 		t.Fatal("expected a single centered loading indicator", spinner, list)
 	}
 	app.Screenshot("desktop-model-loading")
@@ -344,7 +396,8 @@ func testComposerControls(t *testing.T, keyboard bool) {
 				s.model = "test-model"
 				s.providers = []Object{{"id": "codex-app", "capabilities": Object{"composerSettings": true}}}
 				s.applyCataloguePage("codex-app", []Object{s.selected}, false)
-				s.models = []Object{{"id": "test-model", "name": "First model", "imageInput": true}, {"id": "model-b", "name": "Second model"}}
+				a.models = []Object{{"id": "test-model", "name": "First model", "imageInput": true}, {"id": "model-b", "name": "Second model"}}
+				s.models = a.models
 				return s.windowFrame(cx, core.View{Style: core.Style{Padding: core.Edges{Top: 84}}, Children: []core.Node{s.composer(cx)}})
 			}, nsgotest.PendingAlerts(), nsgotest.Size(width, 380), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "zh-CN"}))
 			if width < compactBreakpoint {
@@ -679,11 +732,12 @@ func TestMobileModelSheetKeyboardDark(t *testing.T) {
 func testMobileModelSheetKeyboard(t *testing.T, appearance core.Appearance) {
 	const first = `{"id":"gpt-6.2-astra","provider":"locus"}`
 	const second = `{"id":"gpt-6.2-astra","provider":"studio"}`
+	api := &draftCatalogueAPI{API: newDemoAPI(), hold: make(chan struct{})}
 	var s *State
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(core.DefaultTheme())
 		cx.SetAppearance(appearance)
-		s = newState(cx, newDemoAPI())
+		s = newState(cx, api)
 		s.width.Set(360)
 		s.target = "demo-device"
 		s.devices = []Object{{"id": s.target, "connected": true}}
@@ -699,6 +753,7 @@ func testMobileModelSheetKeyboard(t *testing.T, appearance core.Appearance) {
 		for i := range 16 {
 			s.models = append(s.models, Object{"id": fmt.Sprintf("extra-%d", i)})
 		}
+		api.reply(s.models)
 		return s.windowFrame(cx, core.View{TestID: "model-fixture", Style: fill, Children: []core.Node{spacer(), s.composer(cx)}})
 	}, nsgotest.Size(360, 740), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "zh-CN"}))
 	app.Press("id:chat-input")
@@ -707,7 +762,9 @@ func testMobileModelSheetKeyboard(t *testing.T, appearance core.Appearance) {
 	app.WaitFor("id:model-sheet", 3*time.Second)
 	app.WaitFor("id:composer-setting-effort", time.Second)
 	before := app.Find("id:composer-setting-effort")
-	assertModelIconAlignment(t, app, "refresh-models")
+	if app.Exists("id:refresh-models") {
+		t.Fatal("unexpected refresh button")
+	}
 	app.Find("id:effort-heading >> text:默认")
 	if !before.Props.Disabled || app.Exists("id:effort-stop-low") || !app.Exists("id:effort-placeholder") {
 		t.Fatal("unresolved effort should show an inactive track")
@@ -715,7 +772,7 @@ func testMobileModelSheetKeyboard(t *testing.T, appearance core.Appearance) {
 	bounds := before.Bounds()
 	list := app.Find("id:model-results").Bounds()
 	app.Screenshot("mobile-model-default-" + choose(appearance == core.AppearanceDark, "dark", "light"))
-	app.Post(func() { s.updateProjectEffort(s.projectDraft(s.selected)); s.changed() })
+	close(api.hold)
 	app.WaitFor("id:effort-stop-low", time.Second)
 	after := app.Find("id:composer-setting-effort")
 	if after.Props.Disabled || app.Exists("id:effort-placeholder") || after.Bounds() != bounds || app.Find("id:model-results").Bounds() != list {

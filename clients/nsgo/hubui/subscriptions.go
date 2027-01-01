@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -177,41 +176,13 @@ func billingChoice(cx *core.Scope, id, title string, selected bool, press func()
 	if selected {
 		t.Style.FontWeight = core.FontWeightSemibold
 	}
-	v.Children = []core.Node{core.View{Style: core.Style{CornerRadius: 7, Padding: core.Symmetric(4, 8), MinWidth: core.Pt(44), AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
+	v.Children = []core.Node{core.View{Style: core.Style{CornerRadius: 7, Padding: core.Symmetric(7, 6), MinWidth: core.Pt(44), AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
 		if selected {
 			return core.Style{Background: palette(cx).selected}
 		}
 		return core.Style{}
 	}, Children: []core.Node{t}}}
 	return v
-}
-
-func billingTiers(cx *core.Scope, plans []Object, active string, chooseTier func(string)) core.Node {
-	var tabs []core.Node
-	for _, p := range plans {
-		id, name := str(p, "id"), str(p, "name")
-		selected := id == active
-		v := button(cx, "billing-tier-"+id, name, nil, "ghost", func() { chooseTier(id) }).(core.View)
-		v.Selected = func() bool { return selected }
-		v.Style = core.Style{Gap: 6, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 4), MinWidth: core.Pt(56), MinHeight: core.Pt(44), JustifyContent: core.JustifyEnd, CornerRadius: 6}
-		text := label(cx, name, 18, !selected)
-		text.Style.FontWeight = core.FontWeightSemibold
-		var heading core.Node = text
-		if icon := planMark(markLevel(id, number(p, "level"))); icon != nil {
-			heading = row(glyph(cx, icon, 19), text)
-		}
-		line := core.View{Style: core.Style{Height: core.Pt(2), Width: core.Pct(100), CornerRadius: 1}, StyleFunc: func() core.Style {
-			if selected {
-				return core.Style{Background: palette(cx).foreground}
-			}
-			return core.Style{}
-		}}
-		v.Children = []core.Node{heading, line}
-		tabs = append(tabs, v)
-	}
-	bar := row(tabs...).(core.View)
-	bar.Style.Gap = 12
-	return core.Scroll{Horizontal: true, Children: []core.Node{bar}}
 }
 
 func (s *State) membershipHeading(cx *core.Scope, title string, level int64) core.Node {
@@ -225,11 +196,16 @@ func (s *State) membershipHeading(cx *core.Scope, title string, level int64) cor
 }
 
 func (s *State) subscriptionsDialog(cx *core.Scope, close func()) core.Node {
+	return s.subscriptionPanel(cx, close, false)
+}
+
+func (s *State) subscriptionPanel(cx *core.Scope, close func(), paired bool) core.Node {
+	cx.Effect(s.refreshAccountOnOpen)
 	l := locales.For(cx)
 	cycle := core.NewSignal(cx, "month")
 	single := core.NewSignal(cx, false)
-	currentPlan := str(s.accountStatus, "plan")
-	chosen := core.NewSignal(cx, choose(currentPlan == "free", "pro", currentPlan))
+	chosen := core.NewSignal(cx, "")
+	expanded := core.NewSignal(cx, false)
 	lang := choose(strings.HasPrefix(i18n.Language(cx), "zh"), "zh", "en")
 	owner, cancel := context.WithCancel(s.ctx)
 	cx.Cleanup(cancel)
@@ -292,6 +268,14 @@ func (s *State) subscriptionsDialog(cx *core.Scope, close func()) core.Node {
 		})
 	}
 	content := core.Dynamic(func(cx *core.Scope) core.Node {
+		s.read()
+		if paired && flag(s.accountStatus, "linked") && str(s.accountStatus, "plan") == "" {
+			body := s.loadingRing("relay-plans-loading", l.BillingPlans(), 20)
+			if !s.accountStatusLoading {
+				body = label(cx, l.BillingPlansFailed(), 13, true)
+			}
+			return core.View{Style: core.Style{MinHeight: core.Pt(96), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{body}}
+		}
 		if !s.hasOfficialAccount() {
 			return label(cx, l.SignInTitle(), 14, true)
 		}
@@ -303,6 +287,12 @@ func (s *State) subscriptionsDialog(cx *core.Scope, close func()) core.Node {
 		currentName := str(s.accountStatus, "planName")
 		scheduled := str(s.accountStatus, "scheduledPlan")
 		var header, footer []core.Node
+		if !s.accountStatusLoading && s.accountReadFailures > 0 {
+			header = append(header, label(cx, l.BillingPlansFailed(), 13, true))
+		}
+		if paired {
+			header = append(header, label(cx, l.PairedRelayGuide(), 13, true))
+		}
 		if paid && currentName != "" {
 			membership := []core.Node{s.membershipHeading(cx, l.BillingCurrent()+" · "+currentName, s.currentMarkLevel())}
 			date := l.BillingNoExpiry()
@@ -331,7 +321,7 @@ func (s *State) subscriptionsDialog(cx *core.Scope, close func()) core.Node {
 			}
 			links[i] = link
 		}
-		footer = append(footer, sectionDivider(cx), core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyStart, Gap: 10}, Children: links})
+		footer = append(footer, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 8}, Children: links})
 		render := func(items ...core.Node) core.Node {
 			return core.View{Style: core.Style{Gap: 10}, Children: append(append(header, items...), footer...)}
 		}
@@ -342,7 +332,7 @@ func (s *State) subscriptionsDialog(cx *core.Scope, close func()) core.Node {
 			}
 			return render(link(cx, "billing-view", l.BillingView(), "outline", billingManagementPath, nil, ""))
 		}
-		// Resolve one billing filter for every tier, including the Free view.
+		// Resolve one purchase type and interval across all paid tiers.
 		offers := Object{}
 		for _, tier := range plans {
 			for k, v := range object(tier["offers"]) {
@@ -379,72 +369,21 @@ func (s *State) subscriptionsDialog(cx *core.Scope, close func()) core.Node {
 		if len(choices) > 0 {
 			children = append(children, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, JustifyContent: core.JustifySpaceBetween}, Children: choices})
 		}
-		var visible []Object
-		var selectedPlan Object
-		if free := object(s.accountStatus["freePlan"]); str(free, "id") == "free" {
-			visible = append(visible, free)
-			if chosen.Get() == "free" {
-				selectedPlan = free
-			}
-		}
-		for _, tier := range plans {
-			if number(object(object(tier["offers"])[prefix+selected]), "due") <= 0 {
-				continue
-			}
-			visible = append(visible, tier)
-			if selectedPlan == nil || str(tier, "id") == chosen.Get() {
-				selectedPlan = tier
-			}
-		}
+		term := prefix + selected
+		visible, selectedPlan := billingSelection(s.accountStatus, plans, term, chosen.Get())
 		if selectedPlan == nil {
 			return render()
 		}
-		id := str(selectedPlan, "id")
-		children = append(children, billingTiers(cx, visible, id, chosen.Set))
-		featuresFor := func(items any) {
-			for _, item := range objects(items) {
-				text := label(cx, str(item, lang), 13, false)
-				text.Style.FlexShrink = core.Shrink(1)
-				children = append(children, row(glyph(cx, lucide.Check, 15), text))
-			}
+		id, name := str(selectedPlan, "id"), str(selectedPlan, "name")
+		q := object(object(selectedPlan["offers"])[term])
+		children = append(children, billingTiers(cx, visible, id, current, term, chosen.Set))
+		if banner := billingBanner(cx, q, lang, len(visible) == 1); banner != nil {
+			children = append(children, banner)
 		}
-		if id == "free" {
-			children = append(children, label(cx, dollars(0), 22, false))
-			featuresFor(selectedPlan["features"])
-			return render(children...)
-		}
-		q := object(object(selectedPlan["offers"])[prefix+selected])
-		amount := dollars(number(q, "due"))
-		if n := savings(number(q, "base"), number(q, "due")); n != "" {
-			amount += " · " + l.BillingSave(n)
-		}
+		children = append(children, billingBenefits(cx, object(s.accountStatus["freePlan"]), selectedPlan, visible, term, lang, expanded)...)
 		period := choose(selected == "month", l.BillingMonth(), l.BillingYear())
 		available := flag(selectedPlan, "purchasable")
-		detail := period
-		if once {
-			detail = l.BillingPass(period)
-		} else if n := number(q, "introPeriods"); n > 0 {
-			price := dollars(number(q, "renewal"))
-			if n == 1 {
-				detail = l.BillingFirst(period, price)
-			} else {
-				detail = l.BillingIntro(period, fmt.Sprint(n), price)
-			}
-		} else if available {
-			detail = l.BillingRenew(period, dollars(number(q, "renewal")))
-		}
-		price := label(cx, amount, 22, false)
-		price.Style.FontWeight = core.FontWeightSemibold
-		children = append(children, core.View{Style: core.Style{Gap: 2}, Children: []core.Node{price, label(cx, detail, 13, true)}})
-		if banner := object(q["banner"]); len(banner) > 0 {
-			children = append(children, label(cx, str(object(banner["title"]), lang)+" · "+str(object(banner["copy"]), lang), 13, true))
-		}
-
-		features := selectedPlan["features"]
-		if byTerm := object(selectedPlan["termFeatures"]); len(byTerm) > 0 {
-			features = byTerm[prefix+selected]
-		}
-		featuresFor(features)
+		detail := billingTerms(cx, term, q)
 		higher := id != current && number(selectedPlan, "level") > number(s.accountStatus, "planLevel")
 		extend := paid && current == id && end > 0 && !renewing && once
 		switch {
@@ -460,13 +399,14 @@ func (s *State) subscriptionsDialog(cx *core.Scope, close func()) core.Node {
 		case paid && renewing && once:
 			children = append(children, label(cx, l.BillingSwitchAuto(), 13, true))
 		default:
-			action, title := "billing-checkout", choose(once, l.BillingOneTimeReview(), l.BillingReview())
+			action, title := "billing-checkout", choose(once, l.BillingOneTimeReview(name), l.BillingReview(name))
 			if extend {
 				action, title = "billing-extend", l.BillingExtend()
 			} else if paid {
 				action, title = "billing-upgrade", l.BillingUpgrade(str(selectedPlan, "name"))
 			}
-			selection := checkoutSelection(id, prefix+selected, current, q)
+			selection := checkoutSelection(id, term, current, q)
+			var primary core.View
 
 			if action == "billing-upgrade" {
 				quote := object(q["upgradeQuote"])
@@ -476,7 +416,10 @@ func (s *State) subscriptionsDialog(cx *core.Scope, close func()) core.Node {
 					if renewing && number(s.accountStatus, "renewalAt")-now <= 3600 {
 						return render(append(children, label(cx, l.BillingSwitchLocked(), 13, true))...)
 					}
-					return render(append(children, busyButton(cx, "billing-refresh-quote", l.BillingQuoteRefresh(), nil, "ghost", func() bool { return s.accountStatusLoading }, s.refreshAccountOnOpen))...)
+					if !s.accountStatusLoading && s.accountReadFailures == 0 {
+						children = append(children, label(cx, l.BillingQuoteUnavailable(), 13, true))
+					}
+					return render(children...)
 				}
 				level := number(selectedPlan, "level")
 				selection = upgradeSelection(selection, timing, s.accountStatus, level)
@@ -524,10 +467,15 @@ func (s *State) subscriptionsDialog(cx *core.Scope, close func()) core.Node {
 					)
 					return core.View{TestID: "billing-upgrade-review", Style: core.Style{Gap: 12}, Children: lines}
 				}
-				children = append(children, button(cx, action, title, icon, "primary", func() { review.Set(reviewKey) }))
+				primary = button(cx, action, title, icon, "primary", func() { review.Set(reviewKey) }).(core.View)
+				detail = l.BillingQuoteDue() + " " + dollars(payable) + " · " + detail
 			} else {
-				children = append(children, link(cx, action, title, "primary", "", nil, selection))
+				primary = link(cx, action, title, "primary", "", nil, selection).(core.View)
 			}
+			primary.Style.MinHeight = core.Pt(46)
+			caption := label(cx, detail, 12, true)
+			caption.Style.TextAlign = core.TextAlignCenter
+			children = append(children, primary, caption)
 		}
 		return render(children...)
 	})
@@ -540,5 +488,5 @@ func (s *State) subscriptionsDialog(cx *core.Scope, close func()) core.Node {
 			close()
 		}
 	}, Style: core.Style{Width: core.Pt(420), MaxWidth: core.Pct(96), MaxHeight: core.Pct(92), Padding: core.All(22), Gap: 16, CornerRadius: 18}, Children: []core.Node{body}}
-	return modalWithHeader(cx, d, dialogHeader(cx, "billing-close", l.BillingPlans(), close, s.accountRefreshButton(cx)))
+	return modalWithHeader(cx, d, dialogHeader(cx, "billing-close", l.BillingPlans(), close))
 }

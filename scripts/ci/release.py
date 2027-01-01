@@ -2,13 +2,16 @@
 """Version metadata and an explicit, checked list of public release assets."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-SEMVER = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?'
+STABLE = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+SEMVER = STABLE + r'(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?'
 DESKTOP = ('macos_arm64', 'macos_x64', 'windows_x64', 'windows_arm64', 'linux_x64', 'linux_arm64')
 
 
@@ -32,6 +35,11 @@ def server_assets(v):
                 for o in ('linux', 'darwin', 'windows') for a in ('amd64', 'arm64')]
 
 
+def package_names(v, debug=False):
+    android = f'goswarm-{v}-android-arm64' + ('-debug.apk' if debug else '.apk')
+    return desktop_assets(v) + [f'goswarm-{v}-ios-unsigned.ipa', android] + server_assets(v)
+
+
 def digest(path):
     h = hashlib.sha256()
     with path.open('rb') as f:
@@ -50,17 +58,111 @@ def version(value):
     return value
 
 
-def metadata(args):
-    config = (ROOT / 'clients/nsgo/nsgo.yaml').read_text()
-    base = re.search(r'^version:\s*([0-9.]+)\s*$', config, re.M).group(1)
-    ref = os.environ.get('GITHUB_REF', '')
-    run = os.environ.get('GITHUB_RUN_NUMBER', '1')
-    v = version(ref.removeprefix('refs/tags/v')) if ref.startswith('refs/tags/') else version(base + '-dev.' + run)
-    lines = f'version={v}\nbuild_number={int(run)}\n'
+def github(path):
+    return json.loads(subprocess.check_output(['gh', 'api', 'repos/{owner}/{repo}/' + path], timeout=30))
+
+
+def release_version(requested, base):
+    if os.environ.get('GITHUB_REF') != 'refs/heads/main':
+        raise SystemExit('Prepare releases from main')
+    requested = requested.strip()
+    v = version(requested.removeprefix('v')) if requested else None
+    # Keep only the release flags and tags across all pages, even for large asset lists.
+    rows = subprocess.check_output([
+        'gh', 'api', '--paginate', 'repos/{owner}/{repo}/releases?per_page=100',
+        '--jq', '.[] | {tag_name,draft,prerelease}',
+    ], text=True, timeout=90)
+    releases = [json.loads(line) for line in rows.splitlines()]
+    if not v:
+        stable = []
+        for item in releases:
+            match = re.fullmatch('v' + STABLE, item['tag_name'])
+            if match and not item['draft'] and not item['prerelease']:
+                stable.append(tuple(map(int, match.groups())))
+        if stable:
+            major, minor, patch = max(stable)
+            v = f'{major}.{minor}.{patch + 1}'
+        else:
+            v = version(base)
+    tag = 'v' + v
+    if any(item['tag_name'] == tag for item in releases):
+        raise SystemExit(f'{tag} already has a release or draft. Review it before preparing another build.')
+    refs = github('git/matching-refs/tags/' + tag)
+    if any(item['ref'] == 'refs/tags/' + tag for item in refs):
+        raise SystemExit(f'Tag {tag} already exists on GitHub')
+    return v
+
+
+def output(**values):
+    lines = ''.join(f'{name}={value}\n' for name, value in values.items())
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
             f.write(lines)
     print(lines, end='')
+
+
+def metadata(args):
+    config = (ROOT / 'clients/nsgo/nsgo.yaml').read_text()
+    base = re.search(r'^version:\s*([0-9.]+)\s*$', config, re.M).group(1)
+    run = os.environ.get('GITHUB_RUN_NUMBER', '1')
+    if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch':
+        v = release_version(os.environ.get('RELEASE_VERSION', ''), base)
+    else:
+        v = version(base + '-dev.' + run)
+    output(version=v, build_number=int(run))
+
+
+def draft(args):
+    if os.environ['GITHUB_EVENT_NAME'] != 'workflow_dispatch':
+        raise SystemExit('Only manual runs can prepare a release')
+    # Recheck conflicts after the build without recalculating the version.
+    v = release_version(args.version, None)
+    tag = 'v' + v
+    sha = os.environ['GITHUB_SHA']
+    names = package_names(v)
+    if (args.output / 'nsgo-update.yaml').is_file():
+        names.append('nsgo-update.yaml')
+    digests = {name: 'sha256:' + digest(args.output / name) for name in names}
+    command = ['gh', 'release', 'create', tag, '--draft', '--target', sha,
+               '--title', 'Goswarm ' + v, '--notes-file', str(args.notes)]
+    if '-' in v:
+        command.append('--prerelease')
+    subprocess.run([*command, *(str(args.output / name) for name in names)], check=True, timeout=480)
+    release_id = int(subprocess.check_output([
+        'gh', 'release', 'view', tag, '--json', 'databaseId', '--jq', '.databaseId',
+    ], timeout=30))
+    data = github(f'releases/{release_id}')
+    uploaded = {item['name']: item['digest'] for item in data['assets'] if item['state'] == 'uploaded'}
+    if (not data['draft'] or data['tag_name'] != tag or data['target_commitish'] != sha
+            or data['prerelease'] != ('-' in v) or uploaded != digests):
+        raise SystemExit(f'Inspect the incomplete or mismatched draft for {tag} before continuing')
+    output(release_id=release_id)
+    with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+        summary.write(f"Review [{tag}]({data['html_url']}) at `{sha}` with {len(names)} verified assets. "
+                      "Select **Publish release** on GitHub when ready.\n")
+
+
+def docker_source(args):
+    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+    data = event['release']
+    tag = data['tag_name']
+    v = version(tag.removeprefix('v'))
+    if (event['action'] != 'published' or data['draft'] or tag != 'v' + v
+            or os.environ['GITHUB_REF'] != 'refs/tags/' + tag):
+        raise SystemExit('Expected a published version tag')
+    # The release ID survives edits to the draft notes and distinguishes rebuilds.
+    name = f"release-{int(data['id'])}"
+    artifacts = github('actions/artifacts?name=' + name)['artifacts']
+    ids = [a['workflow_run']['id'] for a in artifacts if a['name'] == name and not a['expired']]
+    if len(ids) != 1:
+        raise SystemExit(f'Expected one unexpired build for {name}')
+    run = github(f'actions/runs/{ids[0]}')
+    if (run['event'] != 'workflow_dispatch' or run['path'] != '.github/workflows/ci.yml'
+            or run['conclusion'] != 'success' or run['head_branch'] != 'main'
+            or run['head_repository']['full_name'] != os.environ['GITHUB_REPOSITORY']
+            or run['head_sha'] != os.environ['GITHUB_SHA']):
+        raise SystemExit('The release does not match a successful preparation run on main')
+    output(run_id=ids[0], version=v)
 
 
 def collect(args):
@@ -102,16 +204,12 @@ def collect(args):
 
 def verify(args):
     output = Path(args.output)
-    expected = desktop_assets(args.version)
-    expected.append(f'goswarm-{args.version}-ios-unsigned.ipa')
     android = f'goswarm-{args.version}-android-arm64'
     apks = [output / (android + suffix) for suffix in ('.apk', '-debug.apk')]
     apks = [path for path in apks if path.is_file()]
     if len(apks) != 1:
         raise SystemExit('Expected exactly one Android APK')
-    expected += [apks[0].name]
-    expected += server_assets(args.version)
-    expected.append(f'goswarm-web-worker-{args.version}.tar.gz')
+    expected = package_names(args.version, debug=apks[0].name.endswith('-debug.apk'))
     actual = {p.name for p in output.iterdir() if p.is_file() and p.suffix != '.sha256' and p.name != 'SHA256SUMS'}
     if actual != set(expected):
         raise SystemExit(f'Release assets differ: missing={set(expected) - actual}, unexpected={actual - set(expected)}')
@@ -130,6 +228,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     subs = p.add_subparsers(dest='command', required=True)
     subs.add_parser('metadata')
+    d = subs.add_parser('draft')
+    d.add_argument('--version', required=True, type=version)
+    d.add_argument('--output', required=True, type=Path)
+    d.add_argument('--notes', required=True, type=Path)
+    subs.add_parser('docker-source')
     c = subs.add_parser('collect')
     c.add_argument('--source', required=True)
     c.add_argument('--targets', required=True)
@@ -139,7 +242,8 @@ def main():
     v.add_argument('--version', required=True, type=version)
     v.add_argument('--output', required=True)
     args = p.parse_args()
-    {'metadata': metadata, 'collect': collect, 'verify': verify}[args.command](args)
+    {'metadata': metadata, 'collect': collect, 'verify': verify,
+     'draft': draft, 'docker-source': docker_source}[args.command](args)
 
 
 if __name__ == '__main__':

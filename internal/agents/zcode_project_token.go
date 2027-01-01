@@ -18,7 +18,7 @@ import (
 )
 
 // ZCode Desktop 3.15+ keeps no plan key on disk. Before every account-model
-// request it trades the OAuth sign-in for a short-lived project access token
+// request it trades the CLI's plan login for a short-lived project access token
 // and hands that to the runtime. The exchange below mirrors that host, as
 // zcode-acp-server ports it:
 //
@@ -67,11 +67,12 @@ type zcodeProjectToken struct {
 // zcodeTokenSession caches what one sign-in resolved. A different sign-in
 // starts a new one, so nothing of the previous account is reused.
 type zcodeTokenSession struct {
-	login    string
-	location zcodeKeyLocation
-	resolved bool
-	token    *zcodeProjectToken
-	flight   *zcodeTokenFlight
+	login         string
+	loginRejected bool
+	location      zcodeKeyLocation
+	resolved      bool
+	token         *zcodeProjectToken
+	flight        *zcodeTokenFlight
 }
 
 // zcodeTokenFlight is one exchange in flight; everyone joining it gets its
@@ -89,9 +90,8 @@ type zcodeTokenSource struct {
 	clientVersion func() string
 	timeout       time.Duration // zero means zcodeTokenRequestLimit
 
-	mu           sync.Mutex
-	businessGate chan struct{}
-	sessions     map[string]*zcodeTokenSession
+	mu       sync.Mutex
+	sessions map[string]*zcodeTokenSession
 }
 
 func newZCodeTokenSource(store *zcodeCredentialStore) *zcodeTokenSource {
@@ -102,7 +102,6 @@ func newZCodeTokenSource(store *zcodeCredentialStore) *zcodeTokenSource {
 		client:        &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		origin:        func(family string) string { return zcodeFamilyOrigins[family] },
 		clientVersion: func() string { return "0.0.0" },
-		businessGate:  make(chan struct{}, 1),
 		sessions:      map[string]*zcodeTokenSession{},
 	}
 }
@@ -222,7 +221,7 @@ func (t *zcodeTokenSource) resolve(ctx context.Context, family, rejected string,
 	if login == "" {
 		return zcodeTokenMaterial{}, &zcodeTokenError{"project_token_login_required"}
 	}
-	if family != "zai" && zcodeLoginExpired(login) {
+	if zcodeLoginExpired(login) {
 		return zcodeTokenMaterial{}, &zcodeTokenError{"project_token_login_expired"}
 	}
 	scope, err := t.accountScope(ctx, family, login)
@@ -270,8 +269,16 @@ func (t *zcodeTokenSource) exchange(ctx context.Context, family, login string, s
 		flight := &zcodeTokenFlight{done: make(chan struct{})}
 		session.flight = flight
 		t.mu.Unlock()
-		flight.material, flight.err = t.issue(ctx, family, login, session)
+		flight.material, flight.err = t.issueProject(ctx, family, login, session)
 		t.mu.Lock()
+		// A refusal belongs to this login only. A late response must not
+		// mark a replacement login as expired.
+		var failure *zcodeTokenError
+		if flight.err == nil {
+			session.loginRejected = false
+		} else if errors.As(flight.err, &failure) && (failure.code == "project_token_http_401" || failure.code == "project_token_login_expired") {
+			session.loginRejected = true
+		}
 		session.flight = nil
 		t.mu.Unlock()
 		close(flight.done)
@@ -285,25 +292,6 @@ func (t *zcodeTokenSource) exchange(ctx context.Context, family, login string, s
 		return zcodeTokenMaterial{}, &zcodeTokenError{"project_token_timeout"}
 	}
 	return flight.material, flight.err
-}
-
-func (t *zcodeTokenSource) issue(ctx context.Context, family, login string, session *zcodeTokenSession) (zcodeTokenMaterial, error) {
-	if family != "zai" {
-		return t.issueProject(ctx, family, login, session)
-	}
-	business, err := t.businessLogin(ctx, login)
-	if err != nil {
-		return t.keepValid(session, err)
-	}
-	material, err := t.issueProject(ctx, family, business, session)
-	var failure *zcodeTokenError
-	if errors.As(err, &failure) && failure.code == "project_token_http_401" {
-		t.rejectBusiness(ctx, login, business)
-		if zcodeLoginExpired(login) {
-			return zcodeTokenMaterial{}, &zcodeTokenError{"project_token_login_expired"}
-		}
-	}
-	return material, err
 }
 
 func (t *zcodeTokenSource) issueProject(ctx context.Context, family, login string, session *zcodeTokenSession) (zcodeTokenMaterial, error) {
@@ -537,10 +525,18 @@ func (t *zcodeTokenSource) data(ctx context.Context, method, endpoint, authoriza
 		return nil, false, &zcodeTokenError{"project_token_invalid_response"}
 	}
 	var envelope struct {
-		Code any             `json:"code"`
-		Data json.RawMessage `json:"data"`
+		Code    any             `json:"code"`
+		Success *bool           `json:"success"`
+		Data    json.RawMessage `json:"data"`
 	}
-	if json.Unmarshal(payload, &envelope) != nil || !zcodeSuccess(envelope.Code) {
+	if json.Unmarshal(payload, &envelope) != nil {
+		return nil, false, &zcodeTokenError{"project_token_invalid_response"}
+	}
+	// The plan service can report an expired login inside an HTTP 200.
+	if zcodeErrorCode(envelope.Code) == "401" {
+		return nil, false, &zcodeTokenError{"project_token_login_expired"}
+	}
+	if !zcodeSuccess(envelope.Code) || (envelope.Success != nil && !*envelope.Success) {
 		return nil, false, &zcodeTokenError{"project_token_invalid_response"}
 	}
 	return envelope.Data, false, nil

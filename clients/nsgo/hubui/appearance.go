@@ -138,6 +138,10 @@ func (in editorInput) Render(cx *core.Scope) core.Node {
 
 type searchField struct {
 	editorInput
+	filled   bool
+	hideIcon bool
+	// clearTo retains a fixed prefix when only part of the field is a query.
+	clearTo   func() string
 	iconInset core.Points
 	busy      func() bool
 	busyLabel string
@@ -149,26 +153,39 @@ func (field searchField) Render(cx *core.Scope) core.Node {
 	if input.Ref == nil {
 		input.Ref = &core.Ref{}
 	}
+	clearTo := field.clearTo
+	if clearTo == nil {
+		clearTo = func() string { return "" }
+	}
 	height := choose(ui.Touch(cx), core.Points(44), 36)
 	input.Placeholder, input.NoAutoCorrect = input.Label, true
 	input.Style = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(height), FontSize: 14,
 		Padding: core.Edges{Left: field.iconInset + iconSize + 8, Right: 8}, CornerRadius: 8}
 	input.StyleFunc = func() core.Style { return textInputStyle(cx) }
-	icon := core.Icon{TestID: input.TestID + "-icon", SVG: lucide.Search(), Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)},
-		StyleFunc: func() core.Style { return core.Style{Color: palette(cx).mutedText} }}
-	var leading core.Node = icon
-	if field.busy != nil {
-		leading = core.Show{When: field.busy, Then: func(cx *core.Scope) core.Node {
-			return actionSpinner(cx, input.TestID+"-loading", field.busyLabel, false, iconSize)
-		}, Else: func(*core.Scope) core.Node { return icon }}
+	var prefix core.Node
+	if field.hideIcon {
+		input.Style.Padding.Left = field.iconInset
+	} else {
+		icon := core.Icon{TestID: input.TestID + "-icon", SVG: lucide.Search(), Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)},
+			StyleFunc: func() core.Style { return core.Style{Color: palette(cx).mutedText} }}
+		var leading core.Node = icon
+		if field.busy != nil {
+			leading = core.Show{When: field.busy, Then: func(cx *core.Scope) core.Node {
+				return actionSpinner(cx, input.TestID+"-loading", field.busyLabel, false, iconSize)
+			}, Else: func(*core.Scope) core.Node { return icon }}
+		}
+		prefix = core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(field.iconInset), Top: core.Pt(0), Bottom: core.Pt(0), JustifyContent: core.JustifyCenter}, Children: []core.Node{leading}}
 	}
 	return core.View{TestID: input.TestID + "-surface", Style: fill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, CornerRadius: 8}), StyleFunc: func() core.Style {
+		if field.filled {
+			return core.Style{Background: palette(cx).muted}
+		}
 		return core.Style{Hover: &core.Style{Background: palette(cx).muted}}
 	}, Children: []core.Node{input,
-		core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(field.iconInset), Top: core.Pt(0), Bottom: core.Pt(0), JustifyContent: core.JustifyCenter}, Children: []core.Node{leading}},
-		core.Show{When: func() bool { return input.Value() != "" }, Then: func(cx *core.Scope) core.Node {
+		prefix,
+		core.Show{When: func() bool { return input.Value() != "" && input.Value() != clearTo() }, Then: func(cx *core.Scope) core.Node {
 			clear := contextualIconButton(cx, input.TestID+"-clear", locales.For(cx).ClearSearch(), lucide.X, func() {
-				input.OnChange("")
+				input.OnChange(clearTo())
 				input.Ref.Focus()
 			})
 			clear.Style.Width, clear.Style.Height = core.Pt(height), core.Pt(height)

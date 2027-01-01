@@ -12,6 +12,7 @@ import (
 type PathOps[T comparable] struct {
 	Standby   func(context.Context, T)
 	Mapping   func(T, string) Mapping
+	IsLAN     func(T, string) bool // Called only for a verified direct path, outside the pool lock.
 	Name      func(T) string
 	Signal    func(T) string // Empty for peers established independently of the control server.
 	Probe     func(context.Context, T) error
@@ -39,7 +40,7 @@ const (
 
 type pathSample struct {
 	calls             int
-	draining          bool
+	draining, lan     bool
 	latency           time.Duration
 	failures, samples int
 	name, candidate   string
@@ -47,6 +48,8 @@ type pathSample struct {
 type PathPool[T comparable] struct {
 	ctx             context.Context
 	cancel          context.CancelFunc
+	initialDial     context.Context
+	stopDial        context.CancelFunc
 	ops             PathOps[T]
 	mu, selection   sync.Mutex
 	paths           map[T]pathSample
@@ -79,6 +82,7 @@ type PathPool[T comparable] struct {
 func NewPathPool[T comparable](parent context.Context, ops PathOps[T]) *PathPool[T] {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	p := &PathPool[T]{ctx: ctx, cancel: cancel, ops: ops, paths: map[T]pathSample{}, candidates: map[string]routeCandidate{}, pending: map[string]int{}, ready: make(chan struct{}), wake: make(chan struct{}, 1)}
+	p.initialDial, p.stopDial = context.WithCancel(ctx)
 	if ops.NetworkKey != nil {
 		p.lastNetwork = ops.NetworkKey()
 		p.lastNetCheck = time.Now()
@@ -86,9 +90,13 @@ func NewPathPool[T comparable](parent context.Context, ops PathOps[T]) *PathPool
 	go p.monitor()
 	return p
 }
-func (p *PathPool[T]) Context() context.Context { return p.ctx }
-func (p *PathPool[T]) Ready() <-chan struct{}   { return p.ready }
-func (p *PathPool[T]) Active() T                { p.mu.Lock(); defer p.mu.Unlock(); return p.active }
+
+// InitialDial ends speculative setup once a LAN peer wins. Established
+// connections and their in-flight requests keep the pool's full lifetime.
+func (p *PathPool[T]) InitialDial() context.Context { return p.initialDial }
+func (p *PathPool[T]) Context() context.Context     { return p.ctx }
+func (p *PathPool[T]) Ready() <-chan struct{}       { return p.ready }
+func (p *PathPool[T]) Active() T                    { p.mu.Lock(); defer p.mu.Unlock(); return p.active }
 func (p *PathPool[T]) Recovering() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -161,7 +169,7 @@ func (p *PathPool[T]) Acquire() (T, func()) {
 func (p *PathPool[T]) finishSelectionGen(gen uint64) {
 	p.selection.Lock()
 	p.mu.Lock()
-	if gen != p.windowGen || p.ctx.Err() != nil {
+	if gen != p.windowGen || p.ctx.Err() != nil || p.settled {
 		p.mu.Unlock()
 		p.selection.Unlock()
 		return
@@ -222,8 +230,9 @@ func (p *PathPool[T]) startRecoveryLocked(directOnly bool) bool {
 	if p.recovered == nil {
 		p.recovered = make(chan struct{})
 	}
+	raceCtx, cancel := context.WithTimeout(p.ctx, StageTimeout)
+	p.stopDial = cancel
 	go func() {
-		raceCtx, cancel := context.WithTimeout(p.ctx, StageTimeout)
 		defer cancel()
 		p.ops.Recover(raceCtx, directOnly)
 		p.finishRecovery(directOnly, winGen)
@@ -409,7 +418,7 @@ func (p *PathPool[T]) Diagnostics() (T, map[string]any) {
 				p.ops.Mapping(peer, name).Describe(d)
 			}
 			if sample.name == name && sample.latency > 0 {
-				d["latencyMs"] = max(int64(1), sample.latency.Round(time.Millisecond).Milliseconds())
+				d["latencyMs"] = sample.latencyMs()
 			}
 		}
 		if peer == p.active {
@@ -438,8 +447,10 @@ func (p *PathPool[T]) Add(ctx context.Context, c T, latency time.Duration) {
 	p.AddRoute(ctx, c, latency, "")
 }
 func (p *PathPool[T]) AddRoute(ctx context.Context, c T, latency time.Duration, id string) {
+	name := p.ops.Name(c)
+	lan := pathClass(name) == 2 && p.ops.IsLAN != nil && p.ops.IsLAN(c, name)
 	p.mu.Lock()
-	if p.ctx.Err() != nil || (!p.recovering && !p.selectionEnd.IsZero() && !time.Now().Before(p.selectionEnd)) {
+	if p.ctx.Err() != nil || p.settled || (!p.selectionEnd.IsZero() && !time.Now().Before(p.selectionEnd)) {
 		p.mu.Unlock()
 		p.ops.Close(c)
 		return
@@ -447,7 +458,7 @@ func (p *PathPool[T]) AddRoute(ctx context.Context, c T, latency time.Duration, 
 	if p.ops.Signal != nil && p.ops.Signal(c) != "" {
 		p.signalAttempted = true
 	}
-	p.paths[c] = pathSample{name: p.ops.Name(c), candidate: id, latency: latency, samples: 1}
+	p.paths[c] = pathSample{name: name, lan: lan, candidate: id, latency: latency, samples: 1}
 	p.mu.Unlock()
 	p.choose(ctx)
 	p.Check()
@@ -465,9 +476,17 @@ func (s pathSample) timeout() time.Duration {
 	return min(StageTimeout, max(ResumeTimeout, 3*s.latency))
 }
 
-func relayTier(name string) int {
+func (s pathSample) latencyMs() int64 {
+	return latencyMs(s.latency)
+}
+
+func latencyMs(d time.Duration) int64 {
+	return max(int64(1), d.Round(time.Millisecond).Milliseconds())
+}
+
+func transportTier(name string) int {
 	switch name {
-	case "Relay · QUIC":
+	case "Relay · QUIC", "P2P · QUIC":
 		return 3
 	case "Relay · TCP":
 		return 2
@@ -478,50 +497,77 @@ func relayTier(name string) int {
 	}
 }
 
-func (s pathSample) prefers(old pathSample) bool {
-	rank, prior := pathClass(s.name), pathClass(old.name)
-	if rank == 0 || s.failures >= 2 {
-		return false
-	}
-	if prior == 0 || old.failures >= 2 {
-		return true
-	}
-	if rank != prior {
-		return rank > prior
-	}
-	margin := max(12*time.Millisecond, old.latency/5)
-	if rank == 2 && s.name == "P2P · QUIC" && old.name == "P2P · WebRTC" && s.samples >= 1 && s.latency > 0 &&
-		(old.latency == 0 || s.latency <= old.latency+margin) {
-		return true
-	}
-	if rank == 1 && relayTier(s.name) > relayTier(old.name) && s.samples >= 1 && s.latency > 0 &&
-		(old.latency == 0 || s.latency <= old.latency+margin) {
-		return true
-	}
-	return s.samples >= 2 && s.latency > 0 && old.latency-s.latency > margin
-}
-
-func betterStandby(a, b pathSample) bool {
-	if pathClass(a.name) != pathClass(b.name) {
-		return pathClass(a.name) > pathClass(b.name)
-	}
-	if a.latency > 0 && b.latency > 0 {
-		margin := max(12*time.Millisecond, min(a.latency, b.latency)/5)
-		if a.latency+margin < b.latency {
-			return true
-		}
-		if b.latency+margin < a.latency {
+// bestLocked compares the fastest confirmed direct and relay measurements
+// first. Limit transport preferences to the winning class and to peers that
+// still beat the other class. A pairwise tolerance can otherwise form cycles.
+func (p *PathPool[T]) bestLocked() T {
+	current := p.paths[p.active]
+	healthy := pathClass(current.name) != 0 && current.failures < 2
+	eligible := func(c T, s pathSample) bool {
+		if s.draining || s.failures >= 2 || pathClass(s.name) == 0 {
 			return false
 		}
+		if !healthy || c == p.active {
+			return true
+		}
+		if s.failures != 0 || s.latency <= 0 {
+			return false
+		}
+		// Confirm a new path with a second measurement before switching
+		// classes. Within a class, preferred transports can start immediately.
+		return s.samples >= 2 || (pathClass(s.name) == pathClass(current.name) &&
+			transportTier(s.name) > transportTier(current.name))
 	}
-	if pathClass(a.name) == 2 && (a.name == "P2P · QUIC") != (b.name == "P2P · QUIC") {
-		return a.name == "P2P · QUIC"
+	var fastest [3]time.Duration
+	best := p.active
+	for c, s := range p.paths {
+		if s.lan && !s.draining && s.failures < 2 {
+			return c
+		}
+		if !eligible(c, s) {
+			continue
+		}
+		if !healthy && best == p.active {
+			best = c
+		}
+		class := pathClass(s.name)
+		if s.latency > 0 && (fastest[class] == 0 || s.latency < fastest[class]) {
+			fastest[class] = s.latency
+		}
 	}
-	if pathClass(a.name) == 1 && relayTier(a.name) != relayTier(b.name) {
-		return relayTier(a.name) > relayTier(b.name)
+	relay, direct := fastest[1], fastest[2]
+	if relay == 0 && direct == 0 {
+		return best
 	}
-	return a.latency < b.latency
+	class, limit := 1, relay
+	if relay == 0 || direct > 0 && latencyMs(direct) <= latencyMs(relay) {
+		class, limit = 2, direct
+	}
+	// Cap the QUIC preference on slow links and allow for millisecond jitter
+	// on fast ones. Compare to the fastest transport, never the last promotion.
+	if class == 1 {
+		limit += min(20*time.Millisecond, max(5*time.Millisecond, limit/4))
+	} else {
+		limit += max(12*time.Millisecond, limit/5)
+	}
+	var winner pathSample
+	for c, s := range p.paths {
+		if !eligible(c, s) || pathClass(s.name) != class || s.latency <= 0 || s.latency > limit {
+			continue
+		}
+		if class == 1 && direct > 0 && s.latencyMs() >= latencyMs(direct) ||
+			class == 2 && relay > 0 && s.latencyMs() > latencyMs(relay) {
+			continue
+		}
+		rank, prior := transportTier(s.name), transportTier(winner.name)
+		if winner.name == "" || rank > prior || rank == prior && (s.latencyMs() < winner.latencyMs() ||
+			s.latencyMs() == winner.latencyMs() && c == p.active) {
+			best, winner = c, s
+		}
+	}
+	return best
 }
+
 func (p *PathPool[T]) choose(ctx context.Context) {
 	p.selection.Lock()
 	defer p.selection.Unlock()
@@ -533,19 +579,9 @@ func (p *PathPool[T]) choose(ctx context.Context) {
 			return
 		}
 		previous := p.active
-		best := previous
+		best := p.bestLocked()
 		current := p.paths[previous]
-		sample := current
-		for c, s := range p.paths {
-			// Apply the switching margin against the active path once. Ranking
-			// two eligible standbys must not depend on map iteration order.
-			if s.draining || c == previous || !s.prefers(current) {
-				continue
-			}
-			if best == previous || betterStandby(s, sample) {
-				best, sample = c, s
-			}
-		}
+		sample := p.paths[best]
 		if best == previous {
 			// Even an open socket can lose its peer. Withdraw an unresponsive
 			// route if no usable standby can take over.
@@ -590,6 +626,12 @@ func (p *PathPool[T]) choose(ctx context.Context) {
 				p.selectionEnd = time.Now().Add(selectionWindow)
 				p.selectionTimer = time.AfterFunc(selectionWindow, func() { p.finishSelectionGen(winGen) })
 				close(p.ready)
+			}
+			if sample.lan {
+				// Only stop the race after the remote peer accepted peer.select.
+				p.selectionEnd = time.Now()
+				p.selectionTimer.Reset(0)
+				p.stopDial()
 			}
 			p.mu.Unlock()
 			var zero T
@@ -659,6 +701,7 @@ func (p *PathPool[T]) monitor() {
 			if s.name != name {
 				changed = true
 				s.name = name
+				s.lan = false
 				s.samples = 0
 				s.latency = 0
 				p.paths[c] = s

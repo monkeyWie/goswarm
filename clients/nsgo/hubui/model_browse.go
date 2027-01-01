@@ -16,7 +16,7 @@ type modelBrowse struct {
 	workspace                    string
 	models                       []Object
 	modelChosen                  bool
-	loading                      bool
+	loading, refreshing          bool
 	err                          string
 }
 
@@ -89,18 +89,30 @@ func (s *State) browseModels(cx *core.Scope, view *core.Signal[*modelBrowse], ag
 }
 
 func (s *State) refreshSessionModels() {
-	if s.selected == nil || !s.connected() || s.actionPending("refresh-models") {
+	if s.selected == nil || !s.connected() || s.actionPending("refresh-models:"+s.key()) {
 		return
 	}
 	s.modelRequest++
 	request, key, target, agent, id := s.modelRequest, s.key(), s.target, str(s.selected, "providerId"), str(s.selected, "id")
-	s.runScopedAction(s.ctx, "refresh-models", true, func(ctx context.Context) (any, error) {
+	s.runActionResult(s.ctx, "refresh-models:"+key, false, func(ctx context.Context) (any, error) {
 		return rpc(ctx, s.api, target, agent, id, "models", Object{"fresh": true})
-	}, func(v any) { s.applySessionModels(objects(v)); s.composerControlsRevision++; s.changed() }, func() bool { return request == s.modelRequest && s.key() == key })
+	}, func(v any, err error) {
+		if request != s.modelRequest || s.key() != key {
+			return
+		}
+		// Automatic reads report failures inside the picker and leave unrelated
+		// conversation errors alone.
+		s.sessionModelsFailed = err != nil
+		if err == nil {
+			s.setConnectionIssue(target, "models", nil)
+			s.applySessionModels(objects(v))
+			s.composerControlsRevision++
+		}
+	})
 }
 
 func (b *modelBrowse) setCatalogue(value any, err error) {
-	b.loading = false
+	b.loading, b.refreshing = false, false
 	if err != nil {
 		b.err = userErrorText(locales.Current(), err)
 		return

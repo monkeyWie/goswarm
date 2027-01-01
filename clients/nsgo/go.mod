@@ -7,9 +7,9 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/ebitengine/purego v0.11.3
 	github.com/liyue201/goqr v0.0.0-20200803022322-df443203d4ea
-	github.com/monkeyWie/qent v0.0.0
 	github.com/monkeyWie/goswarm v0.0.0
-	github.com/nsgo-dev/nsgo v0.7.0
+	github.com/monkeyWie/qent v0.0.0
+	github.com/nsgo-dev/nsgo v0.8.0
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261210142350-f3067ab537b2
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/yuin/goldmark v1.8.7
@@ -91,3 +91,5 @@ replace github.com/monkeyWie/goswarm => ../..
 tool github.com/nsgo-dev/nsgo/cmd/nsgo
 
 replace github.com/monkeyWie/qent => ../../sdk/qent
+
+replace github.com/nsgo-dev/nsgo v0.8.0 => github.com/monkeyWie/nsgo v0.0.0-20270101021031-d8e658630766

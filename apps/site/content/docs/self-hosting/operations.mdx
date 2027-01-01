@@ -1,47 +1,60 @@
 ---
-title: Upgrades and operations
-description: Preserve service identity, back up metadata and verify releases.
+title: Backups and upgrades
+description: Keep your device directory, pairings and signing identity when you update the service.
 ---
 
-## Upgrade procedure
+Record the current version and service address, then schedule a short maintenance window. Encrypt backups and restrict access because they contain device data and service keys. Back up projects, agent sessions and controller caches separately on their devices.
 
-1. Read release notes for configuration and migration changes.
-2. Back up D1 and retain the Worker name, D1 ID, domain and variables.
-3. Update source and dependencies, then run checks, tests and the Web build.
-4. Deploy with the existing configuration and verify health, config, pairing and session reads.
+## Cloudflare Worker
 
-```sh
-git pull --ff-only
-pnpm install --frozen-lockfile
-pnpm check
-pnpm test
-pnpm build:web
-pnpm run deploy
-```
-
-Self-hosted builds contain only the console and service; website build variables are not needed.
-
-## Backups
+Check the Worker’s `DB` binding in Cloudflare. Replace `DATABASE_NAME` with the actual database name and export to a new file in a private directory.
 
 ```sh
 pnpm exec wrangler d1 export DATABASE_NAME --remote --output ./goswarm-backup.sql
 ```
 
-Keep backups private and out of Git. D1 contains device metadata, credential hashes, pairing records and service signing identity even though it stores no plaintext chats.
+Keep the database ID, domain and binding settings. Redeploy the existing project with the same D1 database. For a manual upgrade, update your checkout and run `pnpm install --frozen-lockfile`, `pnpm build:web` and `pnpm run deploy`. To roll back, select a known working Worker version in Cloudflare and check database state separately.
 
-Recreating the database changes service identity and affects directories and short-lived leases. Do not clear it to fix routine connectivity issues. Controller-side local session caches are not included in a D1 backup.
+## Standalone Docker container
 
-## Verify deployment
-
-View version and domain status in the Cloudflare dashboard, or use the CLI:
+For the [docker run setup](/docs/self-hosting/docker), run in a POSIX shell.
 
 ```sh
-pnpm exec cf workers deployments list --worker goswarm
-pnpm exec cf workers versions list --worker goswarm
+umask 077
+backup="$HOME/goswarm-backup-$(date +%Y%m%d-%H%M%S)"
+mkdir -m 700 "$backup" &&
+  docker stop goswarm-server &&
+  docker cp goswarm-server:/data "$backup/data" &&
+  docker cp goswarm-server:/config.json "$backup/config.json" &&
+  docker start goswarm-server
 ```
 
-After deploying, check `/healthz` and `/p2p/v1/config`, then connect to a device through `/chat`. If an upgrade fails, roll back to a working version in the Cloudflare dashboard.
+Verify that `data/goswarm.db` and `config.json` are readable in the backup. If copying fails, restart with `docker start goswarm-server`. For upgrades, pull the desired Docker Hub version first. Once successful, stop and remove the old container, then recreate it with the same published ports, configuration and `goswarm-data:/data` volume. Keep the previous image and backup for rollback.
 
-## Monitoring and cost
+## Docker Compose
 
-Watch Worker/DO requests, CPU, WebSocket counts, D1 reads/writes and storage, and optional probe traffic. Relaying application data has a different load profile from signaling. Configure budget alerts for your Cloudflare plan.
+Run this in a POSIX shell at the root of the original checkout. It stops the service, copies the data directory and configuration into a new folder in your home directory and starts the service again.
+
+```sh
+umask 077
+backup="$HOME/goswarm-backup-$(date +%Y%m%d-%H%M%S)"
+mkdir -m 700 "$backup" &&
+  docker compose -f deploy/service/compose.yaml stop goswarm-server &&
+  docker compose -f deploy/service/compose.yaml cp goswarm-server:/data "$backup/data" &&
+  cp deploy/service/config.json "$backup/config.json" &&
+  docker compose -f deploy/service/compose.yaml start goswarm-server
+```
+
+Check for `data/goswarm.db` and `config.json` in the backup. If the copy fails, check disk space and permissions, then restart with `docker compose -f deploy/service/compose.yaml start goswarm-server`. Finish the backup before upgrading.
+
+Update your source, keep the configuration and Compose project name and run `docker compose -f deploy/service/compose.yaml up -d --build`. Keep the `device-data` volume.
+
+## Standalone VPS
+
+Stop the process and copy the configuration and entire SQLite directory, including any `-wal` and `-shm` files. Replace the binary and start it with the original configuration. For systemd, check the unit’s `--config` path and database write permissions.
+
+## After the upgrade
+
+1. Check `/healthz` and `/p2p/v1/config` for a working service and configuration.
+2. Visit `/chat/` and use an already paired device to check the computer and recent sessions.
+3. For an empty device list, check the service URL, D1 binding or volume before changing any device data. Reconnect the original database and check again.

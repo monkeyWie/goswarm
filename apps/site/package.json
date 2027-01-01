@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "deploy": "cf deploy --prebuilt && node ../../scripts/platform/init-worker-db.mjs ../../packages/worker-core/schema.sql --remote",
     "test": "tsx --test test-*.test.ts",
-    "db:local": "node ../../scripts/platform/init-worker-db.mjs ../../packages/worker-core/schema.sql --local"
+    "db:local": "node ../../scripts/platform/init-worker-db.mjs ../../packages/worker-core/schema.sql --local --vite"
   },
   "dependencies": {
     "@goswarm/account-ui": "workspace:*",

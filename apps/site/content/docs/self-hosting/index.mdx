@@ -1,22 +1,53 @@
 ---
 title: Self-hosting
-description: Choose where devices pair and how encrypted connections reach them.
+description: Choose one deployment, point your devices at its address and pair your first computer.
 ---
 
-Your agents and projects run on your computer. The connection service pairs your devices, helps them find a direct path and can relay encrypted traffic. Every client uses the same service URL. Open its `/chat/` page to use a browser.
+For a first installation, start with **one-click deployment to Cloudflare Workers**. Authorize your repository and Cloudflare account to get a service with an HTTPS address.
 
-| Where you want to run it                           | What to install                                                                       | What to expose                                                             |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| On your own machine or VM                          | [Go server](/docs/self-hosting/go) with its built-in Web console and SQLite           | HTTPS for the console and signaling, TCP and UDP for STUN and native relay |
-| In your Cloudflare account                         | [Cloudflare Worker](/docs/self-hosting/cloudflare) with D1 and Durable Objects | One HTTPS origin, including the encrypted WebSocket relay                  |
-| With a separate public IP for STUN or native relay | [Additional Go node](/docs/self-hosting/probe) alongside either control service       | Only the TCP and UDP ports you advertise                                   |
+<Cards>
+  <Card
+    title="Cloudflare Worker in one click"
+    href="/docs/self-hosting/cloudflare"
+  >
+    Follow the wizard. No server administration or custom domain required.
+  </Card>
+  <Card title="Run Docker in one command" href="/docs/self-hosting/docker">
+    Run one command with automatic CPU selection and a volume for device
+    pairings.
+  </Card>
+  <Card title="Standalone VPS" href="/docs/self-hosting/go">
+    Download a server binary and manage the process and certificates yourself.
+  </Card>
+</Cards>
 
-### Connect your devices
+## What runs on the server?
 
-1. Open the service URL and confirm the Web console loads.
-2. Enter that same root URL in the desktop app on the computer running your agents.
-3. Pair your phone or browser using the desktop's device code. Approve the request on the computer, then open a project and read a session.
+The service provides a web console, pairing and encrypted relay. Your project and agents stay on the original computer. Budget for cloud usage, bandwidth and any model fees.
 
-The self-hosted Go server and Cloudflare Worker use account-free pairing. Neither provides Google or GitHub sign-in. If you build your own client to connect to the hosted account service, you can [choose third-party sign-in buttons](/docs/contributing/social-login) at build time.
+| Capability                     | Cloudflare Worker                      | Docker and VPS                    |
+| ------------------------------ | -------------------------------------- | --------------------------------- |
+| Service address                | HTTPS included, custom domain optional | Configure HTTPS for public access |
+| Devices and pairings           | D1                                     | SQLite                            |
+| Encrypted relay                | WebSocket                              | WebSocket, QUIC, TCP              |
+| Your own TCP and UDP discovery | Optional extra node                    | Built in                          |
 
-Hosting costs follow your infrastructure provider's rates. See [backups and upgrades](/docs/self-hosting/operations).
+## Which ports do I need?
+
+| Port              | Deployment                    | Purpose                                                                                                |
+| ----------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+| 443/TCP           | Worker or HTTPS reverse proxy | HTTPS and WSS for apps and browsers. Cloudflare manages the Worker ports                               |
+| 26330/TCP         | Docker and VPS                | HTTP for the console, pairing, signaling and WebSocket relay. Restrict public deployments to the proxy |
+| 26331/UDP and TCP | Docker and VPS                | Built-in STUN address discovery, forwarded directly                                                    |
+| 26332/UDP and TCP | Docker and VPS                | Native QUIC and TLS/TCP relay, forwarded directly                                                      |
+
+## Use the service in Goswarm
+
+On the computer running your agent, open **Settings → Connection → Configure service** and save your origin, such as `https://go.example.com`. Open **Remote access**, enter the same origin and pairing code on another device and approve the request. Browser users can open `https://go.example.com/chat/` on their own server.
+
+<Card title="Connect Goswarm to your service" href="/docs/self-hosting/connect">
+  Choose the right URL, pair another computer, phone or browser and verify
+  access to your project and conversations.
+</Card>
+
+[Back up and upgrade](/docs/self-hosting/operations) · [Add discovery and relay nodes](/docs/self-hosting/probe)

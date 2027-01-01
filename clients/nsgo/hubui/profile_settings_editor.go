@@ -267,11 +267,8 @@ func (f *profileForm) picker(cx *core.Scope) core.Node {
 	open := core.NewSignal(cx, false)
 	catalogue := core.NewMemo(cx, func() uint64 { f.s.read(); return f.s.modelCatalogueRevision })
 	cx.Effect(func() {
-		if !open.Get() {
-			return
-		}
 		_ = catalogue.Get()
-		if !f.modelBusy.GetUntracked() && !f.targetBusy.GetUntracked() {
+		if open.GetUntracked() && !f.modelBusy.GetUntracked() && !f.targetBusy.GetUntracked() {
 			if rows, ok := f.s.draftModels.lookup(f.s.api, f.modelKey()); ok {
 				f.applyModels(rows, nil)
 			}
@@ -325,6 +322,9 @@ func (f *profileForm) fields(cx *core.Scope) core.Node {
 			}
 			msg := label(cx, problem(), 13, true)
 			msg.Style.FlexShrink = core.Shrink(1)
+			if retry == nil {
+				return msg
+			}
 			return row(msg, button(cx, key+"-retry", l.NetworkRetry(), lucide.RefreshCw, "ghost", retry))
 		})
 	}
@@ -333,7 +333,7 @@ func (f *profileForm) fields(cx *core.Scope) core.Node {
 		profileError(cx, f.nameProblem.Get),
 		pair(formField(cx, l.ProjectDevice(), device), formField(cx, l.SwarmModel(), f.picker(cx))),
 		status("profile-targets", f.targetBusy.Get, f.targetProblem.Get, f.loadTargets),
-		status("profile-models", f.modelBusy.Get, f.modelProblem.Get, f.refreshModels),
+		status("profile-models", f.modelBusy.Get, f.modelProblem.Get, nil),
 		text("profile-role", l.SwarmRole(), true),
 		profileError(cx, f.problem.Get),
 	}}

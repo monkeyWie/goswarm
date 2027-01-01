@@ -10,9 +10,9 @@ description: One service URL discovers the available network paths.
 1. Complete device discovery, pairing and the encrypted handshake through the service.
 2. Gather LAN, IPv6, public STUN and optional self-hosted probe candidates.
 3. Native clients try WebRTC/UDP and native TCP paths in parallel; browsers try WebRTC.
-4. If direct connection fails, use the service's encrypted WebSocket relay when permitted.
+4. Use a verified LAN path immediately. Otherwise compare the end-to-end latency of direct paths and available encrypted relays. Direct wins ties.
 
-Public and self-hosted probes assist direct connections in parallel. Once connected directly, application data flows between devices; signaling still maintains device state.
+The first working path is available immediately. Automatic selection compares paths for up to 30 seconds and stops early when it confirms a LAN connection. Native clients prefer QUIC over UDP when relay delays are close. Relay-only mode skips direct connections.
 
 ## Native and browser capabilities
 
@@ -31,6 +31,6 @@ Browser cryptography, clipboard and some connection capabilities require a secur
 
 ## When hole punching fails
 
-NAT, firewalls and enterprise Wi-Fi isolation can prevent direct access. Official Free has no official traffic relay entitlement. Paid plans may provide relay when available; a self-hosted Worker provides your own relay.
+NAT, firewalls and enterprise Wi-Fi isolation can prevent direct access. Official Free has no official traffic relay entitlement. Paid plans may provide relay when available; self-hosting includes your own relay.
 
 An optional Go node provides TCP/UDP discovery and WSS, QUIC or TCP relay. See [Deploy a probe](/docs/self-hosting/probe).

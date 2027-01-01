@@ -1,59 +1,55 @@
-<div align="center">
-  <img src="apps/site/app/icon.png" width="88" alt="">
-  <h1>Goswarm</h1>
-  <p>让多台电脑上的编程 Agent 一起工作，随时换个屏幕继续。</p>
-  <p><a href="README.md">English</a> · <strong>简体中文</strong></p>
-  <p><a href="https://goswarm.ai/zh-CN/download">下载应用</a> · <a href="https://goswarm.ai/web">网页版</a> · <a href="https://goswarm.ai/zh-CN/docs">使用文档</a> · <a href="https://github.com/monkeyWie/goswarm/releases">版本记录</a></p>
-</div>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/site/public/studio/mark.svg">
+    <img src="scripts/brand/mark.svg" width="42" height="42" align="absmiddle" alt="">
+  </picture>
+  Goswarm
+</h1>
 
-![Goswarm 桌面工作区中的项目会话、运行任务和手机布局检查](docs/images/workspace-zh-CN.png)
+<p align="center">轻量级 Agent IDE，让不同电脑上的 Agent 在同一个会话里协作。</p>
 
-在 Mac 上让 Codex 实现功能，交给 Linux 工作站上的 Claude Code 审查，出门后用手机查看结果。项目、工具和执行权限都留在原来的电脑上。
+<p align="center">
+  <a href="https://github.com/monkeyWie/goswarm/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/monkeyWie/goswarm/ci.yml?branch=main&amp;style=flat-square&amp;label=CI"></a>
+  <a href="go.mod"><img alt="Go 版本" src="https://img.shields.io/github/go-mod/go-version/monkeyWie/goswarm?style=flat-square"></a>
+  <a href="LICENSE"><img alt="许可 MITNC-1.0" src="https://img.shields.io/badge/license-MITNC--1.0-6366f1?style=flat-square"></a>
+</p>
 
-## 核心功能
+<p align="center">
+  <a href="https://goswarm.ai/zh-CN/download"><strong>下载</strong></a> ·
+  <a href="https://goswarm.ai/web">打开网页版</a> ·
+  <a href="https://goswarm.ai/zh-CN/docs/quick-start">快速开始</a> ·
+  <a href="https://goswarm.ai/zh-CN/docs">文档</a> ·
+  <a href="README.md">English</a>
+</p>
 
-| | |
-| --- | --- |
-| **分配协作任务** | 为每位成员选择设备和模型，在会话里输入 `#` 就能邀请成员协作。 |
-| **跟进多个项目** | 按项目整理会话，置顶重要任务，随时查看工作进度和待处理请求。 |
-| **在手机上审查** | 查看代码差异、发送附件、处理审批，跟进远程终端的输出。 |
-| **预览开发服务** | 打开已配对电脑上的开发页面，无需将本地端口暴露到公网。 |
-| **选择连接方式** | 优先通过 P2P 直连，网络受限时可使用 Pro 加密中继，也可以自建服务。 |
+[![Goswarm 桌面端和手机上的同一会话，Mac 与 Windows 的测试均已通过](docs/images/workspace-zh-CN.png)](https://goswarm.ai/zh-CN)
 
-支持 [Codex、Claude Code、Gemini CLI、Cursor、OpenCode、Pi 等工具](https://goswarm.ai/zh-CN/docs/agents)，也能[接入自定义 ACP Agent](https://goswarm.ai/zh-CN/docs/agents/acp)。
+## 特性
 
-## 快速上手
+- **开箱即用**　支持 Codex、Claude Code、Antigravity、Pi 等[多款 Agent](https://goswarm.ai/zh-CN/docs/agents)。
+- **Agent 协同**　在一个工作台里，让 Codex 出方案、Claude Code 写代码、Antigravity 优化性能。
+- **设备互联**　让其他电脑成为 Agent 的运行环境。在 Mac 上开发，用一个会话就能在 Windows 和 Linux 上完成验收。
+- **远程访问**　扫码或输入配对码，在手机、浏览器或另一台电脑上继续会话、查看 Diff、处理审批。
+- **套餐与用量**　在一个面板查看各个 Agent 的剩余额度和重置时间，按设备、模型和会话追踪 Token 用量。
+- **远程终端**　一个标签跑测试，另一个看日志。收起面板后进程继续运行。
+- **端口转发**　用手机预览电脑上的 `localhost` 页面，开发端口无需对公网开放。
+- **跨设备搜索**　用关键词查找多台电脑上的历史消息，按项目、设备或 Agent 筛选。
+- **自研 P2P 引擎 [Qent](sdk/qent/README.md)**　原生支持 Cloudflare Workers 运行时，兼容 QUIC、TCP 和 WebRTC，按实测时延动态选路。直连与中继均采用端到端加密。
 
-1. 在运行 Agent 的电脑上[安装 Goswarm](https://goswarm.ai/zh-CN/download)，并登录需要使用的 Agent。
-2. 打开项目，发起会话。需要远程使用时，从设备面板配对手机或[浏览器](https://goswarm.ai/web)。
-3. 保持这台电脑上的应用运行，在已配对的设备中选中原会话即可继续。
+## 自托管
 
-[入门指南](https://goswarm.ai/zh-CN/docs/quick-start) · [设备配对](https://goswarm.ai/zh-CN/docs/guides/devices) · [官方套餐](https://goswarm.ai/zh-CN/pricing)
+如需自行管理设备连接，可以将 Goswarm 连接服务一键部署到 Cloudflare Workers，也可以部署到自己的服务器上。服务提供设备配对、加密中继和 Web 控制台。
 
-## 工作原理
+[![一键部署到 Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm)
 
-桌面、移动端和网页共用 Go 与 NSGo 界面。主机通过原生接口或 ACP 调用本地 Agent。Go 服务或 Cloudflare Worker 负责设备发现、配对和信令。已配对设备之间的会话流量采用端到端加密，包括经由中继转发的流量。
+[Cloudflare Worker](https://goswarm.ai/zh-CN/docs/self-hosting/cloudflare) · [Docker](https://goswarm.ai/zh-CN/docs/self-hosting/docker) · [VPS 独立部署](https://goswarm.ai/zh-CN/docs/self-hosting/go) · [连接客户端](https://goswarm.ai/zh-CN/docs/self-hosting/connect)
 
-[架构概览](https://goswarm.ai/zh-CN/docs/architecture) · [协议](docs/platform/protocol.md) · [隐私说明](https://goswarm.ai/zh-CN/docs/privacy)
+## 架构与开发
 
-## 自部署
+[![NSGo 客户端、Qent 连接、Agent 协同、设备互联、Provider 和本地存储](apps/site/public/studio/architecture.zh-CN.svg)](https://goswarm.ai/zh-CN/docs/architecture)
 
-在仓库根目录运行以下命令，启动使用 SQLite 的独立 Go 服务。
-
-```sh
-docker compose -f deploy/service/compose.yaml up -d --build
-```
-
-也可以部署到 Cloudflare，使用 Worker、D1 和 Durable Objects。
-
-[![部署到 Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm)
-
-将各设备的服务地址设为同一个地址。自部署无需 Goswarm 账号和订阅，基础设施和模型费用另计。[Go 部署指南](https://goswarm.ai/zh-CN/docs/self-hosting/go) · [Cloudflare 部署指南](https://goswarm.ai/zh-CN/docs/self-hosting/cloudflare)
-
-## 参与开发
-
-使用 `go.mod` 指定的 Go 版本、Node.js 24 和 pnpm 10.34.5。平台依赖、构建和验证方式见[贡献指南](CONTRIBUTING.md)和[工程文档](docs/engineering/README.md)。
+[本地开发](https://goswarm.ai/zh-CN/docs/contributing/development) · [接入新 Agent](https://goswarm.ai/zh-CN/docs/contributing/providers) · [连接协议](docs/platform/protocol.md) · [贡献指南](CONTRIBUTING.md) · [提交问题](https://github.com/monkeyWie/goswarm/issues) · [报告漏洞](SECURITY.md)
 
 ## 许可
 
-源代码按 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 提供。第 2 条排除了 Anthropic、其关联方及其他指定主体。独立用户仍可为自身与 Anthropic 无关的用途使用 Claude Code。再分发时须保留许可声明和排除条款。
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 不向 Anthropic 及第 2 条列明的其他主体授权。独立用户仍可为自身与 Anthropic 无关的用途使用 Claude Code。

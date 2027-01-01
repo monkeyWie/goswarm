@@ -88,11 +88,12 @@ func testTouchImageComposer(t *testing.T, dark bool) {
 	if nsgotest.Target() == "" {
 		var outlines int
 		var clipped, conic bool
-		for _, op := range app.Find(border).Ops {
+		drawing := app.Find(border).Drawing
+		for _, op := range drawing.Ops {
 			switch op.Kind {
 			case core.DrawRoundRect:
 				outlines++
-				if op.X != op.Y || op.X+op.R != float32(uploadRingSpace+touchDraftImageRadius) ||
+				if op.X != op.Y || op.X+op.R() != float32(uploadRingSpace+touchDraftImageRadius) ||
 					op.W != op.H || op.W+2*op.X != float32(ring.Size.Width) {
 					t.Fatal("upload mask does not follow the thumbnail corners")
 				}
@@ -100,9 +101,9 @@ func testTouchImageComposer(t *testing.T, dark bool) {
 					t.Fatal("inner edge of the mask must sit flush against the photo")
 				}
 			case core.DrawClip:
-				clipped = op.EvenOdd
+				clipped = op.EvenOdd()
 			case core.DrawFillGradient:
-				conic = op.Gradient.Conic
+				conic = drawing.OpGradient(&op).Conic
 			}
 		}
 		if outlines != 2 || !clipped || !conic {
@@ -111,7 +112,7 @@ func testTouchImageComposer(t *testing.T, dark bool) {
 		angle := func() float32 {
 			for _, op := range app.Find(border).Ops {
 				if op.Kind == core.DrawRotate {
-					return op.A
+					return op.A()
 				}
 			}
 			t.Fatal("missing upload highlight rotation")
@@ -287,12 +288,13 @@ func TestUploadOutlineTracksTheme(t *testing.T) {
 		app.SetEnvironment(core.Environment{Dark: tc.dark})
 		app.Settle()
 		var line, tip bool
-		for _, op := range app.Find("id:upload-border-photo").Ops {
+		drawing := app.Find("id:upload-border-photo").Drawing
+		for _, op := range drawing.Ops {
 			switch op.Kind {
 			case core.DrawStrokeColor:
 				line = op.Color == core.RGB(tc.want).Faded(.78)
 			case core.DrawFillGradient:
-				for _, stop := range op.Gradient.Stops {
+				for _, stop := range drawing.OpGradient(&op).Stops {
 					tip = tip || stop.Color == core.RGB(tc.want)
 				}
 			}
@@ -335,20 +337,21 @@ func TestDesktopImageComposerUploadBorder(t *testing.T) {
 			var outlines int
 			var clipped, conic, line, tip bool
 			wantColor := core.RGB(choose(dark, darkColors.text, lightColors.text))
-			for _, op := range app.Find(border).Ops {
+			drawing := app.Find(border).Drawing
+			for _, op := range drawing.Ops {
 				switch op.Kind {
 				case core.DrawRoundRect:
 					outlines++
-					if op.X != op.Y || op.X+op.R != float32(uploadRingSpace+desktopDraftImageRadius) || op.W != op.H || op.W+2*op.X != float32(ring.Size.Width) {
+					if op.X != op.Y || op.X+op.R() != float32(uploadRingSpace+desktopDraftImageRadius) || op.W != op.H || op.W+2*op.X != float32(ring.Size.Width) {
 						t.Fatalf("desktop upload border mask geometry mismatch: %+v", op)
 					}
 				case core.DrawClip:
-					clipped = op.EvenOdd
+					clipped = op.EvenOdd()
 				case core.DrawStrokeColor:
 					line = op.Color == wantColor.Faded(.78)
 				case core.DrawFillGradient:
-					conic = op.Gradient.Conic
-					for _, stop := range op.Gradient.Stops {
+					conic = drawing.OpGradient(&op).Conic
+					for _, stop := range drawing.OpGradient(&op).Stops {
 						tip = tip || stop.Color == wantColor
 					}
 				}

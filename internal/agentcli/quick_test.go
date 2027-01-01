@@ -159,7 +159,7 @@ func TestPlanRequestLimits(t *testing.T) {
 	if !r.valid() {
 		t.Fatal("invalid plan transport")
 	}
-	for _, v := range []string{"", " ", strings.Repeat("x", promptLimit+1), "\xff"} {
+	for _, v := range []string{"", " ", strings.Repeat("x", planLimit+1), "\xff"} {
 		r.Prompt = v
 		if r.valid() {
 			t.Fatal("bad plan input")

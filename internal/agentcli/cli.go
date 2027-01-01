@@ -4,6 +4,7 @@ package agentcli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -15,7 +16,8 @@ import (
 )
 
 const promptLimit = 64 << 10
-const requestLimit = 512 << 10
+const planLimit = 1 << 20
+const requestLimit = 3 << 20 // Escaped plan JSON plus literal routes and origin.
 const responseLimit = 1 << 20
 const timeout = 45 * time.Second
 
@@ -31,6 +33,13 @@ type response struct {
 	Error  string `json:"error,omitempty"`
 }
 
+func inputLimit(command string) int {
+	if command == "plan" {
+		return planLimit
+	}
+	return promptLimit
+}
+
 func (r request) valid() bool {
 	if len(r.Args) == 0 {
 		return false
@@ -43,7 +52,7 @@ func (r request) valid() bool {
 			return false
 		}
 	} else if r.Args[0] == "wait" && len(r.Args) > 1 && r.Args[1] == "--any" {
-		if len(r.Args) < 4 || len(r.Args) > 34 {
+		if len(r.Args) < 4 || len(r.Args) > 2+delegation.MaxPlanNodes {
 			return false
 		}
 		seen := map[string]bool{}
@@ -108,7 +117,7 @@ func (r request) valid() bool {
 	if r.Args[0] == "match" || r.Args[0] == "retry" {
 		return r.Prompt == ""
 	}
-	return strings.TrimSpace(r.Prompt) != "" && len(r.Prompt) <= promptLimit && utf8.ValidString(r.Prompt)
+	return strings.TrimSpace(r.Prompt) != "" && len(r.Prompt) <= inputLimit(r.Args[0]) && utf8.ValidString(r.Prompt)
 }
 
 // Run returns before NSGo acquires its single-instance lock or opens a window.
@@ -129,7 +138,7 @@ func execute(args []string, in io.Reader) response {
 			"run --profile PROFILE_REF [--workspace WORKSPACE|--cwd ABS] < prompt.txt (create a standalone session from a profile)",
 			"run --child DEVICE AGENT (PROJECT|auto|@current|@device|SELECTOR) [--model ID_OR_NAME] [--effort LEVEL] < prompt.txt (create a delegated child task)",
 			"run --child --profile PROFILE_REF [--workspace WORKSPACE] < prompt.txt (create a delegated child task from a profile)",
-			"plan --child ROUTE ROUTE ... < plan.json (2-12 child routes: DEVICE AGENT WORKSPACE or --profile PROFILE_REF WORKSPACE)",
+			fmt.Sprintf("plan --child ROUTE ROUTE ... < plan.json (2-%d child routes: DEVICE AGENT WORKSPACE or --profile PROFILE_REF WORKSPACE, 1 MiB plan, 64 KiB per task)", delegation.MaxPlanNodes),
 			`plan.json = {"title":"Design and implement a patch","nodes":[{"id":"design","title":"Design","prompt":"Design a patch"},{"id":"code","title":"Implement","dependsOn":["design"],"prompt":"Implement the design"}]}`,
 			"session create DEVICE AGENT (PROJECT|--cwd ABS|auto|@current|@device|SELECTOR) [--model ID_OR_NAME] [--effort LEVEL] (create an empty standalone session)",
 			"session status [--device DEVICE] [--agent AGENT] SESSION_ID",
@@ -139,7 +148,7 @@ func execute(args []string, in io.Reader) response {
 			"session queue [--device DEVICE] [--agent AGENT] SESSION_ID [--turn TURN] < prompt.txt",
 			"session wait [--device DEVICE] [--agent AGENT] SESSION_ID [--turn TURN|--after PREV_TURN]",
 			"session interrupt [--device DEVICE] [--agent AGENT] SESSION_ID [--turn TURN]",
-			"wait TASK | wait --any TASK TASK ... (2-32 distinct child task IDs)",
+			fmt.Sprintf("wait TASK | wait --any TASK TASK ... (2-%d distinct child task IDs)", delegation.MaxPlanNodes),
 			"retry TASK | followup TASK < prompt.txt | status TASK | fetch TASK ATTACHMENT | cancel TASK",
 			"activity (running tasks and waiters)", "install-skill", "uninstall-skill",
 		}}
@@ -154,8 +163,12 @@ func execute(args []string, in io.Reader) response {
 	r := request{Args: args}
 	sc, isSession := delegation.ParseSession(args)
 	if _, run := delegation.ParseRun(args); run || delegation.ValidPlan(args) || isSession && sc.NeedsPrompt() || len(args) == 2 && (args[0] == "exec" || args[0] == "followup") {
-		data, err := io.ReadAll(io.LimitReader(in, promptLimit+1))
-		if err != nil || len(data) > promptLimit {
+		limit := inputLimit(args[0])
+		data, err := io.ReadAll(io.LimitReader(in, int64(limit)+1))
+		if err != nil || len(data) > limit {
+			if args[0] == "plan" {
+				return response{Error: "Provide a plan of at most 1 MiB on stdin."}
+			}
 			return response{Error: "Provide a task of at most 64 KiB on stdin."}
 		}
 		r.Prompt = string(data)
@@ -191,7 +204,11 @@ func exchange(conn net.Conn, r request) response {
 	}
 	_ = conn.SetDeadline(time.Now().Add(budget + 3*time.Second))
 	var reply response
-	if json.NewEncoder(conn).Encode(r) != nil || json.NewDecoder(io.LimitReader(conn, responseLimit)).Decode(&reply) != nil {
+	payload, err := json.Marshal(r)
+	if err != nil || len(payload) >= requestLimit {
+		return response{Error: "Request too large. Shorten the input or routes. Nothing was sent."}
+	}
+	if _, err := conn.Write(append(payload, '\n')); err != nil || json.NewDecoder(io.LimitReader(conn, responseLimit)).Decode(&reply) != nil {
 		if isSession {
 			if sc.WriteAction() {
 				return response{Error: "No confirmed result. Check Goswarm before submitting any further changes."}

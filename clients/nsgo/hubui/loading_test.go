@@ -59,7 +59,7 @@ func TestRunningSessionsShareRotation(t *testing.T) {
 	app.Screenshot("sessions-shared-rotation-dark")
 	app.Post(func() { s.cx.Post(func() { shown.Set(false) }) })
 	app.Settle()
-	if s.loadingMotion.users.GetUntracked() != 0 {
+	if previewValue(app, func() int { return s.loadingMotion.users.GetUntracked() }) != 0 {
 		t.Fatal("unmounted rings retained their shared animation")
 	}
 	app.Advance(200 * time.Millisecond)
@@ -72,8 +72,8 @@ func TestRunningSessionsShareRotation(t *testing.T) {
 		app.SetEnvironment(env)
 		app.Advance(300 * time.Millisecond)
 		for _, id := range running {
-			if app.Find(id).Animated.Rotate != 0 {
-				t.Fatal("reduced motion still rotates")
+			if (app.Find(id).Animated.Rotate == 0) != (reducedRingPeriod == 0) {
+				t.Fatal("session ring did not follow the reduced motion preference")
 			}
 		}
 		env.ReduceMotion = false
@@ -114,8 +114,8 @@ func TestLoadingControlsShareMotion(t *testing.T) {
 		}
 		app.SetEnvironment(core.Environment{ReduceMotion: true})
 		app.Advance(300 * time.Millisecond)
-		if app.Find("id:models").Animated.Rotate != 0 || app.Find("id:send").Animated.Rotate != 0 {
-			t.Fatal("reduced motion did not stop action rings")
+		if angle := app.Find("id:models").Animated.Rotate; angle != app.Find("id:send").Animated.Rotate || (angle == 0) != (reducedRingPeriod == 0) {
+			t.Fatal("action rings did not follow the reduced motion preference")
 		}
 	}
 	app.Post(func() { shown.Set(false) })

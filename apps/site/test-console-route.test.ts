@@ -51,3 +51,65 @@ test("old hosted links retain their device query", async () => {
     "https://example.com/web?device=123456",
   );
 });
+
+test("returns only the missing compressed bytes when Static Assets serves a whole file", async () => {
+  const name = "data-0.0123456789.nsgd.gzip";
+  const result = await handleConsole(
+    new Request(`https://example.com/assets/chat/resume/${name}?unused=1`, {
+      headers: { Range: "bytes=4-", Cookie: "test=1" },
+    }),
+    {
+      ASSETS: {
+        async fetch(req) {
+          assert.equal(req.url, "https://example.com/assets/chat/" + name);
+          assert.equal(req.headers.get("Cookie"), null);
+          return new Response(
+            new ReadableStream({
+              start(c) {
+                for (const part of ["abc", "def", "gh"])
+                  c.enqueue(new TextEncoder().encode(part));
+                c.close();
+              },
+            }),
+            { headers: { "X-Goswarm-Size": "8" } },
+          );
+        },
+      },
+    },
+  );
+  assert.equal(result?.status, 206);
+  assert.equal(result?.headers.get("Content-Range"), "bytes 4-7/8");
+  assert.equal(result?.headers.get("Cache-Control"), "no-store");
+  assert.equal(result?.headers.get("Content-Type"), "application/gzip");
+  assert.equal(await result?.text(), "efgh");
+});
+
+test("resume accepts only single open ranges on hashed startup modules and data", async () => {
+  const base = "https://example.com/assets/chat/resume/";
+  const name = "boot-1.0123456789.wasm.gzip";
+  let calls = 0;
+  const env = {
+    ASSETS: {
+      async fetch() {
+        calls++;
+        return new Response("abc", { headers: { "Content-Length": "3" } });
+      },
+    },
+  };
+  for (const [asset, range, status] of [
+    ["index.html", "bytes=1-", 404],
+    ["dir/" + name, "bytes=1-", 404],
+    [name, "", 416],
+    [name, "bytes=0-1,2-", 416],
+    [name, "bytes=3-", 416],
+  ] as const) {
+    const result = await handleConsole(
+      new Request(base + asset, { headers: { Range: range } }),
+      env,
+    );
+    assert.equal(result?.status, status);
+    if (range === "bytes=3-")
+      assert.equal(result?.headers.get("Content-Range"), "bytes */3");
+  }
+  assert.equal(calls, 1);
+});

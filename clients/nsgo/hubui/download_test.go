@@ -201,19 +201,21 @@ func TestAttachmentSaveAsChoosesDirectoryBeforeReading(t *testing.T) {
 		t.Fatal("third download did not queue")
 	}
 	app.Find("id:downloads-count >> text:3")
+	app.Find("id:downloads-count >> id:downloads-active")
 	app.Press("id:downloads")
 	app.WaitFor("text:等待下载", time.Second)
 	// The oldest two downloads share a filename and destination. Cancel the queued one.
 	app.Press("id:remove-download >> nth=0")
 	app.WaitUntil(time.Second, func() bool { return !app.Exists("text:等待下载") })
 	app.Find("id:downloads-count >> text:2")
+	app.Find("id:downloads-count >> id:downloads-active")
 	if err := os.WriteFile(filepath.Join(dir, "Goswarm.apk"), []byte("existing"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	close(f.gate)
 	app.WaitUntil(time.Second, func() bool { return s.downloads.count.GetUntracked() == 0 })
-	if app.Exists("id:downloads-count") {
-		t.Fatal("completed downloads kept their badge")
+	if app.Exists("id:downloads-count") || app.Exists("id:downloads-active") {
+		t.Fatal("downloads completed while viewing the list kept their badge")
 	}
 	got, _ := os.ReadFile(filepath.Join(dir, "Goswarm.apk"))
 	if string(got) != "existing" {
@@ -669,5 +671,83 @@ func TestAttachmentDownloadCancelCleansStage(t *testing.T) {
 	app.WaitUntil(time.Second, func() bool { return s.downloads.running == 0 })
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) > 0 {
 		t.Fatal("cancel left staging files", entries, err)
+	}
+}
+
+func TestCompactDownloadActivity(t *testing.T) { testDownloadActivity(t, true) }
+func TestDesktopDownloadActivity(t *testing.T) { testDownloadActivity(t, false) }
+
+func testDownloadActivity(t *testing.T, compact bool) {
+	t.Helper()
+	var s *State
+	var tasks []*attachmentDownload
+	trigger := choose(compact, "id:conversation-more", "id:downloads")
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = newState(cx, newDemoAPI())
+		s.applyColors()
+		s.setAppearance(choose(compact, "dark", "light"))
+		s.width.Set(choose(compact, core.Points(320), core.Points(900)))
+		s.target, s.selected = "demo-device", Object{"id": "demo-chat", "providerId": "codex-app", "title": "Workspace"}
+		for _, name := range []string{"report.pdf", "preview.png", "notes.md", "archive.zip"} {
+			task := &attachmentDownload{target: s.target, name: name, status: core.NewSignal(cx, downloadStatus{total: 100}), run: func(context.Context) {}}
+			tasks = append(tasks, task)
+			s.queueDownload(task)
+		}
+		s.downloads.tasks.Set(tasks)
+		var button core.Node
+		if compact {
+			button = s.compactConversationActions(cx, core.NewSignal(cx, false))
+		} else {
+			button = s.downloadButton(cx)
+		}
+		return core.View{Style: fill.Merge(core.Style{Padding: core.All(12)}), StyleFunc: func() core.Style { return core.Style{Background: palette(cx).background} }, Children: []core.Node{
+			row(spacer(), button),
+			core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) }),
+		}}
+	}, nsgotest.Size(choose(compact, core.Points(320), core.Points(900)), 640), nsgotest.Environment(core.Environment{Locale: choose(compact, "zh-CN", "en"), Dark: compact, Idiom: choose(compact, core.IdiomPhone, core.IdiomDesktop)}))
+	app.Settle()
+	before := globalBounds(app.Find(trigger))
+	badge := globalBounds(app.Find(trigger + "-count"))
+	ring := app.Find(trigger + "-count >> " + trigger + "-active")
+	app.Find(trigger + "-count >> text:4")
+	if globalBounds(ring) != badge || badge.Size.Width > 18 ||
+		badge.Origin.X <= before.Origin.X+before.Size.Width/2 || badge.Origin.Y+badge.Size.Height >= before.Origin.Y+before.Size.Height/2 {
+		t.Fatal("download animation must stay on the corner badge", before, badge, globalBounds(ring))
+	}
+	if nsgotest.Target() == "" {
+		app.Advance(300 * time.Millisecond)
+		if app.Find(trigger+"-active").Animated.Rotate == 0 || app.Find(trigger+"-count").Animated.Rotate != 0 || app.Find(trigger).Animated.Rotate != 0 {
+			t.Fatal("only the badge rim should rotate")
+		}
+	}
+	app.Screenshot(choose(compact, "more-downloading", "desktop-downloading"))
+	app.Post(func() { s.finishDownload(tasks[0], savedDownload{}, nil) })
+	app.WaitFor(trigger+"-count >> text:3", time.Second)
+	app.Find(trigger + "-active")
+	if globalBounds(app.Find(trigger+"-count")) != badge || previewValue(app, s.downloads.unseen.GetUntracked) != 1 {
+		t.Fatal("a completed download moved the badge or lost its notice")
+	}
+	app.Screenshot(choose(compact, "more-mixed", "desktop-mixed"))
+	app.Post(func() {
+		s.finishDownload(tasks[1], savedDownload{}, nil)
+		s.finishDownload(tasks[2], savedDownload{}, errors.New("fixture"))
+		s.removeDownload(tasks[3])
+		s.finishDownload(tasks[3], savedDownload{}, context.Canceled)
+	})
+	app.WaitFor(trigger+"-count >> text:2", time.Second)
+	if app.Exists(trigger+"-active") || globalBounds(app.Find(trigger)) != before {
+		t.Fatal("download completion moved the trigger or left it spinning")
+	}
+	app.Screenshot(choose(compact, "more-finished", "desktop-finished"))
+	if compact {
+		app.Press(trigger)
+		app.WaitFor("id:downloads-count >> text:2", time.Second)
+		app.Screenshot("more-download-notice")
+	}
+	app.Press("id:downloads")
+	app.WaitFor("text:report.pdf", time.Second)
+	app.WaitUntil(time.Second, func() bool { return !app.Exists(trigger + "-count") })
+	if previewValue(app, func() int { return s.downloads.unseen.GetUntracked() }) != 0 {
+		t.Fatal("opening downloads did not acknowledge completions")
 	}
 }

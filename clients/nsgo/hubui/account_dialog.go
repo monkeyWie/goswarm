@@ -18,7 +18,7 @@ func (s *State) refreshAccountOnOpen() {
 	}
 }
 
-func (s *State) accountDialog(cx *core.Scope) core.Node {
+func (s *State) accountDialog(cx *core.Scope, dismiss func()) core.Node {
 	cx.Effect(s.refreshAccountOnOpen)
 	msg := locales.For(cx)
 	linked := core.NewMemo(cx, func() bool { s.read(); return flag(s.accountStatus, "linked") })
@@ -28,7 +28,7 @@ func (s *State) accountDialog(cx *core.Scope) core.Node {
 	})
 	close := func() {
 		if mounted {
-			s.closeDialog()
+			dismiss()
 		}
 	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -85,16 +85,6 @@ func (s *State) accountPlanBadge(cx *core.Scope) core.Node {
 		})
 		return core.View{TestID: "account-plan", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, CornerRadius: 10, Padding: core.Symmetric(2, 8), MaxWidth: core.Pct(36), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Background: palette(cx).selected} }, Children: []core.Node{mark, caption}}
 	}}
-}
-
-func (s *State) accountRefreshButton(cx *core.Scope) core.View {
-	msg := locales.For(cx)
-	refresh := busyButton(cx, "account-refresh", "", lucide.RefreshCw, "ghost", func() bool { s.read(); return s.accountStatusLoading }, s.refreshAccountStatus).(core.View)
-	refresh.Label = msg.RefreshAccountDevices()
-	refresh.Tooltip = tooltipCard(cx, label(cx, refresh.Label, 12, false))
-	size := choose(ui.Touch(cx), core.Points(44), 36)
-	refresh.Style.Width, refresh.Style.MinHeight, refresh.Style.Padding = core.Pt(size), core.Pt(size), core.All(8)
-	return refresh
 }
 
 func (s *State) accountProfile(cx *core.Scope, close func()) core.Node {

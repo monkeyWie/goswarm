@@ -19,8 +19,10 @@ import (
 	"time"
 
 	"github.com/monkeyWie/goswarm/internal/config"
+	"github.com/monkeyWie/goswarm/internal/control"
 	"github.com/monkeyWie/goswarm/internal/events"
 	"github.com/monkeyWie/goswarm/internal/provider"
+	"github.com/monkeyWie/goswarm/internal/store"
 )
 
 func installedRuntimeFixture(t *testing.T) (dir, wrapper string, started func() []string, kill func(string), stopped map[string]bool) {
@@ -177,6 +179,105 @@ func TestInstalledPrivateRuntimeRetainsTurn(t *testing.T) {
 	connect()
 	if len(started()) != 3 {
 		t.Fatal("lost server was not replaced")
+	}
+}
+
+func TestInstalledPrivateLateFollowUp(t *testing.T) {
+	dir, wrapper, started, _, _ := installedRuntimeFixture(t)
+	var requests atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		completeFixtureResponse(w)
+	}))
+	defer model.Close()
+	settings := fmt.Sprintf("model = \"fixture\"\nmodel_provider = \"fixture\"\n[model_providers.fixture]\nname = \"Fixture\"\nwire_api = \"responses\"\nbase_url = %q\n", model.URL+"/v1")
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cfg := config.Config{DataDir: filepath.Join(dir, "hub"), CodexCLI: wrapper}
+	p := New(cfg, "", events.New())
+	defer p.Close()
+	if err := p.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	thread, err := p.Create(ctx, provider.CreateOptions{CWD: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCompleted := func(count int) provider.Turn {
+		t.Helper()
+		for {
+			history, err := p.Transcript(ctx, thread.ID, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(history.Turns) == count && history.Turns[count-1].Status == "completed" {
+				return history.Turns[count-1]
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-time.After(25 * time.Millisecond):
+			}
+		}
+	}
+	if err := p.Send(ctx, thread.ID, "fixture first"); err != nil {
+		t.Fatal(err)
+	}
+	first := waitCompleted(1)
+	if err := p.Steer(provider.WithStrictSteer(ctx), thread.ID, first.ID, "strict"); !errors.Is(err, provider.ErrTurnChanged) {
+		t.Fatalf("expected an explicit stale-turn rejection, got %v", err)
+	}
+	if err := p.Steer(ctx, thread.ID, first.ID, "fixture follow-up"); err != nil {
+		t.Fatal(err)
+	}
+	next := waitCompleted(2)
+	deliveries := 0
+	for _, item := range next.Items {
+		if item.Role == "user" && strings.TrimSpace(item.Text) == "fixture follow-up" {
+			deliveries++
+		}
+	}
+	if requests.Load() != 2 || next.ID == first.ID || deliveries != 1 {
+		t.Fatalf("expected one new turn, got %d model requests, same turn %t, %d matching inputs", requests.Load(), next.ID == first.ID, deliveries)
+	}
+
+	// The phone still shows the first turn as live. The host reattaches to
+	// the same executor after another controller has finished the second.
+	p.Close()
+	p = New(cfg, "", events.New())
+	defer p.Close()
+	if err := p.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(started()) != 1 || p.loadedRuntimeClient(thread.ID) == nil {
+		t.Fatal("expected to reconnect to the existing thread")
+	}
+	db, err := store.Open(filepath.Join(dir, "receipts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	d := control.Dispatcher{Providers: map[string]provider.Provider{thread.ProviderID: p}, Execute: db.Execute}
+	phone := control.WithRemoteIdentity(ctx, "phone")
+	req := control.Request{ID: "one-press", Method: "steer", Provider: thread.ProviderID,
+		Session: thread.ID, Turn: first.ID, Text: "fixture remote follow-up"}
+	for range 2 { // A duplicate transport delivery must use the original receipt.
+		if resp := d.HandleRemote(phone, req); resp.Error != "" {
+			t.Fatalf("remote follow-up rejected: %s %s", resp.Code, resp.Error)
+		}
+	}
+	third := waitCompleted(3)
+	deliveries = 0
+	for _, item := range third.Items {
+		if item.Role == "user" && strings.TrimSpace(item.Text) == req.Text {
+			deliveries++
+		}
+	}
+	if requests.Load() != 3 || third.ID == first.ID || third.ID == next.ID || deliveries != 1 {
+		t.Fatalf("expected one remote delivery, got %d requests and %d inputs", requests.Load(), deliveries)
 	}
 }
 

@@ -64,6 +64,32 @@ class MemoryStore implements ReleaseStore {
     }
   }
 }
+test("a persisted catalogue only exposes standalone server packages", async () => {
+  const store = new MemoryStore();
+  const server = {
+    platform: "linux",
+    architecture: "amd64",
+    format: "tar.gz",
+    name: "goswarm-server-1.2.3-linux-amd64.tar.gz",
+    size: 123,
+    url:
+      releasesURL + "/download/v1.2.3/goswarm-server-1.2.3-linux-amd64.tar.gz",
+  };
+  store.row = {
+    body: JSON.stringify({
+      ...parseReleases([fixture("1.2.3")]),
+      hostingAssets: [{ platform: "worker", format: "tar.gz" }, server],
+    }),
+    etag: null,
+    checked_at: 10000,
+    refresh_after: 13600,
+  };
+  const service = new ReleaseService(store, fetch, () => 10001);
+  const { release } = await service.get();
+  assert.equal(release?.assets.length, 12);
+  assert.deepEqual(release?.hostingAssets, [server]);
+});
+
 test("the native Worker fetch function is called with the global receiver", async () => {
   const nativeLikeFetch = async function (this: unknown) {
     assert.equal(this, globalThis);
@@ -116,7 +142,9 @@ test("published release assets match every CI client platform, excluding untrust
   assert.ok(parsed.checksumsURL?.endsWith("/SHA256SUMS"));
   assert.ok(
     parsed.assets.every((a) =>
-      a.url.startsWith("https://github.com/monkeyWie/goswarm/releases/download/"),
+      a.url.startsWith(
+        "https://github.com/monkeyWie/goswarm/releases/download/",
+      ),
     ),
   );
   const draft = { ...fixture("0.2.0"), draft: true };
@@ -244,10 +272,7 @@ test("actual SQLite schema enforces leases and rejects stale lease writers", asy
   const db = new DatabaseSync(":memory:");
   db.exec(
     readFileSync(
-      new URL(
-        "../../packages/worker-core/schema.sql",
-        import.meta.url,
-      ),
+      new URL("../../packages/worker-core/schema.sql", import.meta.url),
       "utf8",
     ),
   );

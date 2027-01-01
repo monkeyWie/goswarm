@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 )
@@ -133,9 +132,4 @@ func bundledCLIPaths(app string) []string {
 	}
 	resources := filepath.Join(filepath.Dir(executable), "resources")
 	return []string{filepath.Join(resources, "codex-cli", "bin", "codex.exe"), filepath.Join(resources, "codex.exe")}
-}
-
-func isExecutable(st os.FileInfo) bool {
-	ext := filepath.Ext(st.Name())
-	return strings.EqualFold(ext, ".exe") || strings.EqualFold(ext, ".com")
 }

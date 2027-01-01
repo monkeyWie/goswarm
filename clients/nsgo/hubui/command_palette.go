@@ -30,7 +30,7 @@ func (s *State) workspaceKeys(cx *core.Scope) {
 	})
 	s.bindShortcut(cx, keyNew, func() {
 		if s.dialog.GetUntracked() == "" {
-			s.openSessionCreation(nil)
+			s.openNewSession()
 		}
 	})
 	for _, dir := range []int{-1, 1} {
@@ -79,7 +79,7 @@ func (s *State) commandPalette(cx *core.Scope, d ui.Dialog, close func()) core.N
 		s.read()
 		var results []action
 		for _, cmd := range []action{
-			{base.CommandItem{ID: "new", Label: l.NewSession(), Shortcut: s.shortcutKey(keyNew), Icon: lucide.SquarePen()}, func() { s.openSessionCreation(nil) }},
+			{base.CommandItem{ID: "new", Label: l.NewSession(), Shortcut: s.shortcutKey(keyNew), Icon: lucide.SquarePen()}, s.openNewSession},
 			{base.CommandItem{ID: "devices", Label: l.RemoteAccess(), Icon: lucide.MonitorSmartphone()}, func() { s.dialog.Set("devices") }},
 			{base.CommandItem{ID: "settings", Label: l.CommandSettings(), Icon: lucide.Settings()}, func() { s.openSettings("general") }},
 			{base.CommandItem{ID: "shortcuts", Label: l.ShortcutSettings(), Icon: lucide.Keyboard()}, func() { s.openSettings("shortcuts") }},

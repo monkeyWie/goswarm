@@ -20,6 +20,12 @@ background connections and screen-awake control. Build with the root
 the app's Java sources against the official AAR, repackages its activity and
 services and signs the APK with the configured build identity.
 
+`goswarm.prepare-inline-preview` runs after the chat mounts an Android
+visualization. The host enables offscreen pre-rasterization on mounted
+`visualization-webview` descendants so clipped pages keep their visible tiles.
+This consumes extra tile memory, so expanded previews and service browsers
+keep their default settings. The sandbox itself has no host access.
+
 On iOS the native host channel provides the device name. The system may return
 a generic iPhone or iPad name.
 

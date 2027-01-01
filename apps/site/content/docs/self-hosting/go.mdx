@@ -1,45 +1,62 @@
 ---
-title: Deploy the Go server
-description: A standalone binary with SQLite, Web, signaling, relay and TCP/UDP discovery.
+title: Run the standalone server on a VPS
+description: Start goswarm-server on your own machine and set up HTTPS and persistent storage.
 ---
 
-## Download and start
+Choose this option to manage the process yourself. The release archive includes the web console, SQLite, signaling, discovery and relay. For containers, see [Docker](/docs/self-hosting/docker).
 
-Choose the `goswarm-server` archive for your OS and CPU from [server downloads](/download#server). Verify it against the archive’s SHA-256 digest on GitHub Releases, extract it and enter the directory containing the executable and `config.json`. The binary embeds the Web console.
+## 1. Download and start
+
+Choose the [server archive](/download#server) for your OS and CPU. Verify its SHA-256 against [GitHub Releases](https://github.com/monkeyWie/goswarm/releases). Extract it and open the directory containing `config.json`. Run as an unprivileged user.
 
 ```sh
 ./goswarm-server --version
 ./goswarm-server
 ```
 
-On Windows PowerShell, run `.\goswarm-server.exe`. Open `http://localhost:26330/chat/` on the server. For public browser access, proxy HTTPS to port 26330/TCP or set `certFile` and `keyFile` in `services.control.tls`. Expose 26331/UDP and TCP for STUN and 26332/UDP and TCP for native relay. Behind NAT or a reverse proxy, set `services.stun.publicAddress` and `services.relay.native.publicAddress` to addresses reachable by clients.
+Use `.\goswarm-server.exe` in Windows PowerShell. For a binary-only install, run `./goswarm-server --init` once to generate the configuration. Keep an existing file if present.
 
-To use Docker Compose, run this from the source repository:
+Leave the process running and verify the service in a second terminal.
 
 ```sh
-docker compose -f deploy/service/compose.yaml up -d --build
+curl -fsS http://127.0.0.1:26330/healthz
+curl -fsS http://127.0.0.1:26330/p2p/v1/config
 ```
 
-## Configuration
+The second command returns service configuration. On the server itself, open `http://localhost:26330/chat/`.
 
-The server reads `config.json` in the working directory. Archives include the template. With a binary-only install, run `goswarm-server --init` once in your service directory, edit the file and run `goswarm-server`. Initialization preserves existing files. Use `--config PATH` to select a different file. Relative state, Web and TLS paths resolve from the config directory.
+## 2. Configure public access
 
-All three service groups default to enabled. To use a Worker for control and run only STUN and relay on this machine, set `config.json` to:
+Point your domain at the server. This Caddy example assumes the proxy and service run on the same host. Replace the hostname and allow Caddy to use ports 80 and 443 for certificate issuance and HTTPS.
 
-```json
-{
-  "services": { "control": { "enable": false } }
+```text
+go.example.com {
+    reverse_proxy 127.0.0.1:26330
 }
 ```
 
-With local control disabled, port 26330 serves the independent WebSocket relay. A Worker can advertise its public WSS URL in `EXTERNAL_RELAYS`.
+For Nginx, follow the [repository example](https://github.com/monkeyWie/goswarm/blob/main/deploy/service/nginx.conf.example) and preserve WebSocket upgrades. For a local reverse proxy you can bind `services.control.listen` to `127.0.0.1:26330`. Alternatively, set `certFile` and `keyFile` under `services.control.tls` for direct TLS.
 
-When upgrading from RC.2, set `enable` to `false` for any service that was disabled by omission. STUN uses port 26331 and the native relay uses port 26332 over both UDP and TCP.
+For discovery and native relay, allow UDP and TCP on both 26331 and 26332 in the host firewall and cloud security group. Behind NAT or an HTTP proxy, use the example below with a node hostname pointing directly at the public IP.
 
-Restart the Go service after editing. A control service can use `services.control.stunServers` to add discovery nodes alongside the built-in Cloudflare, Google and Bilibili (`stun.chat.bilibili.com:3478`) UDP nodes and `services.control.externalRelays` to register relay addresses and node credentials.
+```json
+{
+  "services": {
+    "control": { "enable": true },
+    "stun": { "publicAddress": "node.example.com:26331" },
+    "relay": { "native": { "publicAddress": "node.example.com:26332" } }
+  }
+}
+```
 
-## Installation and upgrades
+Restart after changes. The console, pairing, signaling and WebSocket relay use 26330/TCP. STUN uses 26331 and native relay uses 26332, both on UDP and TCP.
 
-For Linux, use the systemd unit in the source repository’s `deploy/service/` directory. Preserve the SQLite database when upgrading. Stop the service before copying the database and any WAL/SHM files, or use SQLite's backup API. The database contains the persistent service ID, signing key, device metadata, credential hashes and pairing permissions, but no chat plaintext. Check `/healthz`, `/p2p/v1/config` and an actual paired connection after restarting.
+On the host, open **Settings → Connection → Configure service**, save `https://go.example.com` and open **Remote access**. Use the same origin on another computer or phone, or visit `https://go.example.com/chat/` in a browser. Enter the pairing code and approve the request on the host. [Complete pairing and verify a session](/docs/self-hosting/connect)
 
-The repository's `deploy/service/README.md` contains Docker, Nginx, systemd and installer details. Building from source with `go install` only embeds Web when release assets have been staged; use a release binary or set `services.control.webDir` in config.json.
+## 3. Keep the service running
+
+The server reads `config.json` from its working directory unless you pass `--config PATH`. Relative database and certificate paths resolve against the configuration directory. The default database is `data/goswarm.db`.
+
+On Linux, see the [systemd unit](https://github.com/monkeyWie/goswarm/blob/main/deploy/service/goswarm-server.service). It uses `/opt/goswarm/goswarm-server` and `/etc/goswarm/config.json`. Set `services.control.database` to the writable path `/var/lib/goswarm/goswarm.db`. If you already paired devices, stop the process and [preserve the existing database](/docs/self-hosting/operations) before switching.
+
+To add connectivity to an existing Worker, see [discovery and relay nodes](/docs/self-hosting/probe).

@@ -80,16 +80,8 @@ func (s *State) composerModelPicker(cx *core.Scope, running func() bool, open *c
 	stopBrowse := func() {}
 	chooseAgent := func(id string) { stopBrowse(); stopBrowse = s.browseModels(cx, browse, id) }
 	clearBrowse := func() { stopBrowse(); browse.Set(nil) }
-	// The same draft can stay mounted between visits to the picker.
-	cx.Effect(func() {
-		if open.Get() {
-			if d := s.projectDraft(s.selected); d != nil && !d.modelsLoading && s.connectionReady(d.Target) {
-				s.draftModels.lookup(s.api, composerDestination{d.Target, d.Agent, d.Path})
-			}
-		}
-	})
-	// A list refreshed in the background replaces the one being browsed. A
-	// manual refresh is already waiting for its own result.
+	// An open picker already awaits its own discovery. Other catalogue
+	// changes can replace the list being browsed in place.
 	catalogue := core.NewMemo(cx, func() uint64 { s.read(); return s.modelCatalogueRevision })
 	cx.Effect(func() {
 		_ = catalogue.Get()
@@ -151,6 +143,9 @@ func (s *State) composerModelPicker(cx *core.Scope, running func() bool, open *c
 			return
 		}
 		if d := s.projectDraft(s.selected); d != nil {
+			if d.modelsLoading || !s.connectionReady(d.Target) {
+				return
+			}
 			if s.watchCancel != nil {
 				s.watchCancel()
 			}
@@ -252,7 +247,7 @@ func (s *State) renderModelPicker(cx *core.Scope, target string, running func() 
 		}), modelText(cx, parts, size)}
 		if editable {
 			if form != nil {
-				nodes = append(nodes, spacer(), ui.Icon(lucide.ChevronDown, 14, ui.ColorsOf(cx).Muted))
+				nodes = append(nodes, spacer(), tintedGlyph(lucide.ChevronDown, 14, ui.ColorsOf(cx).Muted))
 			} else {
 				nodes = append(nodes, glyph(cx, lucide.ChevronDown, 12))
 			}
@@ -292,22 +287,28 @@ func (s *State) renderModelPicker(cx *core.Scope, target string, running func() 
 			return current.Get()
 		}
 		mobile := isMobile(cx) || cx.Env().Window().Width < 500 && cx.Env().Window().Height >= 500
-		// The header and the scrollable rows share one trailing icon column.
+		// Keep the search field height stable while the list updates.
 		const listInset = 5
 		iconSize := choose(mobile, core.Points(44), 36)
 		iconColumn := core.Style{Width: core.Pt(iconSize), FlexShrink: core.Shrink(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
-		headerInset := (48 - iconSize) / 2
+		const headerInset = 9
 		changeOpen := func(v bool, _ base.Reason) {
-			if v {
-				open.Set(true)
-				query.Set("")
-			} else {
+			if !v {
 				closePicker()
+				return
+			}
+			if open.GetUntracked() {
+				return
+			}
+			open.Set(true)
+			query.Set("")
+			if b := browse.GetUntracked(); b == nil || !b.loading && !b.refreshing {
+				refresh()
 			}
 		}
 		triggerView := core.View{TestID: "model-selector", Role: core.RoleButton, Expanded: open.Get, ShowsExpanded: true,
 			LabelFunc: func() string { c := trigger(); return strings.TrimSpace(c.model + " " + c.effort) },
-			OnPress:   func(core.PressEvent) { open.Set(true) },
+			OnPress:   func(core.PressEvent) { changeOpen(true, base.ReasonTriggerPress) },
 			Style:     core.Style{MaxWidth: core.Pt(220), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), MinHeight: core.Pt(30), Padding: core.Symmetric(2, 10), CornerRadius: 8, JustifyContent: core.JustifyCenter},
 			StyleFunc: func() core.Style {
 				st := pressStyle(cx)
@@ -340,8 +341,7 @@ func (s *State) renderModelPicker(cx *core.Scope, target string, running func() 
 		if !mobile {
 			focusOutside = func() {
 				cx.RequestAnimationFrame(func(time.Time) {
-					// Replacing the refresh button or pressing a disabled control
-					// can clear focus. The popover handles outside presses itself.
+					// A disabled control can clear focus. The popover handles outside presses.
 					if open.GetUntracked() && core.FocusedRef(cx) != nil && !panel.HoldsFocus() {
 						closePicker()
 					}
@@ -358,13 +358,23 @@ func (s *State) renderModelPicker(cx *core.Scope, target string, running func() 
 		}
 		loading := func() bool {
 			if b := browse.Get(); b != nil {
-				return b.loading
+				return b.loading || b.refreshing
 			}
 			s.read()
 			if d := s.projectDraft(s.selected); d != nil {
 				return d.modelsLoading
 			}
-			return s.actionPending("refresh-models")
+			return s.actionPending("refresh-models:" + s.key())
+		}
+		loadFailed := func() bool {
+			if b := browse.Get(); b != nil {
+				return b.err != ""
+			}
+			s.read()
+			if d := s.projectDraft(s.selected); d != nil {
+				return d.modelsFailed
+			}
+			return s.sessionModelsFailed
 		}
 		children := []core.Node{core.View{TestID: "model-panel", Ref: panel, OnFocusOut: focusOutside, Style: core.Style{Direction: core.Row, MinHeight: core.Pt(0), FlexShrink: core.Shrink(1), FlexGrow: 1}, Children: []core.Node{
 			rail,
@@ -375,22 +385,26 @@ func (s *State) renderModelPicker(cx *core.Scope, target string, running func() 
 							closePicker()
 						}
 					}, Label: l.PickerSearchModels(), Placeholder: l.PickerSearchModels(), Value: query.Get, OnChange: query.Set, AutoFocus: !isMobile(cx), Style: core.Style{MinWidth: core.Pt(0), FlexGrow: 1, Height: core.Pt(30), FontSize: 13}, StyleFunc: func() core.Style { return textInputStyle(cx) }},
-					core.View{Style: iconColumn.Merge(core.Style{Height: core.Pt(iconSize)}), Children: []core.Node{
-						core.Show{When: func() bool { return loading() && len(options.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-							return actionSpinner(cx, "models-refreshing", l.RefreshModelList(), false, 16)
-						}, Else: func(cx *core.Scope) core.Node {
-							button := labelledIconButton(cx, "refresh-models", l.RefreshModelList(), lucide.RefreshCw, refresh).(core.View)
-							button.Disabled = loading
-							button.Style.Width, button.Style.Height, button.Style.Padding = core.Pt(iconSize), core.Pt(iconSize), core.All(0)
-							return button
-						}},
+					core.Show{When: func() bool { return loading() && len(options.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+						return core.View{Style: iconColumn, Children: []core.Node{actionSpinner(cx, "models-refreshing", l.ModelsLoading(), false, 16)}}
 					}},
+				}},
+				core.Show{When: func() bool {
+					return len(options.Get()) > 0 && !loading() && loadFailed()
+				}, Then: func(cx *core.Scope) core.Node {
+					text := label(cx, l.PickerModelLoadFailed(), 12, true)
+					if form != nil {
+						text.Content, text.ContentFunc = "", form.modelProblem.Get
+					}
+					text.TestID = "model-refresh-error"
+					text.Style.Margin = core.Edges{Left: 13, Right: 13, Bottom: 6}
+					return text
 				}},
 				core.Dynamic(func(cx *core.Scope) core.Node {
 					needle := strings.ToLower(strings.TrimSpace(query.Get()))
 					if len(options.Get()) == 0 && loading() {
 						return core.View{Style: fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), Children: []core.Node{
-							actionSpinner(cx, "loading-agent-models", l.PickerSearchModels(), false, 20),
+							actionSpinner(cx, "loading-agent-models", l.ModelsLoading(), false, 20),
 						}}
 					}
 					var rows []core.Node
@@ -447,10 +461,10 @@ func (s *State) renderModelPicker(cx *core.Scope, target string, running func() 
 					if len(rows) == 0 {
 						message := choose(needle == "", l.PickerNoModels(), l.PickerNoMatches())
 						if needle == "" {
-							if b := browse.Get(); b != nil {
-								message = choose(b.err != "", l.PickerModelLoadFailed(), l.AgentDefault())
-							} else if d := s.projectDraft(s.selected); d != nil {
-								message = choose(d.modelsFailed, l.PickerModelLoadFailed(), l.AgentDefault())
+							if loadFailed() {
+								message = l.PickerModelLoadFailed()
+							} else if browse.Get() != nil || s.projectDraft(s.selected) != nil {
+								message = l.AgentDefault()
 							}
 						}
 						return emptySearchResults(cx, "model-search-empty", message)
@@ -672,7 +686,7 @@ func (s *State) modelEffortPanel(cx *core.Scope, browse pickerSelection, form *p
 			},
 			ThumbStyle: core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 14, ZIndex: 2},
 			ThumbStyleFunc: func() core.Style {
-				st := core.Style{FocusVisible: ui.FocusRing(cx, 2)}
+				st := core.Style{FocusVisible: ui.FocusRing(2)}
 				if adjustable && selected() >= 0 {
 					st.Background = ui.White(1)
 					st.Shadows = []core.BoxShadow{ui.Shadow(0, 1, 3, 0, ui.Black(.15))}

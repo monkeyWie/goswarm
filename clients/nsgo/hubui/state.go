@@ -28,6 +28,7 @@ type draftState struct {
 }
 
 type State struct {
+	updates                  appUpdates
 	usageSnapshots           map[usageRoute]provider.Usage
 	usageRevisions           map[usageRoute]int64
 	queueEditor              *queuedEdit
@@ -65,6 +66,7 @@ type State struct {
 	projectDrafts            map[string]*projectDraft
 	lastCaption              modelCaption
 	sessionModelsReady       bool
+	sessionModelsFailed      bool
 	composerControls         []Object
 	composerControlsRevision uint64
 	composerContentRevision  uint64
@@ -258,6 +260,7 @@ func newState(cx *core.Scope, api API) *State {
 	s.mobileClient = isMobile(cx) || info.Kind == "browser" && (info.Platform == "android" || info.Platform == "ios")
 	s.snapshots = newSnapshotWriter(ctx, identified.API, s.historySaved)
 	s.downloads = newDownloadManager(cx)
+	s.updates.init(cx)
 	s.hostAuthorization = core.NewSignal(cx, "")
 	s.loadingMotion = newLoadingMotion(cx)
 	loadingMotionKey.Provide(cx, s.loadingMotion)
@@ -672,7 +675,7 @@ func (s *State) openSession(session Object, target string, cached *sessionOpenin
 	s.rebuildMessages()
 	s.models = nil
 	s.composerControlsModel = ""
-	s.sessionModelsReady = false
+	s.sessionModelsReady, s.sessionModelsFailed = false, false
 	s.restoreModelCaption()
 	s.model = str(session, "model")
 	s.modelBase = s.model
@@ -747,7 +750,8 @@ func (s *State) startSessionWatch() {
 			if ctx.Err() != nil || key != s.key() || request != s.modelRequest {
 				return
 			}
-			recovered := s.connection(target).issues["models"] != ""
+			recovered := s.connection(target).issues["models"] != "" || s.sessionModelsFailed
+			s.sessionModelsFailed = err != nil
 			s.setConnectionIssue(target, "models", err)
 			if err != nil || s.applySessionModels(objects(v)) || recovered {
 				s.changed()
@@ -1016,7 +1020,7 @@ func (s *State) submitToSession(session Object, target, method string, extra Obj
 	s.pendingSends[key] = method
 	s.error, s.failure = "", nil
 	s.changed()
-	failure := &sessionOperationError{target: target, device: s.environmentName(target), provider: p, session: id, source: str(session, "sourceKind"), method: method}
+	failure := &sessionOperationError{target: target, device: str(s.networkDevice(target), "name"), provider: p, agentName: s.providerName(target, p), session: id, source: str(session, "sourceKind"), method: method}
 	go func() {
 		_, err := rpc(s.ctx, s.api, target, p, id, method, extra)
 		s.cx.Post(func() {

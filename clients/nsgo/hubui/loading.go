@@ -8,6 +8,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
+const loadingRingPeriod = 1400 * time.Millisecond
+
 // One platform animation drives every mounted ring in this workspace. New or
 // recycled rows join its current angle instead of starting another revolution.
 type loadingMotion struct {
@@ -17,12 +19,19 @@ type loadingMotion struct {
 
 func newLoadingMotion(cx *core.Scope) *loadingMotion {
 	m := &loadingMotion{rotation: core.NewAnimatedValue(cx, 0), users: core.NewSignal(cx, 0)}
-	active := core.NewMemo(cx, func() bool { return m.users.Get() > 0 && !cx.Env().ReduceMotion() })
+	period := core.NewMemo(cx, func() time.Duration {
+		if m.users.Get() == 0 {
+			return 0
+		}
+		if cx.Env().ReduceMotion() {
+			return reducedRingPeriod
+		}
+		return loadingRingPeriod
+	})
 	cx.Effect(func() {
-		if active.Get() {
-			// The effect owns this run: no rings, reduced motion, or workspace
-			// disposal stops it. Changing the number of active rings does not.
-			cx.StartAnimation(core.ValueKeyframes(m.rotation, core.KeyframeTiming{Duration: 1400 * time.Millisecond, Iterations: core.Forever}, core.Stops(0, 360)...), nil)
+		// A change in the number of mounted rings must not reset the clock.
+		if duration := period.Get(); duration > 0 {
+			cx.StartAnimation(core.ValueKeyframes(m.rotation, core.KeyframeTiming{Duration: duration, Iterations: core.Forever}, core.Stops(0, 360)...), nil)
 		} else {
 			m.rotation.Set(0)
 		}

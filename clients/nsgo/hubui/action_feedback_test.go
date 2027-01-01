@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ func TestActionButtonContentStaysCentered(t *testing.T) {
 					(&State{cx: cx}).applyColors()
 					pending := core.NewSignal(cx, false)
 					return core.View{Style: core.Style{Padding: core.All(24), Gap: 20, AlignItems: core.AlignCenter}, Children: []core.Node{
-						row(busyButton(cx, "deny", "拒绝", nil, "outline", pending.Get, func() { pending.Set(true) }), busyButton(cx, "allow", "允许连接", nil, "primary", pending.Get, func() { pending.Set(true) })),
+						row(busyButton(cx, "deny", "拒绝", nil, "outline", pending.Get, func() { pending.Set(true) }), busyButton(cx, "allow", "允许", nil, "primary", pending.Get, func() { pending.Set(true) })),
 						busyButton(cx, "save", "保存", lucide.Save, "outline", pending.Get, nil),
 						busyButton(cx, "icon", "", lucide.RefreshCw, "ghost", pending.Get, nil),
 					}}
@@ -40,7 +41,7 @@ func TestActionButtonContentStaysCentered(t *testing.T) {
 				}
 				// Text-only labels must be centered themselves, with no empty icon slot.
 				centered(bounds["deny"], globalBounds(app.Find("text:拒绝")))
-				centered(bounds["allow"], globalBounds(app.Find("text:允许连接")))
+				centered(bounds["allow"], globalBounds(app.Find("text:允许")))
 				app.Hover("id:allow")
 				app.Screenshot(fmt.Sprintf("buttons-hover-%g-dark-%t", width, dark))
 				app.HoverOut()
@@ -66,14 +67,39 @@ func TestHostAuthorizationButtonLabelsCentered(t *testing.T) {
 		s.promptHost()
 		return s.hostAuthorizationLayer()
 	}, nsgotest.Size(800, 600), nsgotest.Environment(core.Environment{Locale: "zh-CN"}))
-	for _, entry := range []struct{ id, text string }{{"deny-host-request", "拒绝"}, {"approve-host-request", "允许连接"}} {
+	for _, entry := range []struct{ id, text string }{{"deny-host-request", "拒绝"}, {"approve-host-request", "允许"}} {
 		button := globalBounds(app.Find("id:" + entry.id))
-		text := globalBounds(app.Find("text:" + entry.text))
+		text := globalBounds(app.Find("text:/^" + entry.text + "$/"))
 		if math.Abs(float64(button.Origin.X+button.Size.Width/2-text.Origin.X-text.Size.Width/2)) > 1 {
 			t.Fatalf("authorization label %q is not centered", entry.text)
 		}
 	}
 	app.Screenshot("authorization-buttons-centered")
+}
+
+func TestHostAuthorizationUnnamedDevice(t *testing.T) {
+	f := &feedbackAPI{demoAPI: newDemoAPI(), requests: make(chan feedbackRequest, 8)}
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := newState(cx, f)
+		s.applyColors()
+		s.host = Object{"remoteTerminalEnabled": true, "pending": []Object{{
+			"id": "incoming", "name": "  ", "fingerprint": "0123456789abcdef",
+		}}}
+		s.promptHost()
+		return s.hostAuthorizationLayer()
+	}, nsgotest.Size(320, 568), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "zh-CN"}))
+	app.Find("text:未命名设备")
+	if tree := app.Dump(); strings.Contains(tree, "01234567") || !strings.Contains(tree, "打开终端") || strings.Contains(tree, "收发文件") {
+		t.Fatal("unnamed controller should show only the available access and no fingerprint")
+	}
+	app.Screenshot("authorization-unnamed")
+	app.PressAt("id:deny-host-request", core.Point{X: 18, Y: 18})
+	request := awaitFeedback(t, f)
+	if request.method != "host.respond" || str(request.params, "id") != "incoming" || request.params["allow"] != false {
+		t.Fatal("denial was not sent for the original request")
+	}
+	request.result <- nil
+	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:dialog-authorize") })
 }
 
 func TestHostAuthorizationCloseNarrowLight(t *testing.T) { testHostAuthorizationClose(t, 390, false) }
@@ -84,16 +110,29 @@ func TestHostAuthorizationCloseWideDark(t *testing.T)    { testHostAuthorization
 func testHostAuthorizationClose(t *testing.T, width core.Points, dark bool) {
 	t.Helper()
 	f := &feedbackAPI{demoAPI: newDemoAPI(), requests: make(chan feedbackRequest, 8)}
+	name, locale := "Levi 的 MacBook Pro", "zh-CN"
+	if width < 400 {
+		name, locale = "Alexandra’s MacBook Pro – Design and Engineering", "en-US"
+	}
+	requester := Object{"id": "fixture", "name": name, "kind": "native", "platform": "darwin", "fingerprint": strings.Repeat("abcdef01", 8)}
 	var s *State
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		s = newState(cx, f)
 		s.applyColors()
-		s.host = Object{"deviceLinkEnabled": true, "pending": []Object{{"id": "fixture", "name": "Microsoft Edge 157", "kind": "browser", "remember": true}}}
+		s.host = Object{"deviceLinkEnabled": true, "pending": []Object{requester}}
 		s.promptHost()
 		return s.hostAuthorizationLayer()
-	}, nsgotest.Size(width, 600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Dark: dark}))
+	}, nsgotest.Size(width, 600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: locale, Dark: dark}))
+	app.Find("id:controller-platform-apple")
+	if tree := app.Dump(); strings.Contains(tree, "abcdef01") || strings.Contains(tree, "abcd-ef01") {
+		t.Fatal("connection confirmation exposed a fingerprint or shortened device ID")
+	}
 	x := app.Find("id:dialog-authorize-close")
 	xb := globalBounds(x)
+	device := globalBounds(app.Find("text:" + name))
+	if device.Origin.X+device.Size.Width > xb.Origin.X || device.Size.Height == 0 {
+		t.Fatalf("device name overlaps the close control or is hidden: %+v", device)
+	}
 	header := globalBounds(app.Find("id:dialog-authorize-close-header"))
 	deny := globalBounds(app.Find("id:deny-host-request"))
 	approve := globalBounds(app.Find("id:approve-host-request"))

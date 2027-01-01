@@ -64,6 +64,7 @@ func (s *State) searchPrompts(limit int) {
 	if len(sessions) == 0 {
 		return
 	}
+	batches := s.promptBatches(sessions)
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.promptSearch.cancel = cancel
 	s.promptSearch.loading = true
@@ -77,21 +78,20 @@ func (s *State) searchPrompts(limit int) {
 			return
 		case <-time.After(160 * time.Millisecond):
 		}
-		hits, err := dao.SearchPrompts(ctx, persistence.PromptQuery{Sessions: sessions, Text: q, Limit: limit + 1, Group: true})
-		if ctx.Err() != nil {
-			return
-		}
-		s.cx.Post(func() {
-			if generation != s.promptSearch.generation || s.ctx.Err() != nil {
-				return
-			}
-			p := &s.promptSearch
-			p.loading, p.failed = false, err != nil
-			if err == nil {
-				p.hits = hits[:min(limit, len(hits))]
-				p.more = len(hits) > limit
-			}
-			s.promptRowsChanged()
+		query := persistence.PromptQuery{Sessions: sessions, Text: q, Limit: limit + 1, Group: true}
+		queryPromptSources(ctx, s.api, dao, query, batches, func(hits []persistence.PromptHit, loading, failed bool) {
+			s.cx.Post(func() {
+				if generation != s.promptSearch.generation || s.ctx.Err() != nil {
+					return
+				}
+				p := &s.promptSearch
+				p.loading, p.failed = loading, failed
+				if !loading || len(hits) >= len(p.hits) {
+					p.hits = hits[:min(limit, len(hits))]
+					p.more = len(hits) > limit
+				}
+				s.promptRowsChanged()
+			})
 		})
 	}()
 }
@@ -126,7 +126,7 @@ func (s *State) togglePromptGroup(h *persistence.PromptHit) {
 	dao := s.promptSearcher
 	go func() {
 		defer cancel()
-		hits, err := dao.SearchPrompts(ctx, q)
+		hits, err := promptDetails(ctx, s.api, dao, q, h.Host)
 		if ctx.Err() != nil {
 			return
 		}

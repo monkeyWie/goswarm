@@ -206,6 +206,7 @@ func TestSwarmProfileEffort(t *testing.T) {
 			app.WaitForGone("id:profile-models-loading", time.Second)
 			app.Press("id:profile-model")
 			app.WaitFor("id:project-agent-claude-code", time.Second)
+			app.WaitForGone("id:models-refreshing", time.Second)
 			app.Press("id:project-agent-claude-code")
 			app.WaitFor("id:model-agent-claude-code", time.Second)
 			app.Press("id:project-agent-codex-app")
@@ -214,8 +215,8 @@ func TestSwarmProfileEffort(t *testing.T) {
 			f.mu.Lock()
 			reads := f.codexReads
 			f.mu.Unlock()
-			if reads != 1 || app.Exists("id:profile-models-loading") || app.Exists("id:models-refreshing") {
-				t.Fatal("switching back to the same Agent did not reuse its effort catalogue", reads)
+			if reads != 2 || app.Exists("id:profile-models-loading") || app.Exists("id:models-refreshing") {
+				t.Fatal("expected one read on form load and one on picker open", reads)
 			}
 			app.Focus("id:effort-thumb")
 			app.Key("end")

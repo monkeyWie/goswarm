@@ -86,7 +86,8 @@ func (s *State) quotaSendRow(cx *core.Scope, row func() Object) core.Node {
 		return strings.Join(strings.Fields(persistence.Snippet(str(row(), "text"))), " ")
 	}, 13, false)
 	preview.Style.FlexGrow = 1
-	when := ui.Tabular(singleLine(cx, statusText, 12, true))
+	when := singleLine(cx, statusText, 12, true)
+	when.Style.FontVariant = core.FontTabularNums
 	when.Style.FlexShrink = core.NoShrink
 	when.StyleFunc = func() core.Style {
 		if status() == "failed" || status() == "uncertain" {

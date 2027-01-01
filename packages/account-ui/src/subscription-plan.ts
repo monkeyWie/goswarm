@@ -20,13 +20,22 @@ type Offer = {
   campaign?: string;
   banner?: { title: Copy; copy: Copy };
 };
+export type SubscriptionBenefit = Copy & { id: string } & (
+    | { type: "text" | "boolean" }
+    | {
+        type: "quantity" | "choice";
+        name: Copy;
+        display: Copy;
+        value: string | number;
+      }
+  );
 export interface SubscriptionPlan {
   id: string;
   name: string;
   level: number;
-  features: Copy[];
+  features: SubscriptionBenefit[];
   purchasable: boolean;
-  termFeatures?: Partial<Record<Choice, Copy[]>>;
+  termFeatures?: Partial<Record<Choice, SubscriptionBenefit[]>>;
   offers: Partial<Record<Choice, Offer>> | null;
   limits: {
     maxHostDevices: number | null;

@@ -23,8 +23,6 @@ func isolateProcess(cmd *exec.Cmd) {
 	}
 }
 
-func validateExecutable(string) error { return nil }
-
 func agentInstallDirs() []string {
 	return append(userAgentBinDirs(), "/opt/homebrew/bin", "/usr/local/bin")
 }

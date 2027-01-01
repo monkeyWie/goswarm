@@ -75,7 +75,7 @@ export default function Technology({ lang }: { lang: Locale }) {
       id: "network",
       icon: Network,
       kicker: "03 / CONNECTIVITY",
-      title: t("WebRTC + TCP，尽可能直连。"),
+      title: t("优先局域网直连，跨网自动选路。"),
       description: t(
         "原生端通过 Pion WebRTC 尝试 UDP 数据通道，同时尝试原生 TCP 打洞；浏览器使用标准 RTCPeerConnection。公共与可选自建 STUN 并行收集候选。",
       ),
@@ -90,7 +90,7 @@ export default function Technology({ lang }: { lang: Locale }) {
         [
           t("灵活的连接路径"),
           t(
-            "设备间优先建立直连；需要中继时，通过服务提供的加密 WebSocket 路径连接，保持端到端加密。",
+            "设备优先在局域网内直连，跨网时自动比较直连与可用中继的延迟。两种方式均采用端到端加密。",
           ),
         ],
       ],
@@ -160,9 +160,9 @@ export default function Technology({ lang }: { lang: Locale }) {
       tags: [t("端到端加密"), t("本地设备信任"), t("短期签名权益")],
       points: [
         [
-          t("编号不是凭据"),
+          t("首次访问授权"),
           t(
-            "六位设备编号用于发现；首次访问需要被控方确认或验证访问密码。登录同步设备目录，不会替新控制端自动建立配对信任。",
+            "配对码用于查找设备。首次访问需要在电脑上批准请求或验证访问密码。登录可同步设备列表，新设备仍需授权。",
           ),
         ],
         [

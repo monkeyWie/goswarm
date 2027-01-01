@@ -26,5 +26,6 @@ func (s *State) remoteAccessSettings(cx *core.Scope) core.Node {
 		s.hostSettingSwitch(cx, "direct-enabled", "deviceLinkEnabled", "host.deviceLink.enabled", l.DirectControl(), l.DirectControlHint(), lucide.Monitor),
 		s.hostSettingSwitch(cx, "remote-terminal-enabled", "remoteTerminalEnabled", "host.terminal.enabled", l.RemoteTerminal(), l.RemoteTerminalHint(), lucide.Terminal),
 		s.hostSettingSwitch(cx, "remote-preview-enabled", "remotePreviewEnabled", "host.preview.enabled", l.AutoForwardPorts(), l.AutoForwardHint(), lucide.Globe),
+		s.hostSettingSwitch(cx, "paired-token-usage", "pairedTokenUsage", "host.tokens.enabled", l.TokenShare(), l.TokenShareHint(), lucide.ChartNoAxesColumn),
 	}
 }

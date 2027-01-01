@@ -385,7 +385,9 @@ func TestProjectCreateUsesDevicePathsAndRecovers(t *testing.T) {
 	(<-f.writes).result <- nil
 	app.WaitUntil(time.Second, func() bool { return str(s.selected, "id") == "created" })
 	app.Press("id:new-session")
-	app.WaitFor("id:project-search", time.Second)
+	app.WaitFor("id:home-input", time.Second)
+	app.Type("id:home-input", "保留首页草稿")
+	openHomeProjectPicker(t, app)
 	if app.Find("id:project-search").Text != "" {
 		t.Fatal("global creation retained old project context")
 	}
@@ -393,9 +395,24 @@ func TestProjectCreateUsesDevicePathsAndRecovers(t *testing.T) {
 	app.Key("Escape")
 	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:dialog-create") })
 	app.Press("id:new-session")
-	app.WaitFor("id:project-search", time.Second)
+	openHomeProjectPicker(t, app)
 	app.PressAt("id:dialog-create", core.Point{X: 8, Y: -12})
 	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:dialog-create") })
+	if app.Find("id:home-input").Text != "保留首页草稿" || len(f.writes) != 0 {
+		t.Fatal("reopening or dismissing project selection lost the home draft or created a session")
+	}
+}
+
+func openHomeProjectPicker(t *testing.T, app *nsgotest.App) {
+	t.Helper()
+	app.WaitFor("id:home-input", time.Second)
+	if app.Exists("id:dialog-create") {
+		t.Fatal("new session required project selection")
+	}
+	app.Press("id:draft-folder")
+	app.WaitFor("id:home-project", time.Second)
+	app.Press("id:home-project")
+	app.WaitFor("id:project-search", time.Second)
 }
 
 func TestProjectCreateTouchAndOfflineScope(t *testing.T) {
@@ -430,7 +447,7 @@ func TestProjectCreateTouchAndOfflineScope(t *testing.T) {
 	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:dialog-create") })
 	app.Post(func() {
 		s.devices[1]["connected"] = true
-		s.openSessionCreation(nil)
+		s.openProjectPicker(nil)
 	})
 	remoteID := (deviceProjectKey{"remote", sessionProjectKey(s.sessions[1])}).rowID()
 	localProject := "id:" + (deviceProjectKey{"local", sessionProjectKey(s.sessions[0])}).rowID()
@@ -535,6 +552,7 @@ func TestNewProjectBrowsesAndCreatesOnSelectedHost(t *testing.T) {
 		return s.workspaceView(cx)
 	}, nsgotest.Size(1024, 800), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "zh-CN"}))
 	app.Press("id:new-session")
+	openHomeProjectPicker(t, app)
 	app.Press("id:choose-other-folder")
 	if app.Exists("id:new-session-cwd") {
 		t.Fatal("browsing before host selection")
@@ -578,8 +596,18 @@ func TestNewProjectBrowsesAndCreatesOnSelectedHost(t *testing.T) {
 	app.WaitUntil(time.Second, func() bool {
 		return app.Find(field).Focused && app.Find(field).Text == "~/work/" && !app.Find("id:folder-new").Props.Disabled
 	})
+	app.Key("down")
+	app.WaitUntil(time.Second, func() bool { return app.Find("id:folder-parent").Props.Selected })
+	app.Key("Enter")
+	app.WaitFor(child, time.Second)
+	if app.Find(field).Text != "/fixture/home/" {
+		t.Fatal("keyboard selection did not use the host's parent path")
+	}
 	replace("/fixture/many/")
 	app.WaitFor("id:"+sessionFilterID("folder", "/fixture/many/folder-00"), time.Second)
+	if app.Exists("id:folder-parent") {
+		t.Fatal("offered a parent without a host-provided path")
+	}
 	app.Scroll("id:folder-list", 5000)
 	app.WaitUntil(time.Second, f.loadedNext.Load)
 	replace("~/")
@@ -674,7 +702,7 @@ func checkRegisteredProjectSelection(t *testing.T, phone bool) {
 				caps["projectManage"], caps["projectCreate"], caps["projectList"] = true, true, true
 			}
 		}
-		s.openSessionCreation(nil)
+		s.openProjectPicker(nil)
 		return s.workspaceView(cx)
 	}, size, nsgotest.Environment(env))
 	ss := Object{"deviceId": "remote", "providerId": "codex-app", "projectAssigned": true, "project": project, "cwd": path}
@@ -705,7 +733,7 @@ func TestNewProjectPhoneKeepsPrimaryAfterRemoval(t *testing.T) {
 				object(a["capabilities"])["projectManage"] = true
 			}
 		}
-		s.openSessionCreation(nil)
+		s.openProjectPicker(nil)
 		return s.workspaceView(cx)
 	}, nsgotest.Size(360, 720), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "zh-CN"}))
 	app.Press("id:choose-other-folder")

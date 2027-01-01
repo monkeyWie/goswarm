@@ -68,10 +68,33 @@ collaboration mode and attachment collections). Missing restore state causes
 its JavaScript executor to read `cwd` from undefined before issuing `turn/steer`.
 Do not fall back to a private writer or replay the failed write automatically.
 
-When the executor rejects a steer because the turn ended, the host wakes the
-selected session's history readers. A follower also refreshes the owner's
-state. Controllers can then show the final reply and route an explicit retry
-using the current turn.
+When the desktop owner explicitly rejects a steer because the turn ended,
+the follower refreshes the owner's state, wakes the selected session's
+history readers and reports a turn change for an explicit retry.
+
+For an interactive direct send to a private app-server, only the exact
+`-32600` rejection `no active turn to steer` permits a new turn. A controller
+can still display an earlier turn after other turns have finished. Check
+the original writer's live `thread/read` status and queue within two seconds.
+An idle thread with no active flags, competing turn or pending queue work
+can accept the input even if the controller's turn ID differs from the
+latest historical ID. Start once on the same connection with the original
+input and client message ID. Strict steering and inconclusive checks return
+a turn change. Preserve the outcome of the new start, including an unconfirmed
+write. Never resubmit on an acknowledgement loss.
+
+`TestInstalledPrivateLateFollowUp` exercises this path with a temporary Codex
+home and a loopback model. It reconnects to an existing executor and checks
+that a repeated remote command ID results in a single delivered input.
+
+Full history reads use a dedicated proxy to the same private socket. This
+proxy never resumes threads or owns writes. It reads at most four turns per
+page. An oversized frame closes only the reader, which retries the same cursor
+with a smaller page, down to one turn. Only the final isolated single-turn
+attempt permits up to 64 MiB instead of 16 MiB. A process-bound stdio executor
+shares its transport and uses the same four-turn cap. Pending queue receipts
+are checked across pages up to 30 turns. An incomplete check leaves the queue
+state unknown.
 
 Item-bounded history pages split a long turn when it occupies the page alone.
 Once a page contains a complete turn or the remaining prefix of a split turn,
@@ -145,10 +168,10 @@ expansion when reading user and steering items. Never infer a selection
 from a pasted command. Separate upload text, skills and the execution
 prompt remain unchanged.
 
-Steer routing checks the current owner's latest turn before dispatch: an ended
-turn uses a new-turn request. A race rejection is returned without automatically
-replaying the write. Only verified pre-submission rejections count as definite
-failure; arbitrary IPC JavaScript errors are uncertain. Preserve that distinction
+IPC steer routing checks the current owner's latest turn before dispatch. An
+ended turn allows an interactive new-turn request. A subsequent IPC rejection
+returns to the controller. Only verified pre-submission rejections count as definite
+failure. Arbitrary IPC JavaScript errors are uncertain. Preserve that distinction
 through the encrypted RPC and native JSON bridge for controller reconciliation.
 
 `TestIPCTextInputsSafeForOptimisticAppRendering` covers transmitted send/steer
@@ -194,7 +217,7 @@ When the broker answers but cannot reach a locked thread's owner, directory
 and selected-session reads retry owner discovery once within their existing
 budget. If both attempts fail and the writer is still held, the session carries
 `writeAccess: "readOnly"` in its directory and history metadata. An inconclusive directory check carries `writeAccess: "unknown"` while the next refresh retries. Controllers wait for live directory evidence before showing the lock or enabling submission. Its watch/probe reports a read failure for an unreachable owner. A rejected write can also establish this state before
-submission. The host tracks up to 128 affected session IDs. When IPC is absent, a held writer also marks the thread read-only. Fresh owner contact, lock release or adoption by the private backend clears the warning. These fields travel inside the encrypted controller RPC.
+submission. The host tracks up to 128 affected session IDs. When IPC is absent, a held external writer also marks the thread read-only. During a private proxy reconnect the previous writer stays unconfirmed until the same socket slot is checked for loaded threads or found absent. A held lock alone cannot identify an external writer during this check. Fresh owner contact, lock release or adoption by the private backend clears the warning. These fields travel inside the encrypted controller RPC.
 
 A valid replay cursor does not prove that its upstream follower still exists.
 Watch/probe restores missing or broken followers independently of replay-window

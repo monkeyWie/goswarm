@@ -189,6 +189,7 @@ func TestSidebarTogglePreservesWorkspace(t *testing.T) {
 	sidebarMenuAction(app, "theme-toggle")
 	app.Screenshot("sidebar-toggle-expanded-dark")
 	app.Press("id:toggle-sidebar")
+	app.Screenshot("sidebar-toggle-collapsed-dark")
 	app.Resize(649, 820)
 	app.WaitFor("id:mobile-menu", time.Second)
 	app.Press("id:mobile-menu")

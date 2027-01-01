@@ -31,7 +31,11 @@ type claudeRecord struct {
 }
 
 func (r *claudeRuntime) projects() (string, error) {
-	dir, ok := r.host.def.Env["CLAUDE_CONFIG_DIR"]
+	return ClaudeProjects(r.host.def.Env)
+}
+
+func ClaudeProjects(env map[string]string) (string, error) {
+	dir, ok := env["CLAUDE_CONFIG_DIR"]
 	if !ok {
 		dir = os.Getenv("CLAUDE_CONFIG_DIR")
 	}

@@ -244,14 +244,21 @@ func TestDelegationDirectoryPlacement(t *testing.T) {
 		t.Fatal("restart promoted child to ordinary session")
 	}
 	s.sessionSearch = "SDK"
-	if section("review-z") == "" || section("scratch") == "" {
-		t.Fatal("search lost access to hidden items")
+	if section("review-z") != "" || section("scratch") == "" {
+		t.Fatal("search should hide a delegated session and keep independent scratch sessions")
 	}
 	s.sessionSearch = ""
 	s.pinned[sessionIdentity(child)] = 1
 	if section("review-z") != "working" {
 		t.Fatal("explicitly pinned active child was hidden")
 	}
+	s.sessionSearch = "SDK"
+	s.filters.Agents = map[string]bool{"zcode": true}
+	if section("review-z") != "" || section("scratch") == "" {
+		t.Fatal("a pin or filter exposed the child during search")
+	}
+	s.sessionSearch = ""
+	s.filters = sessionFilters{}
 	delete(s.pinned, sessionIdentity(child))
 	s.pinned[sessionIdentity(scratch)] = 1
 	if section("scratch") != "pinned" {
@@ -261,6 +268,11 @@ func TestDelegationDirectoryPlacement(t *testing.T) {
 	link["active"] = false
 	delete(child, "delegated")
 	s.setDelegationLinks([]Object{link})
+	s.sessionSearch = "goswarm"
+	if section("review-z") != "" || len(s.matchCatalogue(sessionFilters{}, "review")) != 0 {
+		t.Fatal("a known parent link must hide a child from project and palette searches")
+	}
+	s.sessionSearch = ""
 	if section("review-z") != "" {
 		t.Fatal("an extra input exposed the linked child in Working")
 	}

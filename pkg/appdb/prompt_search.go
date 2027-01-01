@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -25,7 +26,7 @@ func promptTokens(text string) string {
 // those IDs against durable user anchors so pending sends and unseen history
 // cannot enter the index. Tokenization runs outside the SQLite write lock.
 func (h *Handle) IndexPrompts(ctx context.Context, k persistence.Session, ids []string) error {
-	if !k.Valid() || k.Env == "@managed" {
+	if !k.Valid() || hostHistory(k.Env) {
 		return nil
 	}
 	for len(ids) > 0 {
@@ -100,6 +101,22 @@ func (h *Handle) indexLoaded(ctx context.Context, k persistence.Session, ids []s
 }
 
 func (h *Handle) SearchPrompts(ctx context.Context, q persistence.PromptQuery) ([]persistence.PromptHit, error) {
+	return h.searchPrompts(ctx, q, false, 0)
+}
+
+// The host constructs the entire scope. Never accept a controller environment
+// from a peer, even when this machine is itself paired to other hosts.
+func (h *Handle) SearchHostPrompts(ctx context.Context, agent string, ids []string, text string, grouped bool, limit, offset int) ([]persistence.PromptHit, error) {
+	q := persistence.PromptQuery{Text: text, Group: grouped, Limit: limit}
+	for _, id := range ids {
+		for _, env := range []string{"@managed", "@observed"} {
+			q.Sessions = append(q.Sessions, persistence.Session{Env: env, Provider: agent, ID: id})
+		}
+	}
+	return h.searchPrompts(ctx, q, true, offset)
+}
+
+func (h *Handle) searchPrompts(ctx context.Context, q persistence.PromptQuery, host bool, offset int) ([]persistence.PromptHit, error) {
 	query := strings.ToLower(persistence.PromptText(q.Text))
 	if query == "" || len(q.Sessions) == 0 || q.Limit < 1 {
 		return nil, nil
@@ -117,19 +134,21 @@ func (h *Handle) SearchPrompts(ctx context.Context, q persistence.PromptQuery) (
  FROM loaded_prompt_fts JOIN loaded_prompt_docs d ON d.id=loaded_prompt_fts.rowid
  JOIN message_anchors a USING(env,provider,session,turn,item)
  JOIN turns t USING(env,provider,session,turn)
- JOIN scope s ON s.env=CASE WHEN d.env='@managed' THEN 'local' ELSE d.env END AND s.provider=d.provider AND s.session=d.session
- WHERE loaded_prompt_fts MATCH ? AND (d.env!='local' OR NOT EXISTS
+ JOIN scope s ON s.env=CASE WHEN d.env='@managed' AND NOT ? THEN 'local' ELSE d.env END AND s.provider=d.provider AND s.session=d.session
+ WHERE loaded_prompt_fts MATCH ?
+ AND (NOT ? OR NOT EXISTS (SELECT 1 FROM removed_sessions r WHERE r.provider=d.provider AND r.session=d.session))
+ AND (d.env!='local' OR NOT EXISTS
  (SELECT 1 FROM history_heads h WHERE h.env='@managed' AND h.provider=d.provider AND h.session=d.session))
  ), ranked AS (
  SELECT *,row_number() OVER (g ORDER BY tp DESC,ip DESC,id DESC) rn,
  count(*) OVER g n,max(id) OVER g recent FROM candidates WINDOW g AS (PARTITION BY env,provider,session)
  ), page AS MATERIALIZED (
- SELECT * FROM ranked WHERE rn=1 OR ?=0 ORDER BY recent DESC,rn LIMIT ?
+ SELECT * FROM ranked WHERE rn=1 OR ?=0 ORDER BY recent DESC,rn LIMIT ? OFFSET ?
  )
- SELECT p.env,p.provider,p.session,p.row_id,p.tp,p.ip,p.n,json_extract(CAST(m.value AS TEXT),'$.text')
+ SELECT p.env,p.provider,p.session,p.row_id,p.tp,p.ip,p.n,json_extract(CAST(m.value AS TEXT),'$.text'),coalesce(json_extract(CAST(m.value AS TEXT),'$.searchCursor'),'')
  FROM page p JOIN loaded_prompt_docs d ON d.id=p.id
  JOIN messages m ON (m.env,m.provider,m.session,m.turn,m.item)=(d.env,d.provider,d.session,d.turn,d.item)
- ORDER BY p.recent DESC,p.rn`, string(scope), `"`+promptTokens(query)+`"`, q.Group, q.Limit)
+ ORDER BY p.recent DESC,p.rn`, string(scope), host, `"`+promptTokens(query)+`"`, host, q.Group, q.Limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -138,8 +157,11 @@ func (h *Handle) SearchPrompts(ctx context.Context, q persistence.PromptQuery) (
 	for rows.Next() {
 		var hit persistence.PromptHit
 		var text string
-		if err := rows.Scan(&hit.Env, &hit.Provider, &hit.Session.ID, &hit.Landmark.ID, &hit.Position.Turn, &hit.Position.Item, &hit.Matches, &text); err != nil {
+		if err := rows.Scan(&hit.Env, &hit.Provider, &hit.Session.ID, &hit.Landmark.ID, &hit.Position.Turn, &hit.Position.Item, &hit.Matches, &text, &hit.Cursor); err != nil {
 			return nil, err
+		}
+		if host && hit.Env == "@managed" {
+			hit.Cursor = fmt.Sprintf("%d/%d", hit.Position.Turn, hit.Position.Item+16)
 		}
 		if hit.Env == "@managed" {
 			hit.Env = "local"
@@ -150,4 +172,21 @@ func (h *Handle) SearchPrompts(ctx context.Context, q persistence.PromptQuery) (
 		}
 	}
 	return hits, rows.Err()
+}
+
+func hostHistory(env string) bool { return env == "@managed" || env == "@observed" }
+
+// The anchor and its search document commit together. The edit and cascade
+// triggers remove an obsolete document before an updated row is indexed.
+func indexHostPrompt(ctx context.Context, tx *sql.Tx, k persistence.Session, r persistence.Row, text string) error {
+	result, err := tx.ExecContext(ctx, `INSERT INTO loaded_prompt_docs(env,provider,session,turn,item)
+ VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING`, k.Env, k.Provider, k.ID, r.Turn, r.Item)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO loaded_prompt_fts(rowid,tokens) VALUES(last_insert_rowid(),?)`, promptTokens(text))
+	return err
 }

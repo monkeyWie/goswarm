@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -71,8 +72,8 @@ func parsePlan(r request) (*planInput, error) {
 	var input planInput
 	d := json.NewDecoder(strings.NewReader(r.Prompt))
 	d.DisallowUnknownFields()
-	if !delegation.ValidPlan(r.Args) || len(r.Prompt) > promptLimit || d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF || len(input.Nodes)*3+2 != len(r.Args) {
-		return nil, errors.New("Provide 2–12 nodes and one literal device, Agent and workspace per node in the same order.")
+	if !delegation.ValidPlan(r.Args) || len(r.Prompt) > planLimit || d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF || len(input.Nodes)*3+2 != len(r.Args) {
+		return nil, fmt.Errorf("Provide 2–%d nodes and one literal device, Agent and workspace per node in the same order.", delegation.MaxPlanNodes)
 	}
 	if !validPlanTitle(input.Title) {
 		return nil, errors.New("Provide a top-level title describing the overall goal in one line of up to 60 characters.")
@@ -133,25 +134,22 @@ func (s *Server) readyAgent(ctx context.Context, target, agent string) bool {
 	return false
 }
 
-func (s *Server) canReserveLocked(add map[string]int) bool {
-	total := len(s.tasks)
-	for _, count := range add {
-		total += count
-	}
-	if total > 256 {
-		return false
-	}
+// Completed handles remain available for status, follow-up and recovery.
+// They do not occupy execution slots. Reserve the entire plan atomically.
+const maxTaskHandles = 4096
+const maxActiveTasks = delegation.MaxPlanNodes
+
+func (s *Server) canStartLocked(count int) bool {
 	for _, t := range s.tasks {
-		if active(t.state) && add[t.target] > 0 {
-			add[t.target]++
+		if active(t.state) {
+			count++
 		}
 	}
-	for _, n := range add {
-		if n > 12 {
-			return false
-		}
-	}
-	return true
+	return count <= maxActiveTasks
+}
+
+func (s *Server) canReserveLocked(count int) bool {
+	return len(s.tasks)+count <= maxTaskHandles && s.canStartLocked(count)
 }
 
 // Pin the parent workspace before a delayed dispatch. The host still
@@ -177,7 +175,6 @@ func (s *Server) plan(ctx context.Context, r request) response {
 	now := time.Now()
 	result := planResult{Workflow: device.Random()}
 	jobs := make([]reservation, len(input.Nodes))
-	counts := map[string]int{}
 	workspaceID := planWorkspace(source)
 	for i, n := range input.Nodes {
 		route := r.Args[2+3*i : 5+3*i]
@@ -206,12 +203,11 @@ func (s *Server) plan(ctx context.Context, r request) response {
 		t := task{node: meta, profileName: name, parent: parent, state: "queued", created: now, expiry: now.Add(taskLifetime), target: target, agent: agent}
 		id := device.Random()
 		jobs[i] = reservation{id, t, pendingNode{args, n.Prompt, mode, workspaceID}}
-		counts[target]++
 		result.Tasks = append(result.Tasks, planHandle{n.ID, id, t.state})
 	}
 	s.mu.Lock()
 	life := s.delegation
-	if life == nil || s.quitting || !s.canReserveLocked(counts) {
+	if life == nil || s.quitting || !s.canReserveLocked(len(jobs)) {
 		s.mu.Unlock()
 		return response{Error: "Agent Swarm is unavailable or the task limit was reached."}
 	}

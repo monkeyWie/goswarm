@@ -1,39 +1,41 @@
 ---
-title: 欢迎使用 Goswarm
-description: 在一个工作台里按项目管理多个 Agent 的会话。
+title: Goswarm 使用指南
+description: 从本机的第一个会话开始，让多个 Agent 分工，在另一台电脑上验收，换台设备继续工作。
 ---
 
-Goswarm 是你的 Agent 聚合工作台。在同一个项目下找到 Codex、Claude Code、Pi 等 Agent 的会话，用手机、桌面或浏览器继续工作。代码、工作目录和 Agent 仍在原来的电脑上运行。
-
-## 从这里开始
+Goswarm 是一款开箱即用的轻量级 Agent IDE。在项目所在的电脑上[下载 Goswarm](/download)，就能用已配置好的 Codex、Claude Code 或其他 Agent。只在本机使用时，无需配对或部署服务。
 
 <Cards>
-  <Card title="快速开始" href="/docs/quick-start">
-    安装客户端、配对设备，发出第一条远程指令。
+  <Card title="开始第一个会话" href="/docs/quick-start">
+    打开项目，让 Agent 读一遍 README，找出启动和测试命令。
   </Card>
-  <Card title="接入 Codex" href="/docs/agents/codex">
-    连接桌面 App，跨设备继续同一个会话。
+  <Card title="接入你的 Agent" href="/docs/agents">
+    按工具查找安装、登录和继续已有会话的方法。
   </Card>
-  <Card title="自建服务" href="/docs/self-hosting">
-    在自己的服务器上运行 Go 服务，或部署到 Cloudflare Worker。
+  <Card title="让 Agent 分工" href="/docs/guides/swarm">
+    用 @ 选中登录页，用 # 邀请其他 Agent 实现找回密码并优化加载速度。
   </Card>
-  <Card title="参与贡献" href="/docs/contributing">
-    搭建开发环境、接入新 Provider、提交文档或代码。
+  <Card title="跨平台验收" href="/docs/guides/device-link">
+    让 Mac 上的 Agent 在 Windows 和 Linux 上运行验收测试。
+  </Card>
+  <Card title="从其他设备远程访问" href="/docs/guides/devices">
+    用手机扫码，或在另一台电脑、浏览器输入配对码，继续同一个会话。
+  </Card>
+  <Card title="打开远程终端" href="/docs/guides/terminal">
+    在项目所在的电脑上运行测试，切换终端标签查看开发服务的输出。
+  </Card>
+  <Card title="自托管连接服务" href="/docs/self-hosting">
+    一键部署到 Cloudflare，也可以用 Docker 或直接在 VPS 上运行。
+  </Card>
+  <Card title="部署后接入 Goswarm" href="/docs/self-hosting/connect">
+    填写服务地址，配对另一台设备，打开已有会话验证连接。
   </Card>
 </Cards>
 
-## 三个角色
+## 常用入口
 
-| 角色     | 运行位置              | 做什么                                  |
-| -------- | --------------------- | --------------------------------------- |
-| 被控端   | 安装 Agent 的桌面电脑 | 显示 Agent 接入状态，处理配对和远程指令 |
-| 控制端   | 桌面、手机、浏览器    | 连接多台电脑，管理会话、发送消息和附件  |
-| 连接服务 | Go 服务或 Cloudflare Worker     | 设备发现、配对信令、可用时提供加密中继  |
+- [打开网页版](/web)连接运行 Goswarm 的电脑。自托管时，请打开自己服务地址下的 `/chat/`。
+- [查看改动、处理审批和恢复会话](/docs/guides/sessions)，或[在另一台设备上预览开发页面](/docs/guides/preview)。
+- [排查连接问题](/docs/guides/troubleshooting)或[管理设备授权与本地数据](/docs/privacy)。
 
-桌面应用同时承担控制端和被控端。浏览器和手机作为控制端，不会把你电脑上的 Agent 搬到云端运行。
-
-## 连接你的 Agent
-
-Goswarm 用一个 Codex 入口管理 App、CLI 和 VS Code 来源的会话，保留原来的模型账号、项目环境和会话。通过开放的 Provider 架构，还可以扩展更多 Agent。[选择接入方式](/docs/agents)。
-
-支持 macOS、Windows、Linux、iOS、Android 和 Web。[选择你的平台](/download)，或直接打开 [Web 控制台](/web)。
+想了解 Goswarm 如何工作？从[架构图](/docs/architecture)开始。开发者可以查看[贡献指南](/docs/contributing)。

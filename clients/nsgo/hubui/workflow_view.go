@@ -157,7 +157,7 @@ func (s *State) workflowPanel(cx *core.Scope, get func() workflowGroup) core.Nod
 			open.Set(s.workflowOpen[key])
 		},
 		Children: []core.Node{
-			glyph(cx, lucide.Workflow, activityIconSize),
+			glyph(cx, swarmIcon, activityIconSize),
 			heading,
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				badge := summary.Get().badge

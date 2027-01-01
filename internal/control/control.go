@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/monkeyWie/goswarm/internal/tokens"
 	"runtime"
 	"slices"
 	"sort"
@@ -83,6 +84,7 @@ type PeerStatus struct {
 	Path string `json:"path"`
 }
 type HostFeatures struct {
+	TokenUsage       bool   `json:"tokenUsage,omitempty"`
 	WebPreview       bool   `json:"webPreview,omitempty"`
 	Terminal         bool   `json:"terminal,omitempty"`
 	DeviceLink       bool   `json:"deviceLink,omitempty"`
@@ -99,7 +101,10 @@ type NetworkStatus struct {
 	Peers  []PeerStatus `json:"peers"`
 }
 type Dispatcher struct {
-	Directory interface {
+	ReadTokens  func(context.Context, tokens.Query) (tokens.Page, error)
+	TokenAccess func(string) bool
+	Prompts     HostPromptSearcher
+	Directory   interface {
 		SetDelegated(context.Context, string, string, bool) error
 		IsDelegated(context.Context, string, string) (bool, error)
 		Sessions(context.Context, provider.Provider, string, string) (provider.SessionPage, error)
@@ -136,7 +141,7 @@ func (d *Dispatcher) HostFeatures() HostFeatures {
 	d.delegationMu.RLock()
 	delegation := d.delegation
 	d.delegationMu.RUnlock()
-	return HostFeatures{WebPreview: d.Preview != nil, Platform: runtime.GOOS, Terminal: d.Terminals != nil, DeviceLink: d.Terminals != nil && d.DeviceLinkAllowed != nil, TerminalProfiles: d.Terminals != nil && terminal.SupportsProfiles, Delegation: delegation}
+	return HostFeatures{TokenUsage: d.ReadTokens != nil, WebPreview: d.Preview != nil, Platform: runtime.GOOS, Terminal: d.Terminals != nil, DeviceLink: d.Terminals != nil && d.DeviceLinkAllowed != nil, TerminalProfiles: d.Terminals != nil && terminal.SupportsProfiles, Delegation: delegation}
 }
 
 func (d *Dispatcher) SetOperationHistory(read func(context.Context, string, string, string, bool) (any, error)) {
@@ -345,6 +350,25 @@ func (d *Dispatcher) dispatch(ctx context.Context, r Request) (any, error) {
 		ctx = provider.WithPromptSpans(ctx, r.PromptSpans)
 		ctx = d.delegationSkillContext(ctx, r)
 	}
+	if r.Method == tokens.Method {
+		peer, remote := ctx.Value(remoteIdentityKey{}).(string)
+		allowed := func() bool { return !remote || d.TokenAccess != nil && d.TokenAccess(peer) }
+		if !allowed() {
+			return tokens.Page{Denied: true}, nil
+		}
+		var q tokens.Query
+		if d.ReadTokens == nil || len(r.Params) > 16384 || json.Unmarshal(r.Params, &q) != nil {
+			return nil, provider.ErrUnavailable
+		}
+		page, err := d.ReadTokens(ctx, q)
+		if !allowed() {
+			return tokens.Page{Denied: true}, nil
+		}
+		if err != nil {
+			return nil, provider.ErrUnavailable
+		}
+		return page, nil
+	}
 	if r.Method == OperationHistory {
 		d.delegationMu.RLock()
 		read := d.operationHistory
@@ -461,6 +485,9 @@ func (d *Dispatcher) dispatch(ctx context.Context, r Request) (any, error) {
 	}
 	if d.ProviderEnabled != nil && !d.ProviderEnabled(r.Provider) {
 		return nil, fmt.Errorf("此 Agent 已在本机关闭")
+	}
+	if r.Method == PromptSearch {
+		return d.searchPrompts(ctx, r)
 	}
 	if r.Method == "watch" {
 		return d.watch(ctx, p, r)
@@ -888,12 +915,12 @@ const AgentActivityWatch = "host.agentActivity.watch"
 // Activity watches carry the listener's own cursor in Revision. A conditional
 // snapshot digest would replace that cursor and prevent long polling.
 func ConditionalRead(method string) bool {
-	return ReadOnly(method) && method != AgentActivityWatch
+	return ReadOnly(method) && method != AgentActivityWatch && method != PromptSearch && method != tokens.Method
 }
 
 func ReadOnly(method string) bool {
 	switch method {
-	case "quota.list", "quota.read":
+	case tokens.Method, PromptSearch, "quota.list", "quota.read":
 		return true
 	case "providers", "usage", "projects", "project.read", "project.match", "directory.list", "network", "sessions", "transcript", "approvals", "sync", "models", "composer.settings", "composer.files", "composer.targets", "composer.agents", "composer.profiles", "composer.resources", "composer.profileCheck", "composer.profileRoutes", "turn.status", "attachment.resolve", OperationHistory, AgentActivityWatch:
 		return true

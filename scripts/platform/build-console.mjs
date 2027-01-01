@@ -102,10 +102,13 @@ const html = readFileSync(join(root, "clients/nsgo/web/index.html"), "utf8")
 writeFileSync(join(assets, "index.html"), html);
 const headers = readdirSync(assets)
   .filter((file) => /\.[0-9a-f]{10}\./.test(file))
-  .map(
-    (file) =>
-      `/assets/chat/${file}\n  Cache-Control: public, max-age=31536000, immutable\n`,
-  )
+  .map((file) => {
+    // The Worker's ASSETS binding can omit Content-Length on streamed files.
+    const size = downloads[file]
+      ? `  X-Goswarm-Size: ${downloads[file]}\n`
+      : "";
+    return `/assets/chat/${file}\n  Cache-Control: public, max-age=31536000, immutable\n${size}`;
+  })
   .join("\n");
 writeFileSync(
   join(publicDir, "_headers"),

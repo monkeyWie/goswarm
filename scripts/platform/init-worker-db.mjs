@@ -1,4 +1,4 @@
-// Local D1 uses the configured database ID when pinned and the binding name otherwise.
+// Vite's Miniflare scopes unpinned D1 bindings to the Worker. Wrangler uses the binding name.
 import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -7,6 +7,8 @@ import { pathToFileURL } from "node:url";
 const [file, scope, ...args] = process.argv.slice(2);
 if (!file || !["--local", "--remote"].includes(scope))
   throw Error("Specify the schema and --local or --remote");
+const vite = scope === "--local" && args[0] === "--vite";
+if (vite) args.shift();
 if (
   args.length &&
   !(scope === "--local" && args.length === 2 && args[0] === "--persist-to")
@@ -30,7 +32,7 @@ const worker = existsSync(config)
       ),
     );
 let id = worker.env.DB.id;
-if (scope === "--local") id ??= "DB";
+if (scope === "--local") id ??= vite ? `DB-${worker.name}` : "DB";
 else {
   if (!id) {
     // A newly provisioned database must come from this Worker's active version.

@@ -64,6 +64,9 @@ var Parameters = map[string][]string{
 	"NetworkDirect":                  {"protocol"},
 	"NetworkRelay":                   {"protocol"},
 	"NetworkAssigning":               {"route"},
+	"LockedElsewhereHint":            {"agent", "host"},
+	"LockedClaudeCodeHint":           {"host"},
+	"LockedCoworkHint":               {"host"},
 	"RestartAgentBackend":            {"agent"},
 	"AgentBackendRestarted":          {"agent"},
 	"ShortcutConflict":               {"action"},
@@ -93,10 +96,12 @@ var Parameters = map[string][]string{
 	"ChangedLines":                   {"added", "deleted"},
 	"SwitchAgentTitle":               {"agent"},
 	"HomeProjectHeading":             {"project"},
+	"UpdateAvailable":                {"version"},
 	"SettingsEditAgent":              {"agent"},
 	"UsageRetryAfter":                {"time_"},
 	"UsagePercent":                   {"percent"},
 	"UsageResetIn":                   {"time_"},
+	"UsageResetAt":                   {"time_"},
 	"UsageRemaining":                 {"percent"},
 	"UsageResetDaysHours":            {"days", "hours"},
 	"UsageResetDays":                 {"days"},
@@ -121,7 +126,6 @@ var Parameters = map[string][]string{
 	"QuotaSendTime":                  {"time_"},
 	"QuotaWaiting":                   {"time_"},
 	"SendKeyModEnter":                {"mod"},
-	"SettingsCacheUsage":             {"size", "count"},
 	"DeviceWithCode":                 {"code"},
 	"OsDevice":                       {"os"},
 	"ActivityRunningTitle":           {"action"},
@@ -134,6 +138,8 @@ var Parameters = map[string][]string{
 	"DownloadItem":                   {"name"},
 	"CannotPickDownloadDir":          {"error_"},
 	"DownloadSavedInFolder":          {"folder"},
+	"DownloadsActiveCount":           {"count"},
+	"DownloadsNewCount":              {"count"},
 	"DownloadPercent":                {"percent"},
 	"BrowserDownloadFailed":          {"error_"},
 	"CopyImageFailed":                {"error_"},
@@ -145,10 +151,9 @@ var Parameters = map[string][]string{
 	"LoadWebImage":                   {"host"},
 	"ReloadWebImage":                 {"host"},
 	"AgentConfigInvalidJSON":         {"error_"},
-	"DeviceFingerprint":              {"fingerprint"},
 	"DeviceIDBadge":                  {"code"},
-	"CodexLockedHostNamed":           {"device"},
-	"CodexLockedStep1":               {"host"},
+	"LockedHostNamed":                {"device"},
+	"LockedStep1":                    {"agent", "host"},
 	"BackgroundConnectedTitle":       {"count"},
 	"WebApprovalTimedOutOrCancelled": {"error_"},
 	"BcSignalFailed":                 {"error_"},
@@ -170,10 +175,18 @@ var Parameters = map[string][]string{
 	"BillingSwitchTitle":             {"current", "target"},
 	"BillingPass":                    {"period"},
 	"BillingSave":                    {"percent"},
-	"BillingFirst":                   {"period", "price"},
+	"BillingRenewMonth":              {"price"},
+	"BillingRenewYear":               {"price"},
+	"BillingAfterMonth":              {"price"},
+	"BillingAfterYear":               {"price"},
 	"BillingIntro":                   {"period", "count", "price"},
-	"BillingRenew":                   {"period", "price"},
 	"BillingUntil":                   {"date"},
+	"BillingReview":                  {"plan"},
+	"BillingOneTimeReview":           {"plan"},
+	"TokenDetails":                   {"period"},
+	"TokenActive":                    {"days", "sessions"},
+	"TokenCount":                     {"count"},
+	"TokenTodayCount":                {"count"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -186,6 +199,9 @@ type Translation struct {
 	NetworkDirect                  func(protocol string) string
 	NetworkRelay                   func(protocol string) string
 	NetworkAssigning               func(route string) string
+	LockedElsewhereHint            func(agent string, host string) string
+	LockedClaudeCodeHint           func(host string) string
+	LockedCoworkHint               func(host string) string
 	RestartAgentBackend            func(agent string) string
 	AgentBackendRestarted          func(agent string) string
 	ShortcutConflict               func(action string) string
@@ -215,10 +231,12 @@ type Translation struct {
 	ChangedLines                   func(added int, deleted int) string
 	SwitchAgentTitle               func(agent string) string
 	HomeProjectHeading             func(project string) string
+	UpdateAvailable                func(version string) string
 	SettingsEditAgent              func(agent string) string
 	UsageRetryAfter                func(time_ string) string
 	UsagePercent                   func(percent string) string
 	UsageResetIn                   func(time_ string) string
+	UsageResetAt                   func(time_ string) string
 	UsageRemaining                 func(percent string) string
 	UsageResetDaysHours            func(days int, hours int) string
 	UsageResetDays                 func(days int) string
@@ -243,7 +261,6 @@ type Translation struct {
 	QuotaSendTime                  func(time_ string) string
 	QuotaWaiting                   func(time_ string) string
 	SendKeyModEnter                func(mod string) string
-	SettingsCacheUsage             func(size string, count int) string
 	DeviceWithCode                 func(code string) string
 	OsDevice                       func(os string) string
 	ActivityRunningTitle           func(action string) string
@@ -256,6 +273,8 @@ type Translation struct {
 	DownloadItem                   func(name string) string
 	CannotPickDownloadDir          func(error_ string) string
 	DownloadSavedInFolder          func(folder string) string
+	DownloadsActiveCount           func(count int) string
+	DownloadsNewCount              func(count int) string
 	DownloadPercent                func(percent int) string
 	BrowserDownloadFailed          func(error_ string) string
 	CopyImageFailed                func(error_ string) string
@@ -267,10 +286,9 @@ type Translation struct {
 	LoadWebImage                   func(host string) string
 	ReloadWebImage                 func(host string) string
 	AgentConfigInvalidJSON         func(error_ string) string
-	DeviceFingerprint              func(fingerprint string) string
 	DeviceIDBadge                  func(code string) string
-	CodexLockedHostNamed           func(device string) string
-	CodexLockedStep1               func(host string) string
+	LockedHostNamed                func(device string) string
+	LockedStep1                    func(agent string, host string) string
 	BackgroundConnectedTitle       func(count int) string
 	WebApprovalTimedOutOrCancelled func(error_ string) string
 	BcSignalFailed                 func(error_ string) string
@@ -292,10 +310,18 @@ type Translation struct {
 	BillingSwitchTitle             func(current string, target string) string
 	BillingPass                    func(period string) string
 	BillingSave                    func(percent string) string
-	BillingFirst                   func(period string, price string) string
+	BillingRenewMonth              func(price string) string
+	BillingRenewYear               func(price string) string
+	BillingAfterMonth              func(price string) string
+	BillingAfterYear               func(price string) string
 	BillingIntro                   func(period string, count string, price string) string
-	BillingRenew                   func(period string, price string) string
 	BillingUntil                   func(date string) string
+	BillingReview                  func(plan string) string
+	BillingOneTimeReview           func(plan string) string
+	TokenDetails                   func(period string) string
+	TokenActive                    func(days int, sessions int) string
+	TokenCount                     func(count string) string
+	TokenTodayCount                func(count string) string
 }
 
 var supplyMu sync.Mutex
@@ -353,8 +379,7 @@ const (
 	textConfigureAgent
 	textLockedChat
 	textLockedChatHint
-	textLockedClaudeCodeHint
-	textLockedCoworkHint
+	textLockedElsewhere
 	textRetryChat
 	textForkChat
 	textForkUnconfirmed
@@ -389,7 +414,7 @@ const (
 	textSearchMyMessages
 	textCommandSearch
 	textCommandSettings
-	textRefreshModelList
+	textModelsLoading
 	textMoveFolderUp
 	textSendDisconnected
 	textSendChecking
@@ -502,7 +527,8 @@ const (
 	textJumpToLatest
 	textHomeConnectionHint
 	textYourDeviceID
-	textDeviceNotRegistered
+	textConnectionCodeLoading
+	textConnectionCodeRetrying
 	textAccessManagement
 	textLocalAgents
 	textManageAgents
@@ -843,6 +869,33 @@ const (
 	textSearchSettings
 	textSettingsGeneral
 	textSettingsConnection
+	textUpdateCheck
+	textUpdateChecking
+	textUpdateCurrent
+	textUpdateUnavailable
+	textUpdateStore
+	textUpdateCheckFailed
+	textUpdateAction
+	textUpdateNotes
+	textUpdateNotesMissing
+	textUpdateRestart
+	textUpdateRestartHint
+	textUpdateBackground
+	textUpdateInstalling
+	textUpdateInstallingDone
+	textUpdateReady
+	textUpdateRestartNow
+	textUpdateLater
+	textUpdateOnQuit
+	textUpdateDownloading
+	textUpdateAndroid
+	textUpdateDownloadFailed
+	textUpdateInstallFailed
+	textUpdatePreviewStart
+	textUpdatePreviewEnd
+	textUpdatePreviewHint
+	textUpdatePreviewDone
+	textUpdatePreviewNotes
 	textSettingsAbout
 	textSettingsThemeMode
 	textSettingsTheme
@@ -906,13 +959,13 @@ const (
 	textSettingsAgentSave
 	textOpenInAppBrowser
 	textUsageTitle
-	textUsageRefresh
 	textUsageEmpty
 	textUsageFailed
 	textUsageStale
 	textUsageRefreshing
 	textUsageCached
-	textUsageNoData
+	textUsageMissingValue
+	textUsageResetLabel
 	textUsageRateLimited
 	textUsageNoReading
 	textUsagePanelTitle
@@ -1064,16 +1117,12 @@ const (
 	textDialogSubmit
 	textDialogAllow
 	textDialogDeny
-	textDialogAllowConnect
 	textCopiedLabel
 	textDismissNotice
 	textThinkingLabel
 	textThinkingSummary
 	textTrayRunning
 	textTrayShow
-	textTrayConnectDevice
-	textTrayAgentManagement
-	textTraySettings
 	textTrayQuit
 	textSidebarRefreshSessions
 	textSidebarRefreshingSessions
@@ -1207,6 +1256,10 @@ const (
 	textDownloadsEmpty
 	textDownloadProgressLabel
 	textDefaultDownloadFolder
+	textRestoreDownloadFolder
+	textDownloadInternalStorage
+	textDownloadExternalStorage
+	textDownloadDocuments
 	textSaveAs
 	textDownloadFolderNotSaved
 	textChooseDownloadDir
@@ -1245,8 +1298,8 @@ const (
 	textPreviewPreviousImage
 	textImagePreviewTitle
 	textAgentConfigSaved
-	textCodexConnectGuideTitle
-	textCodexConnectGuideHint
+	textSessionAccessGuideTitle
+	textSessionAccessGuideHint
 	textServiceAddressHTTP
 	textAccessPasswordOptional
 	textServiceURLInvalid
@@ -1266,7 +1319,6 @@ const (
 	textHostRequestExpiredTitle
 	textHostRequestAllowTitle
 	textHostRequestExpiredHint
-	textHostGrantContinuousHint
 	textPasswordAccessHint
 	textDisablePasswordAccess
 	textRevokeAuthorization
@@ -1274,13 +1326,13 @@ const (
 	textAgentProjectDirUnconfirmed
 	textEnterServicePortOrURL
 	textOperationIncomplete
+	textOperationTurnChanged
 	textOperationTimeoutHint
 	textOperationNetworkHint
-	textCodexLockedTitle
-	textCodexLockedDescription
-	textCodexLockedHostDefault
-	textCodexLockedStep2
-	textCodexLockedStep3
+	textLockedHostLocal
+	textLockedHostDefault
+	textLockedStep2
+	textLockedStep3
 	textErrorReconnect
 	textErrorResync
 	textErrorViewSteps
@@ -1468,6 +1520,8 @@ const (
 	textHostingWarning
 	textHostingWaitOff
 	textHostingWaiting
+	textPairedRelayGuide
+	textPairedRelayRequired
 	textRelayBenefit
 	textUpgradePlan
 	textHostingUpdated
@@ -1482,7 +1536,8 @@ const (
 	textBillingQuoteCredit
 	textBillingQuoteNext
 	textBillingQuoteDue
-	textBillingQuoteRefresh
+	textBillingPlansFailed
+	textBillingQuoteUnavailable
 	textBillingQuoteExpired
 	textBillingSwitchPass
 	textBillingSwitchEnd
@@ -1493,16 +1548,60 @@ const (
 	textBillingOffer
 	textBillingLower
 	textBillingNoExpiry
-	textBillingOneTimeReview
 	textBillingPlans
 	textBillingAuto
 	textBillingOnce
 	textBillingMonth
 	textBillingYear
+	textBillingMonthPass
+	textBillingYearPass
 	textBillingManage
 	textBillingOpenFailed
-	textBillingReview
+	textBillingCompare
+	textBillingShared
+	textBillingFree
+	textBillingIncluded
+	textBillingExcluded
+	textBillingPerMonth
+	textBillingPerYear
+	textBillingFirstMonth
+	textBillingFirstYear
+	textBillingMonthlyRenewal
+	textBillingYearlyRenewal
+	textBillingNoRenewal
 	textBillingClosed
+	textTokenStats
+	textTokenAllDevices
+	textTokenToday
+	textTokenWeek
+	textTokenMonth
+	textTokenDaily
+	textTokenYear
+	textTokenPrevious
+	textTokenNext
+	textTokenInput
+	textTokenOutput
+	textTokenCache
+	textTokenCacheHitRate
+	textTokenHitRate
+	textTokenRead
+	textTokenWrite
+	textTokenAgent
+	textTokenModel
+	textTokenDevice
+	textTokenSession
+	textTokenUnknown
+	textTokenEmpty
+	textTokenUnavailable
+	textTokenPartial
+	textTokenUpdate
+	textTokenSyncFailed
+	textTokenSyncCached
+	textTokenScan
+	textTokenDenied
+	textTokenShare
+	textTokenShareHint
+	textTokenMore
 	numTexts
 )
 
@@ -1558,8 +1657,7 @@ var keyOfText = [numTexts]string{
 	"configureAgent",
 	"lockedChat",
 	"lockedChatHint",
-	"lockedClaudeCodeHint",
-	"lockedCoworkHint",
+	"lockedElsewhere",
 	"retryChat",
 	"forkChat",
 	"forkUnconfirmed",
@@ -1594,7 +1692,7 @@ var keyOfText = [numTexts]string{
 	"searchMyMessages",
 	"commandSearch",
 	"commandSettings",
-	"refreshModelList",
+	"modelsLoading",
 	"moveFolderUp",
 	"sendDisconnected",
 	"sendChecking",
@@ -1707,7 +1805,8 @@ var keyOfText = [numTexts]string{
 	"jumpToLatest",
 	"homeConnectionHint",
 	"yourDeviceID",
-	"deviceNotRegistered",
+	"connectionCodeLoading",
+	"connectionCodeRetrying",
 	"accessManagement",
 	"localAgents",
 	"manageAgents",
@@ -2048,6 +2147,33 @@ var keyOfText = [numTexts]string{
 	"searchSettings",
 	"settingsGeneral",
 	"settingsConnection",
+	"updateCheck",
+	"updateChecking",
+	"updateCurrent",
+	"updateUnavailable",
+	"updateStore",
+	"updateCheckFailed",
+	"updateAction",
+	"updateNotes",
+	"updateNotesMissing",
+	"updateRestart",
+	"updateRestartHint",
+	"updateBackground",
+	"updateInstalling",
+	"updateInstallingDone",
+	"updateReady",
+	"updateRestartNow",
+	"updateLater",
+	"updateOnQuit",
+	"updateDownloading",
+	"updateAndroid",
+	"updateDownloadFailed",
+	"updateInstallFailed",
+	"updatePreviewStart",
+	"updatePreviewEnd",
+	"updatePreviewHint",
+	"updatePreviewDone",
+	"updatePreviewNotes",
 	"settingsAbout",
 	"settingsThemeMode",
 	"settingsTheme",
@@ -2111,13 +2237,13 @@ var keyOfText = [numTexts]string{
 	"settingsAgentSave",
 	"openInAppBrowser",
 	"usageTitle",
-	"usageRefresh",
 	"usageEmpty",
 	"usageFailed",
 	"usageStale",
 	"usageRefreshing",
 	"usageCached",
-	"usageNoData",
+	"usageMissingValue",
+	"usageResetLabel",
 	"usageRateLimited",
 	"usageNoReading",
 	"usagePanelTitle",
@@ -2269,16 +2395,12 @@ var keyOfText = [numTexts]string{
 	"dialogSubmit",
 	"dialogAllow",
 	"dialogDeny",
-	"dialogAllowConnect",
 	"copiedLabel",
 	"dismissNotice",
 	"thinkingLabel",
 	"thinkingSummary",
 	"trayRunning",
 	"trayShow",
-	"trayConnectDevice",
-	"trayAgentManagement",
-	"traySettings",
 	"trayQuit",
 	"sidebarRefreshSessions",
 	"sidebarRefreshingSessions",
@@ -2412,6 +2534,10 @@ var keyOfText = [numTexts]string{
 	"downloadsEmpty",
 	"downloadProgressLabel",
 	"defaultDownloadFolder",
+	"restoreDownloadFolder",
+	"downloadInternalStorage",
+	"downloadExternalStorage",
+	"downloadDocuments",
 	"saveAs",
 	"downloadFolderNotSaved",
 	"chooseDownloadDir",
@@ -2450,8 +2576,8 @@ var keyOfText = [numTexts]string{
 	"previewPreviousImage",
 	"imagePreviewTitle",
 	"agentConfigSaved",
-	"codexConnectGuideTitle",
-	"codexConnectGuideHint",
+	"sessionAccessGuideTitle",
+	"sessionAccessGuideHint",
 	"serviceAddressHTTP",
 	"accessPasswordOptional",
 	"serviceURLInvalid",
@@ -2471,7 +2597,6 @@ var keyOfText = [numTexts]string{
 	"hostRequestExpiredTitle",
 	"hostRequestAllowTitle",
 	"hostRequestExpiredHint",
-	"hostGrantContinuousHint",
 	"passwordAccessHint",
 	"disablePasswordAccess",
 	"revokeAuthorization",
@@ -2479,13 +2604,13 @@ var keyOfText = [numTexts]string{
 	"agentProjectDirUnconfirmed",
 	"enterServicePortOrURL",
 	"operationIncomplete",
+	"operationTurnChanged",
 	"operationTimeoutHint",
 	"operationNetworkHint",
-	"codexLockedTitle",
-	"codexLockedDescription",
-	"codexLockedHostDefault",
-	"codexLockedStep2",
-	"codexLockedStep3",
+	"lockedHostLocal",
+	"lockedHostDefault",
+	"lockedStep2",
+	"lockedStep3",
 	"errorReconnect",
 	"errorResync",
 	"errorViewSteps",
@@ -2673,6 +2798,8 @@ var keyOfText = [numTexts]string{
 	"hostingWarning",
 	"hostingWaitOff",
 	"hostingWaiting",
+	"pairedRelayGuide",
+	"pairedRelayRequired",
 	"relayBenefit",
 	"upgradePlan",
 	"hostingUpdated",
@@ -2687,7 +2814,8 @@ var keyOfText = [numTexts]string{
 	"billingQuoteCredit",
 	"billingQuoteNext",
 	"billingQuoteDue",
-	"billingQuoteRefresh",
+	"billingPlansFailed",
+	"billingQuoteUnavailable",
 	"billingQuoteExpired",
 	"billingSwitchPass",
 	"billingSwitchEnd",
@@ -2698,177 +2826,2613 @@ var keyOfText = [numTexts]string{
 	"billingOffer",
 	"billingLower",
 	"billingNoExpiry",
-	"billingOneTimeReview",
 	"billingPlans",
 	"billingAuto",
 	"billingOnce",
 	"billingMonth",
 	"billingYear",
+	"billingMonthPass",
+	"billingYearPass",
 	"billingManage",
 	"billingOpenFailed",
-	"billingReview",
+	"billingCompare",
+	"billingShared",
+	"billingFree",
+	"billingIncluded",
+	"billingExcluded",
+	"billingPerMonth",
+	"billingPerYear",
+	"billingFirstMonth",
+	"billingFirstYear",
+	"billingMonthlyRenewal",
+	"billingYearlyRenewal",
+	"billingNoRenewal",
 	"billingClosed",
+	"tokenStats",
+	"tokenAllDevices",
+	"tokenToday",
+	"tokenWeek",
+	"tokenMonth",
+	"tokenDaily",
+	"tokenYear",
+	"tokenPrevious",
+	"tokenNext",
+	"tokenInput",
+	"tokenOutput",
+	"tokenCache",
+	"tokenCacheHitRate",
+	"tokenHitRate",
+	"tokenRead",
+	"tokenWrite",
+	"tokenAgent",
+	"tokenModel",
+	"tokenDevice",
+	"tokenSession",
+	"tokenUnknown",
+	"tokenEmpty",
+	"tokenUnavailable",
+	"tokenPartial",
+	"tokenUpdate",
+	"tokenSyncFailed",
+	"tokenSyncCached",
+	"tokenScan",
+	"tokenDenied",
+	"tokenShare",
+	"tokenShareHint",
+	"tokenMore",
 }
 
-// textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("UploadQueued for uploadRemove attachmentLatencyForce relayUpgrade to ProForce relay for this device?This device will only connect through a relay. If no relay is available, the connection will fail. Switching may briefly interrupt the connection.Force relayRestore automatic selection?Prefer direct connections and try an available relay if needed. Switching may briefly interrupt the connection.Switch to automaticConnection statusRemote deviceEnd-to-end encryptedReconnectConnecting to device…DownloadTrying to reconnect…A device is connected to this computer.Device onlineConnectedOfflineOnlineConnectingNo connected controllersEditRetryThis deviceLocalRemote accessControlled devicesConnection codeQR code unavailableEnlarge QR codeUse + to add a deviceScan to connectUse a pairing codeSign in to see your devicesAdd deviceSessionsYour sessions will appear hereLoading sessions…Sessions are temporarily unavailableView detailsInstallSet upRead-only conversationMessages still sync. Retry when this conversation can accept messages here.Check Claude Desktop for pending requests.You can view Cowork history here. Continue the conversation in Claude Desktop.RetryBranch chatCheck the session list to see whether the branch was created.Connecting…SavingUse this Agent in GoswarmFinish installation and sign-in in the Agent, then check its settings here.Restart backendRunning tasks on this backend may be interrupted.Setup guideHide sidebarShow sidebarNew sessionList viewKeyboard shortcutsWorkspaceCommand palettePrevious sessionNext sessionModel pickerCycle thinking effortImage previewPrevious imageNext imageRestore default shortcutReset all shortcutsClick a shortcut and press the new keysPress keysEsc to cancelChoose another combination to avoid typing or system conflictsCouldn’t save shortcuts. Try again.Search my messagesSearch commands and sessionsSettingsRefresh modelsMove folder upWaiting for device connectionChecking session accessPreparing draftCheck attachmentsAgent unavailableQueue for the next turnSend directlyAdd to queueResume queueRemove from queueResume or clear pending messages firstThe agent didn’t confirm the selected permissions. Your message hasn’t been sent.Waiting for the current turnFlat listBy projectBy deviceBy device and AgentPinnedWorkingSort byRecently updatedNewest createdOldest createdConnect a computerSet up the desktop appInstall Goswarm on your computerSign in with the same accountYour sessions will sync hereUse the same account to sync sessionsTry Codex, Claude Code and moreAccess your existing sessionsCheck sign-in and permissionsOpen Settings → Agent ManagementChoose a project or working folderEnter the code on your computerComputer offlineOpen Goswarm on your computerConnection failedView connection detailsReconnecting · View detailsCheck devices and connectionsCouldn’t load devicesOpen download pageInstall an AgentEnable an AgentEnable a desktop AgentAll sessions are pinnedCompleted · unreadAll sessionsPin sessionUnpin sessionUntitled sessionWaiting for inputRunningDevice offline · status pending syncExecution deviceWorking directory (absolute path on execution device)No Agent on this device can create sessions. Enable one on that device first.Connect a device and select a ready Agent first.Close dialogConnectedDisconnectedDevice offlineConnection detailsConnectDisconnectRemove deviceThis device registered again. Clearing permanently deletes the old pairing, cached messages and attachments, and unsent drafts on this controller. The current connection and sessions on the host are kept.Clear old recordOld device record clearedDevice status changed. Return to the list and check again.This device and remote accessFilter sessionsClose filtersAllDevicesAgentsProjectsSelect multiple options; no selection includes all.Clear filtersNo sessions match these filtersProjectsContext automatically compactedWork details, Computer UsebrowserRan codeRunning codeCode executionCode execution failedWorked for less than a secondRemove sessionCancelSession removedDeletes this conversation and its subagent history from Claude Code on the selected computer. Cloud copies are kept.Also delete the original sessionRemove from GoswarmDelete permanentlyDelete draftCannot be undoneRemoving this draft cannot be undone.This Agent does not support deleting the original session.Update Goswarm on the remote device before removing this session.This Agent does not support removing sessions yet.Finish or stop the current task before removing this session.Reconnect the execution device before removing this session.Removal outcome is unconfirmed. Refresh the directory to check; do not submit again.Jump to latestUse this device ID or QR code to connect remotely. Manage your local Agents here.Your device IDNot registered yetAccess managementLocal AgentsManage AgentsDetecting local Agents…No Agents found. Open Settings → Agent Management to add one.EnabledNot enabledAuthorize to useAuthorizeOpen sign-in pageWaiting for browser authorization…Saving authorization…The authorization page expired.Could not save your login.Could not verify your Coding Plan.Could not reach the authorization service.Sign-in did not finish.RetryCould not open authorization. Try again.Not installedUnavailable on this platformAuthorized controllersNo authorized controllers yet.HomeCopy IDDevice QR codeConfigure serviceEnableSession informationWorking directoryTerminalTerminal tabsNew terminal with profileNew terminalToggle terminalHide terminalKill terminalReconnect terminalReopen terminalResize terminalConnecting terminal…ExitedCouldn’t confirm the terminal closedUpdate Goswarm on this device to use terminalsCopyPastePrevious commandNext commandSave screenshotCould not save the screenshotCould not clear this device’s website dataSelect allAllow remote terminalsAllow paired devices to open and use interactive terminals on this computer.Loading original image…RetryRefresh devicesAccountSettings and accountSign outAccess your agents anywhereConnect your computerCouldn’t load your devices. Try again.orPair manuallyRestore defaultServer settingsServer addressLeave blank to approve on your computerSign in / Sign upEmail addressEnter verification codeVerifying codeSend codeI already have a codeChange emailResend codeSign inSigned inNot signed inMatch this code in your browser.Could not open the sign-in page. Try again.Code expired. Please sign in again.Open browserBack to sign-inScan device QR codeOpen cameraChoose from photosEnter device IDCamera unavailable. Choose a photo or enter the device ID.Scan the Goswarm device QR code shown on your computer.Could not read the QR code image.No device QR code found in this image.This QR code is not a Goswarm device code.PermissionsRead onlyPlan modeAsk for approvalAuto-accept editsAutomatic reviewGuardedFull accessRead workspace files; ask before edits or commandsInspect code and make a plan before changing filesAsk for approval before editing files or running commandsAutomatically accept file editsAutomatically review actions that need approvalAsk for confirmation on risky actionsRun commands and edit files without asking for approvalAllow full access?Allow full accessCancelChoose modelSearch models…No matching modelsCouldn’t load models. Check your connection and sign-in, then refresh.No models availableVisionThinking effortDefaultOffOnAutoAdaptiveMinimalLowMediumHighExtra highMaximumUltraPersistentPermission not syncedSearch sessions and messagesMy messagesExpand matchesCollapse matchesSearching messages…Could not search messagesMore messagesClear searchNo matching sessionsSearch projectsAll devicesAll AgentsEdit projectCouldn’t load the project.No project in this Agent uses this folder.Couldn’t save the project. Check the folders and try again.Save unconfirmed. Reload the project before making more changes.Reload projectNew projectChoose a folderFolder pathOpen folderParent folderUse this folderNew folderFolder nameMore foldersNo matching settingsNo matching projectsChoose a deviceChoose an AgentSearch AgentsNo matching AgentsCreateBackLoading folders…DirectoriesNo matching foldersNo subfoldersProject list unavailableCreating a session may have succeeded. Check your sessions.Check the folder list to confirm whether the new folder was created.Agent defaultThis Agent cannot start a sessionCodex blocked this request for safety reasons. Review the task and conversation context.Goswarm restarted before receiving the final reply. Check the actions already taken before retrying.The agent could not complete this turn.The configured API key was rejected. Check the API key on the host.Authentication failed. Check the agent credentials on the host.The model service is rate-limiting requests. Try again later.The model service usage limit has been reached.Your plan has expired. Renew it or switch accounts.Insufficient credits. Add credits or contact your administrator.Check your plan and billing status with the model provider.Spending limit reached. Check your budget or contact your administrator.This session has reached its budget. Check the session budget.The model service is busy. Try again later.Your plan does not include this model. Switch models or upgrade your plan.Account access is restricted. Contact the model provider.The conversation exceeds the model’s context limit.The selected model could not be found.The agent is still working on this conversation. Wait for it to finish, then send again.It is unclear whether this message reached the agent. Check the conversation on the host before sending it again.The connection to the agent was lost. The message was sent; check the conversation on the host for the reply.Your login has expired. Sign in again on the device running the agent.ZCode authorization expired. Open Settings → Agent Management on the device running ZCode to authorize again.Couldn’t reach the ZCode authorization service. Check the network connection on the device running ZCode.The ZCode authorization request timed out. Try again later.The ZCode authorization service is temporarily unavailable. Try again later.The agent login could not be read. Authorize again on the host.The account's plan is unavailable. Check it in the agent's own app on the host.Waiting for Codex to sync the first messages…Reload pageLoading page…Page actionsWeb previewPort forwardingCould not open the default browserOpen remote previews in the Goswarm desktop or mobile appSelect the device running the serviceConnect to the device running the serviceUpdate Goswarm on this device to forward portsStop the current forwarding to change its local portStop an unused port to start anotherConnecting to the web service…Cannot reach the service on the remote deviceCannot connect to the local service. Check that it’s running.Cannot load this page. Check the address or your connection.Cannot open this page. Check that the file still exists.Could not forward the port: Open in browserCopy linkCould not load the page: Close previewCould not load shared portsRemote port, e.g. 3000Local port, e.g. 3000Local port (optional)ShareForwardCopy local addressOpen pageStop forwardingStop sharingOpen service from messageNo portsForwardingAvailableLocal portAdd portPortsCloseAutomatically forward web servicesAllow paired devices to open web services on this device’s loopback interfaceMessage linkShared by deviceAdded manuallyMore conversation actionsDevice connectionDownloadsManage cacheClear cacheClear the cache for all devices?Clear attachment previews and partial downloads stored on this controller. Saved files are kept.Cache clearedHide web previewReturn to web previewResize web previewInteractive previewPreview unavailable on the source devicePhone viewportDesktop viewportOpen full screenDrop to attach filesThis conversation can’t accept attachments right now.Getting image…Getting file…Couldn’t retrieve the file. Try again.This image is unavailable on the device.This file can’t be previewed on the device.This file isn’t available for download on the device.Download fileBackForwardPress Back again to exitDiff unavailableSelect codeBack to diffBeforeAfterContinue in a new session in this working directory. Your next message will include recent conversation text.Switch AgentEarlier conversationEarlier messages were omitted.Could not read the source conversation.UserAssistantPinUnpinRenameCreate forkRemoveMove upMove downRename sessionFork sessionFork in current directoryFork with another AgentOpen in FinderOpen in File ExplorerOpen in file managerSession IDCopy session IDCopy pathCould not open this folderSaveRestore preview sizeMarkdown viewPreviewSourceSplit viewMore file actionsWhat would you like to work on?Write a message…Set as default deviceClear default deviceDefaultUse folderThis device is unavailable. Select another device.Opening workspace…Choose projectSet up AgentsSend messageProject name (optional)Source foldersAdd folderPrimarySet as primaryProject status is unconfirmed. Reopen the project list to check.DeviceUse primary folder nameChoose folderSwitch imagesExit full screenSearch settingsGeneralConnectionAboutThemeAppearanceSystemLightDarkAgent ManagementAdd AgentManage Agents on your computerOn the host computer, open Goswarm and go to Settings → Agent Management.No local AgentsAccess passwordBackground connectionIf the connection drops when the screen locks, allow Goswarm to run in the background in system battery settings.Connect a deviceReplay the feature tourGoswarm feature tourBackNextGet startedManage agents across computersConnect Mac and Windows devices to track progress and resume chats from the sidebar.Keep work moving from your phoneConnect your phone to check progress, reply, and approve actions on your computer.Team up across computersWith Swarm, your lead agent shares tasks across devices and collects the results here.Put two computers to workUse Device Link to send a project from Mac to Windows, build it there, and get the result back.Send when your quota resetsWrite your message, select the clock in the chat box, and confirm to send it at reset.Usage limit reachedSentAdd a Forgot password linkBuild a sign-in pagePreparing testsProject sentCouldn’t save your preference. The tour may appear again at startup.DesignDevelopmentLogin testsImprove the form layoutRun the login testsSign-in page readyInput spacing updatedAll 12 tests passedRun the tests?ApprovedWaiting for approvalRunning testsSend projectRemote buildBuild completeInstaller receivedDocumentationSource codeYour agents, everywhere.Agent configurationInstallConfiguration (JSON)Install and sign in to the CLI first. Changes take effect after restarting Goswarm. Environment variables stay on this device.SaveOpen in built-in browserUsageRefresh usageNo plan usage availableUsage unavailable. Refresh to try again.Couldn’t refresh all plansRefreshing usageDevice or Agent unavailable. Showing the last reading.No dataToo many requests. Try refreshing later.No usage data reportedRemaining quotaMonthlyWeeklyLimitReset dueDevice LinkOutput truncatedSHA-256 verifiedSHA-256 mismatchFile exists or destination is inaccessibleDevice Link is off on the other computerUpdate Goswarm on the other computerResult unconfirmedCheck the destination before trying againCouldn’t run commandTransfer failedVerifying…Allow paired devices to run commands and transfer files on this computer.Allow this device to access agents, run commands and transfer files on this computer.This device will be able to access agents and open interactive terminals on this computer.This device is requesting access to agents on this computer.Agent SwarmLet programs running as you send tasks to local and connected devices. Delegated sessions inherit the parent’s permissions, including full access, or use a more restricted mode if needed. Results return directly to the parent chat.MembersNew MemberEdit MemberDuplicate MemberDelete MemberMember nameRole instructions (optional)Type # in a chat to select a member.Give each Agent a roleAgent Swarm permissionsMain chatCode reviewRun testsResultsTurn on Agent Swarm to select members.ModelEnter a name and select an available Agent.Use 80 characters or fewer for the member name.Keep role instructions within 16 KiB.This member changed or was deleted. Close the editor and select it again.A member with this name already exists.More actionsSome Skill files could not be updated. Check for existing files or restricted permissions.Couldn’t start the local connection. Check permissions and other running instances.Quit while tasks are running?Quitting may interrupt commands, file transfers and local Agent tasks or prevent results from reaching the parent chat. Close the window to keep Goswarm running in the background.Keep RunningQuit AnywayAgent tasksQueuedStartingBlockedStart failedStoppingTask dependencies unavailableReturn to parentRunningReview approvalCompletedStoppedFailedReconnectingAccess denied. Automatic checks paused. Check your account and refresh manually.Usage unavailable with this version or sign-in methodAdd to messageFiles and foldersAgents and devicesSkills and MCPAttach filesSearching…No matchesCouldn’t load suggestionsChoose a working directory firstShowing partial results. Type to narrow the search.The workspace or Agent changed. Remove or replace the affected references.No connection from session hostStart from the member’s deviceDisconnectedNo skills or MCP tools availableNo collaboration targets availableThis deviceFiles stay in this workspaceYou can add up to 64 referencesRecentCouldn’t check your remaining usage. Try again.You’ve reached your usage limit. The reset time is unavailable.Couldn’t schedule this message. Try again.Scheduling is unconfirmed. Check your pending messages first.Cancellation is unconfirmed. Refresh your pending messages.Your draft or model changed. Send again.Your account changed. Confirm the send again.Send when quota resetsConfirmChecking usageSend when your limit resets?Scheduled messageCancel scheduled sendCancelSendingSend failedDelivery unconfirmedDismissLanguageInterface languageFollow systemEnglishAccent colorGreenBlueAmberVioletRoseMonochromeFont sizeSmall (90%)Default (100%)Large (110%)Extra large (125%)Code fontSystem monospaceBehaviorDefault deviceAutomaticSend message shortcutEnterLaunch at loginWhen closing windowHide to trayQuit GoswarmKeep screen awakeStoragePreview and attachment cacheNo cached filesCalculating…ClearVersion copiedCopy versionCancelCloseDoneSaveGot itRemoveSubmitAllowDenyAllow connectionCopiedDismissThinking…Thinking summaryGoswarm · RunningShow GoswarmConnect a device…Agent Management…Settings…Quit GoswarmRefresh sessionsRefreshing sessionsDevice offline. Reconnect to refresh sessions.Switch themeHelpVertical scrollbarHorizontal scrollbarMinimizeMaximizeRestore windowClose windowUnnamed deviceAndroid deviceBrowserWeb browserNo working directoryRead fileList directorySearchRun commandEdit fileDelete fileMove fileBrowse webBrowserAppFetch contentSubagentImageUpdate planThinkSwitch modeRun toolActivityAction completedRunning…Copy codeUnknown timeRetry sendingSend failedDelivery unconfirmedMessageSend a message…Retry saving draftRetry restoring draftStopping responseStop responseSend messageSendingPrevious requestNext requestAllow onceAllow allRun commandChange filesRequested inputSubmitting approvalSubmitting…Agent requests approvalUpdating settingLoading messagesLoading messages…Connection lost. Couldn’t load messages.Couldn’t save local history for this conversationSyncing messagesCouldn’t save draft: Send outcome unconfirmed. Will sync after reconnecting.Message pagination did not advance. Try again.Earlier messages aren’t cached yet. Connect to load them.Earlier message pagination did not advance. Try again.Message position changed. Refresh the conversation.History pagination boundary changed. Try again.Attachment messageUser messageJump to messageEdit messageEdit queued messageEdit scheduled messageCouldn’t save changes. Check the queue and try again.This message changed or is no longer waiting. Copy your edits before closing.Keep the original file and member references in place.Save not confirmed. Check the queue before trying again.Couldn’t load this message. Check whether it’s still scheduled.Queued messagesPreparing to sendPausedAwaiting confirmationQueuedQueued · SyncingQueuedClose previewImage attachmentAttachmentView queued messageNot answeredQuestions and answersQuestionPrevious questionSkip all questionsConfirming answerCustom answerOr type another answer…Type your answer…SkipNextSendAgent questionUp to 16 attachments per message, 50 MB each, 100 MB total.Select a regular filePreview textOnly regular files can be previewedThis file can’t be displayed as textUTF-8 text files up to 8 MiB can be previewedLoading…Image unavailableThis Agent doesn’t support this attachment typeInvalid upload offsetUpload verification failedImage preview unavailableInvalid attachment sizeInvalid preview sizeAttachment integrity check failedNot enough attachment storage space on the hostAttachment exceeds 50 MBAttachment source file not found on the hostThe host can’t provide this attachment right nowCopy imageDownloadDownloadsNo downloads yetDownload progressDefault download folderSave asCouldn’t save the download folder setting. The selected folder will be used for this session.Choose download folderDownload hereOpen fileRemove download recordCouldn’t open containing folderCouldn’t open fileCan’t save to this folder. Choose a download folder again.Choosing download folder…Waiting to downloadSaving…Sent to browserSavedDownload interrupted, retrying automaticallyDownload failedDownloading…Too many files with the same name in this folderNo app installed can open this fileAttachment transfer changedInvalid attachment chunkImage clipboard requires browser support and a secure connectionImage dimensions are too largeSystem clipboard didn’t accept this imageImage dimensions exceed supported limitsImage exceeds 50 MBToggle image toolbarUnrecognized image formatAttachment source file no longer existsLoading imageOnly local files can be droppedFull screen previewDownload imageClose image previewNext imagePrevious imageImage previewAgent configuration saved. Restart Goswarm to apply.Connect Codex to continueClosing this guide won’t restart anything or resend your message.Service URL (HTTP / HTTPS)Access password (optional)Enter an HTTP or HTTPS service URLSet access passwordAccess password (8–72 bytes)Local service settingsAccount and device syncService URLDevice namePrefers P2P direct connections and falls back to the service’s WSS relay when allowed.Scan to connect this computerScanning still requires host approval or the access password.Copy connection infoRemove device?Delete the saved pairing identity, cached messages, attachments and unsent drafts for this device.Request in progress. Closing won’t cancel what was already submitted.Connection request expiredAllow remote connection?This authorization request has expired or been withdrawn. Start a new connection from the controller.Once allowed, this controller stays authorized until you revoke it.First connection requires local approval. Setting a password allows automatic approval with the correct password.Disable password accessRevokeDevice did not return a working directoryAgent did not confirm the project directoryEnter a service port or URLAction couldn’t be completedThe request didn’t return in time. Verify the outcome before retrying.Couldn’t complete the action right now. Check the device connection and try again.Can’t send messages to this session right nowThis session is owned by another Codex process that can’t be reached. History remains readable; check Codex on the host and try again.the host computerIn Goswarm Settings → Agent Management, confirm Codex is enabled and shows Ready; follow any connection guide if shown.Return to this session and retry once connected. Don’t force-stop a running task just because of this notice.ReconnectResync messagesView setup stepsError detailsKeeping background connection activeConnecting to devices…RunningCompletedFailedStoppedAgent sessionConnectedDevice offlineConnectingDisconnectedOnline · Tap to connectPresence unavailableConnected · Negotiating routeConnecting to service and verifying identitySign-in required by serviceSign in and link your account on the host computer in Goswarm, or use an account-free self-hosted service.Host computer is offlineMake sure the computer is online and Goswarm is open.Device not foundCheck the pairing code and make sure Goswarm is running on the computer.Connection not authorizedCheck the access password or approve the connection on the host computer in Goswarm.Relay connection failedSwitch networks or turn off Force relay and try again.Can’t connect directlyTry another network or connect both devices to the same Wi-Fi.Approval timed outCheck whether Goswarm on the host computer received the request and approve it, or connect using the access password.Can’t connect right nowCheck your internet connection and try again.Connection not authorizedMake sure you have permission to access this device.Can’t connect right nowTry again in a moment.Can’t connect right nowCheck your connection or try another network.Connection verification incompleteCheck whether the host computer is still online or try another network.Couldn’t connect to deviceConfirm Goswarm is running on the host computer and try again.Controller identity verifiedLooking up host deviceHost device is offline. Confirm Goswarm is running on the computer and connected to the service.Host device foundInvalid device informationAlready connecting to this device or client closedQR public key mismatchAutomatic reconnect paused or authorization expired. Connect manually.Device identity changed. Pair again.Account device authorization unavailable or auto-connect pausedAccount device link removedWaiting for host approvalApprove this connection in Goswarm on the host computerWaiting for host computer to verify access passwordConnection cancelledHost denied authorization or wrong passwordHost approval timed outInvalid host authorizationDevice authorization readyDevice pairing not foundResuming existing connectionReusing device pairing and route configurationSelect a remote deviceDevice is connecting or already connected. Refresh the device list.Device offline. Reconnect and try again.Device offline: keeping local sessions. Sync will retry after reconnecting.Browser supports remote control onlyAttachment exceeds cache limit or has invalid formatBrowser storage is fullService URL must use HTTP or HTTPSInvalid authorization bundleInvalid or unsafe pairing informationOpening signaling connectionSignaling endpointSignaling connectedRelay endpointThis service doesn’t grant relay access. Try a direct connection.Starting encrypted handshake with hostConnection lostEnd-to-end encrypted handshake completeVerified device pairing keysTrying WebRTC direct connection first, with relay fallbackWebRTC STUN serverWebRTC probe couldn’t startWebRTC unavailable in this environmentVerifying device responseDevice connectedRelay device identity mismatchPreparing backup relay channel in backgroundRunning in parallel with direct negotiationBackup relay unavailable, continuing direct attemptBackup relay readyDirect preferred; backup channel maintained independentlyBackup relay disconnectedRelay heartbeat timed outNo relay control frame received within 85sRelay heartbeat send failedService connection not ready, retryingInvalid service handshakeAll data paths unavailable, recovering connectionSignaling heartbeat timed outNo signaling control frame received within 85sSignaling heartbeat send failedHandshake incompleteDirect connection failed and service didn’t grant relay accessSignaling disconnectedSignaling unavailable, keeping active direct connectionTraffic continues over the established encrypted channelProtocol version mismatch. Update both controller and host.Current encrypted RPC protocol is version 1Invalid frame chunkToo many frame chunksFrame chunk too largeDuplicate request IDRequest too largeMessage history exceeds 16 MiB. Narrow the query range.Device read made no progress for 30 seconds and was cancelled. Try again.Connection lost. Reconnect and try again.Connection lost. Command outcome is unconfirmed.Connection authorization needs renewal, reconnectingReusing device pairing without signing in againConnection authorization needs renewal. Retry once reconnected.Invalid snapshot responseConnection closedDirect channel disconnectedBrowser operation failedCouldn’t create WebRTC in this environment, continuing with relaySTUN server returned public mappingDiscovered WebRTC direct candidateVerifying WebRTC direct pathWebRTC direct path recoveredReusing encrypted data channelWebRTC direct path unavailableWebRTC direct path establishedEnd-to-end encrypted data channelWebRTC data channel closed or failedWebRTC closedInvalid ICE candidateWebRTC send failedWebRTC disconnectedWebRTC send timed out; outcome unconfirmedVerified connection pathConnection timed out. Check your network or proxy settings and try again.Couldn’t reach the server. Check your network or server address and try again.Secure connection failed. Check your device clock or network settings and try again.Couldn’t reach the device. Check that it’s online and try again.Network connection failed. Check your network and try again.The server is temporarily unavailable. Please try again shortly.Too many attempts. Please try again shortly.Action canceled.Invalid request. Check your input and try again.Authentication failed. Sign in again and retry.This server doesn’t support this feature.Permission denied. Check your permissions and try again.The file or folder couldn’t be found.Not enough storage space. Free up space and try again.Something went wrong. Please try again shortly.Enter a valid email address.The code is incorrect or expired. Check it or request a new one.Incorrect email or password. Check your details and try again.Email sign-in isn’t enabled on this server.Couldn’t send the verification code. Please try again shortly.This sign-in method isn’t enabled on this server.This server doesn’t support account sign-in.This device is already linked to another account.Device credentials expired. Please try again.This account has reached its host device limit.Sign-in failed. Please try again shortly.Couldn’t sign out. Please try again shortly.Remote controlOffRestrictedAt limitYou've reached your device limit. Turn off remote control on another computer first.You've reached your device limit. Turn off remote control on another computer or upgrade to Pro.Use an encrypted relay when a direct connection isn't available.See the device limit and connection options included with Pro.Remote control can only be turned back on from this computer.Turn off remote controlIncoming connections will close. The computer stays signed in and no longer counts toward your plan limit. Remote control can only be turned back on from that computer.Remote control will no longer turn on automatically for this computer. Local Agents and outgoing connections will still work.You've reached your plan's limit for remote control. Access will turn on automatically when the count drops below the limit.Try another network or use Pro to connect through an encrypted relay on this one.View plansRemote control settings updatedRedeem CodeExtend with a one-time passCurrent planConfirm upgradeYour new plan starts after payment.Plan pricePromotionPrevious discountUnused time creditDue at renewalDue todayRefresh upgrade priceRefresh the price before confirming.Your new plan starts after payment. Unused time on your current plan is saved.Your new plan starts after payment. Your previous subscription will not renew.When your new plan ends, any remaining access on your previous plan resumes.Renewal is less than an hour away. Upgrade after renewal.Choose auto-renewal to upgrade your subscriptionView plansAvailable plansAvailable after your current plan expiresNo expiry date setBuyPlans and billingAuto-renewOne-timeMonthlyYearlyManage subscription and billingCould not open plans and billing. Try again.SubscribePurchases are currently unavailable",
-	[]uint16{
-		6, 17, 17, 7, 11, 14, 28, 146, 11, 28, 111, 19, 17, 13, 20, 9,
-		23, 8, 22, 39, 13, 9, 7, 6, 10, 24, 4, 5, 11, 5, 13, 18,
-		15, 19, 15, 21, 15, 18, 27, 10, 8, 30, 19, 36, 12, 7, 6, 22,
-		75, 42, 78, 5, 11, 61, 13, 6, 25, 75, 15, 49, 11, 12, 12, 11,
-		9, 18, 9, 15, 16, 12, 12, 21, 13, 14, 10, 24, 19, 39, 10, 13,
-		62, 37, 18, 28, 8, 14, 14, 29, 23, 15, 17, 17, 23, 13, 12, 12,
-		17, 38, 85, 28, 9, 10, 9, 19, 6, 7, 7, 16, 14, 14, 18, 22,
-		32, 29, 28, 37, 31, 29, 29, 34, 34, 31, 16, 29, 17, 23, 28, 29,
-		23, 18, 16, 15, 22, 23, 19, 12, 11, 13, 16, 17, 7, 37, 16, 53,
-		77, 48, 12, 9, 12, 14, 18, 7, 10, 13, 204, 16, 25, 58, 29, 15,
-		13, 3, 7, 6, 8, 51, 13, 31, 8, 31, 12, 2, 12, 7, 8, 12,
-		14, 21, 29, 14, 6, 15, 116, 32, 19, 18, 12, 16, 37, 58, 65, 50,
-		61, 60, 84, 14, 81, 14, 18, 17, 12, 13, 25, 63, 7, 11, 16, 9,
-		17, 36, 23, 31, 26, 34, 42, 23, 5, 40, 13, 28, 22, 30, 4, 7,
-		14, 17, 6, 19, 17, 8, 13, 25, 12, 15, 13, 13, 18, 15, 15, 22,
-		6, 38, 46, 4, 5, 16, 12, 15, 29, 44, 10, 22, 76, 25, 5, 15,
-		7, 20, 8, 27, 21, 40, 2, 13, 15, 15, 14, 39, 17, 13, 23, 14,
-		9, 21, 12, 11, 7, 9, 13, 32, 43, 35, 12, 15, 19, 11, 18, 15,
-		58, 55, 33, 38, 42, 11, 9, 9, 16, 17, 16, 7, 11, 50, 50, 57,
-		31, 47, 37, 55, 18, 17, 6, 12, 16, 18, 72, 19, 6, 15, 7, 3,
-		2, 4, 8, 7, 3, 6, 4, 10, 7, 5, 10, 21, 28, 11, 14, 16,
-		21, 25, 13, 12, 20, 15, 11, 10, 12, 28, 42, 61, 64, 14, 11, 15,
-		11, 11, 13, 15, 10, 11, 12, 20, 20, 15, 15, 13, 18, 6, 4, 18,
-		11, 19, 13, 24, 59, 68, 13, 33, 88, 100, 39, 67, 63, 61, 47, 51,
-		64, 59, 72, 62, 43, 74, 57, 53, 38, 88, 113, 109, 70, 111, 107, 59,
-		76, 63, 79, 47, 11, 15, 12, 11, 15, 34, 57, 37, 41, 46, 52, 36,
-		32, 45, 63, 60, 56, 28, 15, 9, 25, 13, 27, 22, 21, 21, 5, 7,
-		18, 9, 15, 12, 25, 8, 10, 9, 10, 8, 5, 5, 34, 79, 12, 16,
-		14, 25, 17, 9, 12, 11, 32, 96, 13, 16, 21, 18, 19, 40, 14, 16,
-		16, 20, 55, 16, 15, 40, 40, 45, 55, 13, 4, 7, 24, 16, 11, 12,
-		6, 5, 109, 12, 20, 30, 39, 4, 9, 3, 5, 6, 11, 6, 7, 9,
-		14, 12, 25, 23, 14, 21, 20, 10, 15, 9, 26, 4, 20, 13, 7, 6,
-		10, 17, 31, 18, 21, 20, 7, 10, 50, 20, 14, 13, 12, 23, 14, 10,
-		7, 14, 64, 6, 23, 13, 13, 16, 15, 7, 10, 5, 5, 10, 6, 5,
-		4, 16, 9, 30, 75, 15, 15, 21, 113, 16, 23, 20, 4, 4, 11, 30,
-		84, 32, 82, 24, 86, 25, 95, 27, 86, 19, 4, 26, 20, 15, 12, 70,
-		6, 11, 11, 23, 19, 18, 21, 19, 14, 8, 20, 13, 12, 12, 14, 18,
-		13, 11, 24, 19, 7, 20, 126, 4, 24, 5, 13, 23, 40, 28, 16, 54,
-		7, 40, 22, 15, 7, 6, 5, 9, 11, 16, 16, 16, 42, 40, 36, 18,
-		41, 22, 15, 12, 73, 85, 90, 60, 11, 233, 7, 10, 11, 16, 13, 11,
-		28, 36, 22, 23, 9, 11, 9, 7, 38, 5, 43, 47, 37, 73, 39, 12,
-		90, 85, 29, 179, 12, 11, 11, 6, 8, 7, 12, 8, 29, 16, 7, 15,
-		9, 7, 6, 12, 80, 53, 14, 17, 18, 14, 12, 12, 10, 27, 32, 51,
-		74, 31, 32, 12, 32, 34, 11, 28, 31, 6, 49, 65, 44, 61, 59, 40,
-		45, 22, 7, 14, 28, 17, 21, 6, 7, 11, 20, 7, 8, 18, 13, 7,
-		12, 5, 4, 5, 6, 4, 10, 9, 11, 14, 12, 18, 9, 16, 8, 14,
-		9, 21, 5, 15, 19, 12, 12, 17, 7, 28, 15, 14, 5, 14, 12, 6,
-		5, 4, 4, 6, 6, 6, 5, 4, 16, 6, 7, 11, 16, 18, 12, 19,
-		19, 11, 12, 16, 19, 46, 12, 4, 18, 20, 8, 8, 14, 12, 14, 14,
-		7, 11, 20, 9, 14, 6, 11, 9, 11, 9, 10, 7, 3, 13, 8, 5,
-		11, 5, 11, 8, 8, 16, 10, 9, 12, 13, 11, 20, 7, 17, 18, 21,
-		17, 13, 12, 7, 16, 12, 10, 9, 11, 12, 15, 19, 13, 23, 16, 16,
-		19, 42, 51, 16, 23, 55, 46, 59, 54, 51, 47, 18, 12, 15, 12, 19,
-		22, 55, 77, 54, 56, 67, 15, 17, 6, 21, 6, 17, 6, 13, 16, 10,
-		19, 12, 21, 8, 17, 18, 17, 13, 25, 19, 4, 4, 4, 14, 59, 21,
-		12, 35, 38, 45, 10, 17, 49, 21, 26, 25, 23, 20, 33, 47, 24, 44,
-		50, 10, 8, 9, 16, 17, 23, 7, 95, 22, 13, 9, 22, 33, 20, 60,
-		27, 19, 9, 15, 5, 44, 15, 14, 48, 35, 27, 24, 64, 30, 43, 40,
-		19, 20, 25, 39, 13, 31, 19, 14, 19, 10, 14, 13, 52, 25, 67, 26,
-		26, 34, 19, 30, 22, 23, 11, 11, 88, 29, 61, 20, 14, 98, 71, 26,
-		24, 101, 67, 113, 23, 6, 41, 43, 27, 30, 72, 84, 47, 136, 17, 121,
-		111, 9, 15, 16, 13, 36, 24, 7, 9, 6, 7, 13, 9, 14, 10, 12,
-		24, 20, 30, 44, 27, 106, 24, 53, 16, 72, 25, 84, 23, 54, 24, 62,
-		18, 117, 25, 45, 25, 52, 25, 22, 25, 45, 34, 71, 28, 62, 28, 22,
-		96, 17, 26, 50, 22, 70, 36, 63, 27, 25, 55, 51, 20, 43, 23, 26,
-		26, 24, 28, 46, 22, 67, 40, 75, 36, 52, 23, 34, 28, 37, 28, 18,
-		19, 14, 67, 38, 15, 39, 28, 58, 18, 29, 38, 25, 16, 30, 44, 43,
-		51, 18, 57, 25, 25, 42, 27, 38, 25, 49, 29, 46, 31, 20, 64, 22,
-		55, 56, 59, 43, 19, 21, 21, 20, 17, 55, 73, 41, 48, 52, 47, 63,
-		25, 17, 27, 24, 67, 35, 34, 28, 28, 30, 30, 30, 33, 36, 13, 21,
-		18, 19, 42, 24, 73, 80, 84, 68, 60, 64, 44, 16, 48, 47, 43, 56,
-		39, 54, 47, 28, 64, 62, 45, 64, 51, 46, 49, 45, 47, 41, 46, 14,
-		3, 10, 8, 84, 96, 64, 62, 61, 23, 168, 125, 124, 81, 10, 31, 11,
-		27, 12, 15, 35, 10, 9, 17, 18, 14, 9, 21, 36, 78, 78, 76, 57,
-		48, 10, 15, 41, 18, 3, 17, 10, 8, 7, 6, 31, 44, 9, 35,
-	})
+// textsEn are the messages without arguments in en, one a line.
+var textsEn = i18n.NewTextLines(`
+Upload
+Queued for upload
+Remove attachment
+Latency
+Force relay
+Upgrade to Pro
+Force relay for this device?
+This device will only connect through a relay. If no relay is available, the connection will fail. Switching may briefly interrupt the connection.
+Force relay
+Restore automatic selection?
+Prefer a local network connection. Otherwise, use the lower-latency direct or relay path. Switching modes may briefly interrupt the connection.
+Switch to automatic
+Connection status
+Remote device
+End-to-end encrypted
+Reconnect
+Connecting to device…
+Download
+Trying to reconnect…
+A device is connected to this computer.
+Device online
+Connected
+Offline
+Online
+Connecting
+No connected controllers
+Edit
+Retry
+This device
+Local
+Remote access
+Controlled devices
+Connection code
+QR code unavailable
+Enlarge QR code
+Use + to add a device
+Scan to connect
+Use a pairing code
+Sign in to see your devices
+Add device
+Sessions
+Your sessions will appear here
+Loading sessions…
+Sessions are temporarily unavailable
+View details
+Install
+Set up
+Read-only conversation
+Messages still sync. Retry when this conversation can accept messages here.
+Open in another app
+Retry
+Branch chat
+Check the session list to see whether the branch was created.
+Connecting…
+Saving
+Use this Agent in Goswarm
+Finish installation and sign-in in the Agent, then check its settings here.
+Restart backend
+Running tasks on this backend may be interrupted.
+Setup guide
+Hide sidebar
+Show sidebar
+New session
+List view
+Keyboard shortcuts
+Workspace
+Command palette
+Previous session
+Next session
+Model picker
+Cycle thinking effort
+Image preview
+Previous image
+Next image
+Restore default shortcut
+Reset all shortcuts
+Click a shortcut and press the new keys
+Press keys
+Esc to cancel
+Choose another combination to avoid typing or system conflicts
+Couldn’t save shortcuts. Try again.
+Search my messages
+Search commands, sessions and projects
+Settings
+Loading models
+Move folder up
+Waiting for device connection
+Checking session access
+Preparing draft
+Check attachments
+Agent unavailable
+Queue for the next turn
+Send directly
+Add to queue
+Resume queue
+Remove from queue
+Resume or clear pending messages first
+The agent didn’t confirm the selected permissions. Your message hasn’t been sent.
+Waiting for the current turn
+Flat list
+By project
+By device
+By device and Agent
+Pinned
+Working
+Sort by
+Recently updated
+Newest created
+Oldest created
+Connect a computer
+Set up the desktop app
+Install Goswarm on your computer
+Sign in with the same account
+Your sessions will sync here
+Use the same account to sync sessions
+Try Codex, Claude Code and more
+Access your existing sessions
+Check sign-in and permissions
+Open Settings → Agent Management
+Start typing. You can choose a project below the message box.
+Enter the code on your computer
+Computer offline
+Open Goswarm on your computer
+Connection failed
+View connection details
+Reconnecting · View details
+Check devices and connections
+Couldn’t load devices
+Open download page
+Install an Agent
+Enable an Agent
+Enable a desktop Agent
+All sessions are pinned
+Completed · unread
+All sessions
+Pin session
+Unpin session
+Untitled session
+Waiting for input
+Running
+Device offline · status pending sync
+Execution device
+Working directory (absolute path on execution device)
+No Agent on this device can create sessions. Enable one on that device first.
+Connect a device and select a ready Agent first.
+Close dialog
+Connected
+Disconnected
+Device offline
+Connection details
+Connect
+Disconnect
+Remove device
+This device registered again. Clearing permanently deletes the old pairing, cached messages and attachments, and unsent drafts on this controller. The current connection and sessions on the host are kept.
+Clear old record
+Old device record cleared
+Device status changed. Return to the list and check again.
+This device and remote access
+Filter sessions
+Close filters
+All
+Devices
+Agents
+Projects
+Select multiple options; no selection includes all.
+Clear filters
+No sessions match these filters
+Projects
+Context automatically compacted
+Work details
+", "
+Computer Use
+browser
+Ran code
+Running code
+Code execution
+Code execution failed
+Worked for less than a second
+Remove session
+Cancel
+Session removed
+Deletes this conversation and its subagent history from Claude Code on the selected computer. Cloud copies are kept.
+Also delete the original session
+Remove from Goswarm
+Delete permanently
+Delete draft
+Cannot be undone
+Removing this draft cannot be undone.
+This Agent does not support deleting the original session.
+Update Goswarm on the remote device before removing this session.
+This Agent does not support removing sessions yet.
+Finish or stop the current task before removing this session.
+Reconnect the execution device before removing this session.
+Removal outcome is unconfirmed. Refresh the directory to check; do not submit again.
+Jump to latest
+Use this device ID or QR code to connect remotely. Manage your local Agents here.
+Your device ID
+Getting connection code
+Couldn’t get a connection code. Retrying automatically.
+Access management
+Local Agents
+Manage Agents
+Detecting local Agents…
+No Agents found. Open Settings → Agent Management to add one.
+Enabled
+Not enabled
+Authorize to use
+Authorize
+Open sign-in page
+Waiting for browser authorization…
+Saving authorization…
+The authorization page expired.
+Could not save your login.
+Could not verify your Coding Plan.
+Could not reach the authorization service.
+Sign-in did not finish.
+Retry
+Could not open authorization. Try again.
+Not installed
+Unavailable on this platform
+Authorized controllers
+No authorized controllers yet.
+Home
+Copy ID
+Device QR code
+Configure service
+Enable
+Session information
+Working directory
+Terminal
+Terminal tabs
+New terminal with profile
+New terminal
+Toggle terminal
+Hide terminal
+Kill terminal
+Reconnect terminal
+Reopen terminal
+Resize terminal
+Connecting terminal…
+Exited
+Couldn’t confirm the terminal closed
+Update Goswarm on this device to use terminals
+Copy
+Paste
+Previous command
+Next command
+Save screenshot
+Could not save the screenshot
+Could not clear this device’s website data
+Select all
+Allow remote terminals
+Allow paired devices to open and use interactive terminals on this computer.
+Loading original image…
+Retry
+Refresh devices
+Account
+Settings and account
+Sign out
+Access your agents anywhere
+Connect your computer
+Couldn’t load your devices. Try again.
+or
+Pair manually
+Restore default
+Server settings
+Server address
+Leave blank to approve on your computer
+Sign in / Sign up
+Email address
+Enter verification code
+Verifying code
+Send code
+I already have a code
+Change email
+Resend code
+Sign in
+Signed in
+Not signed in
+Match this code in your browser.
+Could not open the sign-in page. Try again.
+Code expired. Please sign in again.
+Open browser
+Back to sign-in
+Scan device QR code
+Open camera
+Choose from photos
+Enter device ID
+Camera unavailable. Choose a photo or enter the device ID.
+Scan the Goswarm device QR code shown on your computer.
+Could not read the QR code image.
+No device QR code found in this image.
+This QR code is not a Goswarm device code.
+Permissions
+Read only
+Plan mode
+Ask for approval
+Auto-accept edits
+Automatic review
+Guarded
+Full access
+Read workspace files; ask before edits or commands
+Inspect code and make a plan before changing files
+Ask for approval before editing files or running commands
+Automatically accept file edits
+Automatically review actions that need approval
+Ask for confirmation on risky actions
+Run commands and edit files without asking for approval
+Allow full access?
+Allow full access
+Cancel
+Choose model
+Search models…
+No matching models
+Couldn’t load models. Check your connection and sign-in, then reopen the picker.
+No models available
+Vision
+Thinking effort
+Default
+Off
+On
+Auto
+Adaptive
+Minimal
+Low
+Medium
+High
+Extra high
+Maximum
+Ultra
+Persistent
+Permission not synced
+Search sessions, projects and messages
+My messages
+Expand matches
+Collapse matches
+Searching messages…
+Could not search messages
+More messages
+Clear search
+No matching sessions
+Search projects
+All devices
+All Agents
+Edit project
+Couldn’t load the project.
+No project in this Agent uses this folder.
+Couldn’t save the project. Check the folders and try again.
+Save unconfirmed. Reload the project before making more changes.
+Reload project
+New project
+Choose a folder
+Folder path
+Open folder
+Parent folder
+Use this folder
+New folder
+Folder name
+More folders
+No matching settings
+No matching projects
+Choose a device
+Choose an Agent
+Search Agents
+No matching Agents
+Create
+Back
+Loading folders…
+Directories
+No matching folders
+No subfolders
+Project list unavailable
+Creating a session may have succeeded. Check your sessions.
+Check the folder list to confirm whether the new folder was created.
+Agent default
+This Agent cannot start a session
+Codex blocked this request for safety reasons. Review the task and conversation context.
+Goswarm restarted before receiving the final reply. Check the actions already taken before retrying.
+The agent could not complete this turn.
+The configured API key was rejected. Check the API key on the host.
+Authentication failed. Check the agent credentials on the host.
+The model service is rate-limiting requests. Try again later.
+The model service usage limit has been reached.
+Your plan has expired. Renew it or switch accounts.
+Insufficient credits. Add credits or contact your administrator.
+Check your plan and billing status with the model provider.
+Spending limit reached. Check your budget or contact your administrator.
+This session has reached its budget. Check the session budget.
+The model service is busy. Try again later.
+Your plan does not include this model. Switch models or upgrade your plan.
+Account access is restricted. Contact the model provider.
+The conversation exceeds the model’s context limit.
+The selected model could not be found.
+The agent is still working on this conversation. Wait for it to finish, then send again.
+It is unclear whether this message reached the agent. Check the conversation on the host before sending it again.
+The connection to the agent was lost. The message was sent; check the conversation on the host for the reply.
+Your login has expired. Sign in again on the device running the agent.
+ZCode authorization expired. Open Settings → Agent Management on the device running ZCode to authorize again.
+Couldn’t reach the ZCode authorization service. Check the network connection on the device running ZCode.
+The ZCode authorization request timed out. Try again later.
+The ZCode authorization service is temporarily unavailable. Try again later.
+The agent login could not be read. Authorize again on the host.
+The account's plan is unavailable. Check it in the agent's own app on the host.
+Waiting for Codex to sync the first messages…
+Reload page
+Loading page…
+Page actions
+Web preview
+Port forwarding
+Could not open the default browser
+Open remote previews in the Goswarm desktop or mobile app
+Select the device running the service
+Connect to the device running the service
+Update Goswarm on this device to forward ports
+Stop the current forwarding to change its local port
+Stop an unused port to start another
+Connecting to the web service…
+Cannot reach the service on the remote device
+Cannot connect to the local service. Check that it’s running.
+Cannot load this page. Check the address or your connection.
+Cannot open this page. Check that the file still exists.
+"Could not forward the port: "
+Open in browser
+Copy link
+"Could not load the page: "
+Close preview
+Could not load shared ports
+Remote port, e.g. 3000
+Local port, e.g. 3000
+Local port (optional)
+Share
+Forward
+Copy local address
+Open page
+Stop forwarding
+Stop sharing
+Open service from message
+No ports
+Forwarding
+Available
+Local port
+Add port
+Ports
+Close
+Automatically forward web services
+Allow paired devices to open web services on this device’s loopback interface
+Message link
+Shared by device
+Added manually
+More conversation actions
+Device connection
+Downloads
+Manage cache
+Clear cache
+Clear the cache for all devices?
+Clear attachment previews and partial downloads stored on this controller. Saved files are kept.
+Cache cleared
+Hide web preview
+Return to web preview
+Resize web preview
+Interactive preview
+Preview unavailable on the source device
+Phone viewport
+Desktop viewport
+Open full screen
+Drop to attach files
+This conversation can’t accept attachments right now.
+Getting image…
+Getting file…
+Couldn’t retrieve the file. Try again.
+This image is unavailable on the device.
+This file can’t be previewed on the device.
+This file isn’t available for download on the device.
+Download file
+Back
+Forward
+Press Back again to exit
+Diff unavailable
+Select code
+Back to diff
+Before
+After
+Continue in a new session in this working directory. Your next message will include recent conversation text.
+Switch Agent
+Earlier conversation
+Earlier messages were omitted.
+Could not read the source conversation.
+User
+Assistant
+Pin
+Unpin
+Rename
+Create fork
+Remove
+Move up
+Move down
+Rename session
+Fork session
+Fork in current directory
+Fork with another Agent
+Open in Finder
+Open in File Explorer
+Open in file manager
+Session ID
+Copy session ID
+Copy path
+Could not open this folder
+Save
+Restore preview size
+Markdown view
+Preview
+Source
+Split view
+More file actions
+What would you like to work on?
+Write a message…
+Set as default device
+Clear default device
+Default
+Use folder
+This device is unavailable. Select another device.
+Opening workspace…
+Choose project
+Set up Agents
+Send message
+Project name (optional)
+Source folders
+Add folder
+Primary
+Set as primary
+Project status is unconfirmed. Reopen the project list to check.
+Device
+Use primary folder name
+Choose folder
+Switch images
+Exit full screen
+Search settings
+General
+Connection
+Check for updates
+Checking for updates…
+Goswarm is up to date
+This build doesn’t support in-app updates.
+Check for updates in your app store.
+Couldn’t check for updates. Try again.
+Update
+What’s new
+No release notes available.
+Restart automatically after updating
+Restarting may interrupt running tasks.
+Hide
+Installing update…
+Installer opened
+Update ready
+Restart now
+Installs on quit
+The update will be installed when you quit Goswarm.
+Downloading update
+Confirm installation in the system installer after downloading.
+Download failed. Try again.
+Installation failed. Try again.
+Preview update flow
+End preview
+Preview only. No files will be downloaded and Goswarm won’t restart.
+Preview complete
+"- Check for updates in Settings → About.\n- Track the download from the sidebar."
+About
+Theme
+Appearance
+System
+Light
+Dark
+Agent Management
+Add Agent
+Manage Agents on your computer
+On the host computer, open Goswarm and go to Settings → Agent Management.
+No local Agents
+Access password
+Background connection
+If the connection drops when the screen locks, allow Goswarm to run in the background in system battery settings.
+Connect a device
+Replay the feature tour
+Goswarm feature tour
+Back
+Next
+Get started
+Manage agents across computers
+Connect Mac and Windows devices to track progress and resume chats from the sidebar.
+Keep work moving from your phone
+Connect your phone to check progress, reply, and approve actions on your computer.
+Team up across computers
+With Swarm, your lead agent shares tasks across devices and collects the results here.
+Put two computers to work
+Use Device Link to send a project from Mac to Windows, build it there, and get the result back.
+Send when your quota resets
+Write your message, select the clock in the chat box, and confirm to send it at reset.
+Usage limit reached
+Sent
+Add a Forgot password link
+Build a sign-in page
+Preparing tests
+Project sent
+Couldn’t save your preference. The tour may appear again at startup.
+Design
+Development
+Login tests
+Improve the form layout
+Run the login tests
+Sign-in page ready
+Input spacing updated
+All 12 tests passed
+Run the tests?
+Approved
+Waiting for approval
+Running tests
+Send project
+Remote build
+Build complete
+Installer received
+Documentation
+Source code
+Your agents, everywhere.
+Agent configuration
+Install
+Configuration (JSON)
+Install and sign in to the CLI first. Changes take effect after restarting Goswarm. Environment variables stay on this device.
+Save
+Open in built-in browser
+Usage
+No plan usage available
+Usage unavailable. Reopen this panel to try again.
+Couldn’t refresh all plans
+Refreshing usage
+Device or Agent unavailable. Showing the last reading.
+-
+Reset time
+Too many requests. Try again later.
+No usage data reported
+Remaining quota
+Monthly
+Weekly
+Limit
+Reset due
+Device Link
+Output truncated
+SHA-256 verified
+SHA-256 mismatch
+File exists or destination is inaccessible
+Device Link is off on the other computer
+Update Goswarm on the other computer
+Result unconfirmed
+Check the destination before trying again
+Couldn’t run command
+Transfer failed
+Verifying…
+Allow paired devices to run commands and transfer files on this computer.
+This device will be able to use agents, run commands and transfer files on this computer until you revoke access.
+This device will be able to use agents and open a terminal on this computer until you revoke access.
+This device will be able to use agents on this computer until you revoke access.
+Agent Swarm
+Let programs running as you send tasks to local and connected devices. Delegated sessions inherit the parent’s permissions, including full access, or use a more restricted mode if needed. Results return directly to the parent chat.
+Members
+New Member
+Edit Member
+Duplicate Member
+Delete Member
+Member name
+Role instructions (optional)
+Type # in a chat to select a member.
+Give each Agent a role
+Agent Swarm permissions
+Main chat
+Code review
+Run tests
+Results
+Turn on Agent Swarm to select members.
+Model
+Enter a name and select an available Agent.
+Use 80 characters or fewer for the member name.
+Keep role instructions within 16 KiB.
+This member changed or was deleted. Close the editor and select it again.
+A member with this name already exists.
+More actions
+Some Skill files could not be updated. Check for existing files or restricted permissions.
+Couldn’t start the local connection. Check permissions and other running instances.
+Quit while tasks are running?
+Quitting may interrupt commands, file transfers and local Agent tasks or prevent results from reaching the parent chat. Close the window to keep Goswarm running in the background.
+Keep Running
+Quit Anyway
+Agent tasks
+Queued
+Starting
+Blocked
+Start failed
+Stopping
+Task dependencies unavailable
+Return to parent
+Running
+Review approval
+Completed
+Stopped
+Failed
+Reconnecting
+Access denied. Check your account, then reopen this panel.
+Usage unavailable with this version or sign-in method
+Add to message
+Files and folders
+Agents and devices
+Skills and MCP
+Attach files
+Searching…
+No matches
+Couldn’t load suggestions
+Choose a working directory first
+Showing partial results. Type to narrow the search.
+The workspace or Agent changed. Remove or replace the affected references.
+No connection from session host
+Start from the member’s device
+Disconnected
+No skills or MCP tools available
+No collaboration targets available
+This device
+Files stay in this workspace
+You can add up to 64 references
+Recent
+Couldn’t check your remaining usage. Try again.
+You’ve reached your usage limit. The reset time is unavailable.
+Couldn’t schedule this message. Try again.
+Scheduling is unconfirmed. Check your pending messages first.
+Cancellation is unconfirmed. Refresh your pending messages.
+Your draft or model changed. Send again.
+Your account changed. Confirm the send again.
+Send when quota resets
+Confirm
+Checking usage
+Send when your limit resets?
+Scheduled message
+Cancel scheduled send
+Cancel
+Sending
+Send failed
+Delivery unconfirmed
+Dismiss
+Language
+Interface language
+Follow system
+English
+Accent color
+Green
+Blue
+Amber
+Violet
+Rose
+Monochrome
+Font size
+Small (90%)
+Default (100%)
+Large (110%)
+Extra large (125%)
+Code font
+System monospace
+Behavior
+Default device
+Automatic
+Send message shortcut
+Enter
+Launch at login
+When closing window
+Hide to tray
+Quit Goswarm
+Keep screen awake
+Storage
+Preview and attachment cache
+No cached files
+Calculating…
+Clear
+Version copied
+Copy version
+Cancel
+Close
+Done
+Save
+Got it
+Remove
+Submit
+Allow
+Deny
+Copied
+Dismiss
+Thinking…
+Thinking summary
+Goswarm · Running
+Show
+Quit
+Refresh sessions
+Refreshing sessions
+Device offline. Reconnect to refresh sessions.
+Switch theme
+Help
+Vertical scrollbar
+Horizontal scrollbar
+Minimize
+Maximize
+Restore window
+Close window
+Unnamed device
+Android device
+Browser
+Web browser
+No working directory
+Read file
+List directory
+Search
+Run command
+Edit file
+Delete file
+Move file
+Browse web
+Browser
+App
+Fetch content
+Subagent
+Image
+Update plan
+Think
+Switch mode
+Run tool
+Activity
+Action completed
+Running…
+Copy code
+Unknown time
+Retry sending
+Send failed
+Delivery unconfirmed
+Message
+Send a message…
+Retry saving draft
+Retry restoring draft
+Stopping response
+Stop response
+Send message
+Sending
+Previous request
+Next request
+Allow once
+Allow all
+Run command
+Change files
+Requested input
+Submitting approval
+Submitting…
+Agent requests approval
+Updating setting
+Loading messages
+Loading messages…
+Connection lost. Couldn’t load messages.
+Couldn’t save local history for this conversation
+Syncing messages
+"Couldn’t save draft: "
+Send outcome unconfirmed. Will sync after reconnecting.
+Message pagination did not advance. Try again.
+Earlier messages aren’t cached yet. Connect to load them.
+Earlier message pagination did not advance. Try again.
+Message position changed. Refresh the conversation.
+History pagination boundary changed. Try again.
+Attachment message
+User message
+Jump to message
+Edit message
+Edit queued message
+Edit scheduled message
+Couldn’t save changes. Check the queue and try again.
+This message changed or is no longer waiting. Copy your edits before closing.
+Keep the original file and member references in place.
+Save not confirmed. Check the queue before trying again.
+Couldn’t load this message. Check whether it’s still scheduled.
+Queued messages
+Preparing to send
+Paused
+Awaiting confirmation
+Queued
+Queued · Syncing
+Queued
+Close preview
+Image attachment
+Attachment
+View queued message
+Not answered
+Questions and answers
+Question
+Previous question
+Skip all questions
+Confirming answer
+Custom answer
+Or type another answer…
+Type your answer…
+Skip
+Next
+Send
+Agent question
+Up to 16 attachments per message, 50 MB each, 100 MB total.
+Select a regular file
+Preview text
+Only regular files can be previewed
+This file can’t be displayed as text
+UTF-8 text files up to 8 MiB can be previewed
+Loading…
+Image unavailable
+This Agent doesn’t support this attachment type
+Invalid upload offset
+Upload verification failed
+Image preview unavailable
+Invalid attachment size
+Invalid preview size
+Attachment integrity check failed
+Not enough attachment storage space on the host
+Attachment exceeds 50 MB
+Attachment source file not found on the host
+The host can’t provide this attachment right now
+Copy image
+Download
+Downloads
+No downloads yet
+Download progress
+Default download folder
+Restore default
+Internal storage
+External storage
+Documents
+Save as
+Couldn’t save the download folder setting. The selected folder will be used for this session.
+Choose download folder
+Download here
+Open file
+Remove download record
+Couldn’t open containing folder
+Couldn’t open file
+Can’t save to this folder. Choose a download folder again.
+Choosing download folder…
+Waiting to download
+Saving…
+Sent to browser
+Saved
+Download interrupted, retrying automatically
+Download failed
+Downloading…
+Too many files with the same name in this folder
+No app installed can open this file
+Attachment transfer changed
+Invalid attachment chunk
+Image clipboard requires browser support and a secure connection
+Image dimensions are too large
+System clipboard didn’t accept this image
+Image dimensions exceed supported limits
+Image exceeds 50 MB
+Toggle image toolbar
+Unrecognized image format
+Attachment source file no longer exists
+Loading image
+Only local files can be dropped
+Full screen preview
+Download image
+Close image preview
+Next image
+Previous image
+Image preview
+Agent configuration saved. Restart Goswarm to apply.
+How to continue this chat
+Goswarm won’t resend your message automatically.
+Service URL (HTTP / HTTPS)
+Access password (optional)
+Enter an HTTP or HTTPS service URL
+Set access password
+Access password (8–72 bytes)
+Local service settings
+Account and device sync
+Service URL
+Device name
+Use a local network connection first. Otherwise, choose the faster direct or encrypted relay path.
+Scan to connect this computer
+Scanning still requires host approval or the access password.
+Copy connection info
+Remove device?
+Delete the saved pairing identity, cached messages, attachments and unsent drafts for this device.
+Request in progress. Closing won’t cancel what was already submitted.
+Connection request expired
+Requesting remote access
+This request expired or was withdrawn. Start a new connection from the requesting device.
+First connection requires local approval. Setting a password allows automatic approval with the correct password.
+Disable password access
+Revoke
+Device did not return a working directory
+Agent did not confirm the project directory
+Enter a service port or URL
+Action couldn’t be completed
+The conversation changed. Check the latest messages and try again.
+The request didn’t return in time. Verify the outcome before retrying.
+Couldn’t complete the action right now. Check the device connection and try again.
+this computer
+the host computer
+Close the chat in the app, terminal, or editor where it’s open.
+Return to the original chat in Goswarm and try again.
+Reconnect
+Resync messages
+View setup steps
+Error details
+Keeping background connection active
+Connecting to devices…
+Running
+Completed
+Failed
+Stopped
+Agent session
+Connected
+Device offline
+Connecting
+Disconnected
+Online · Tap to connect
+Presence unavailable
+Connected · Negotiating route
+Connecting to service and verifying identity
+Sign-in required by service
+Sign in and link your account on the host computer in Goswarm, or use an account-free self-hosted service.
+Host computer is offline
+Make sure the computer is online and Goswarm is open.
+Device not found
+Check the pairing code and make sure Goswarm is running on the computer.
+Connection not authorized
+Check the access password or approve the connection on the host computer in Goswarm.
+Relay connection failed
+Switch networks or turn off Force relay and try again.
+Can’t connect directly
+Try another network or connect both devices to the same Wi-Fi.
+Approval timed out
+Check whether Goswarm on the host computer received the request and approve it, or connect using the access password.
+Can’t connect right now
+Check your internet connection and try again.
+Connection not authorized
+Make sure you have permission to access this device.
+Can’t connect right now
+Try again in a moment.
+Can’t connect right now
+Check your connection or try another network.
+Connection verification incomplete
+Check whether the host computer is still online or try another network.
+Couldn’t connect to device
+Confirm Goswarm is running on the host computer and try again.
+Controller identity verified
+Looking up host device
+Host device is offline. Confirm Goswarm is running on the computer and connected to the service.
+Host device found
+Invalid device information
+Already connecting to this device or client closed
+QR public key mismatch
+Automatic reconnect paused or authorization expired. Connect manually.
+Device identity changed. Pair again.
+Account device authorization unavailable or auto-connect paused
+Account device link removed
+Waiting for host approval
+Approve this connection in Goswarm on the host computer
+Waiting for host computer to verify access password
+Connection cancelled
+Host denied authorization or wrong password
+Host approval timed out
+Invalid host authorization
+Device authorization ready
+Device pairing not found
+Resuming existing connection
+Reusing device pairing and route configuration
+Select a remote device
+Device is connecting or already connected. Refresh the device list.
+Device offline. Reconnect and try again.
+Device offline: keeping local sessions. Sync will retry after reconnecting.
+Browser supports remote control only
+Attachment exceeds cache limit or has invalid format
+Browser storage is full
+Service URL must use HTTP or HTTPS
+Invalid authorization bundle
+Invalid or unsafe pairing information
+Opening signaling connection
+Signaling endpoint
+Signaling connected
+Relay endpoint
+This service doesn’t grant relay access. Try a direct connection.
+Starting encrypted handshake with host
+Connection lost
+End-to-end encrypted handshake complete
+Verified device pairing keys
+Checking available connections
+WebRTC STUN server
+WebRTC probe couldn’t start
+WebRTC unavailable in this environment
+Verifying device response
+Device connected
+Relay device identity mismatch
+Preparing backup relay channel in background
+Running in parallel with direct negotiation
+Backup relay unavailable, continuing direct attempt
+Backup relay ready
+The encrypted relay is ready for testing.
+Backup relay disconnected
+Relay heartbeat timed out
+No relay control frame received within 85s
+Relay heartbeat send failed
+Service connection not ready, retrying
+Invalid service handshake
+All data paths unavailable, recovering connection
+Signaling heartbeat timed out
+No signaling control frame received within 85s
+Signaling heartbeat send failed
+Handshake incomplete
+Direct connection failed and service didn’t grant relay access
+Signaling disconnected
+Signaling unavailable, keeping active direct connection
+Traffic continues over the established encrypted channel
+Protocol version mismatch. Update both controller and host.
+Current encrypted RPC protocol is version 1
+Invalid frame chunk
+Too many frame chunks
+Frame chunk too large
+Duplicate request ID
+Request too large
+Message history exceeds 16 MiB. Narrow the query range.
+Device read made no progress for 30 seconds and was cancelled. Try again.
+Connection lost. Reconnect and try again.
+Connection lost. Command outcome is unconfirmed.
+Connection authorization needs renewal, reconnecting
+Reusing device pairing without signing in again
+Connection authorization needs renewal. Retry once reconnected.
+Invalid snapshot response
+Connection closed
+Direct channel disconnected
+Browser operation failed
+Couldn’t create WebRTC in this environment, continuing with relay
+STUN server returned public mapping
+Discovered WebRTC direct candidate
+Verifying WebRTC direct path
+WebRTC direct path recovered
+Reusing encrypted data channel
+WebRTC direct path unavailable
+WebRTC direct path established
+End-to-end encrypted data channel
+WebRTC data channel closed or failed
+WebRTC closed
+Invalid ICE candidate
+WebRTC send failed
+WebRTC disconnected
+WebRTC send timed out; outcome unconfirmed
+Verified connection path
+Connection timed out. Check your network or proxy settings and try again.
+Couldn’t reach the server. Check your network or server address and try again.
+Secure connection failed. Check your device clock or network settings and try again.
+Couldn’t reach the device. Check that it’s online and try again.
+Network connection failed. Check your network and try again.
+The server is temporarily unavailable. Please try again shortly.
+Too many attempts. Please try again shortly.
+Action canceled.
+Invalid request. Check your input and try again.
+Authentication failed. Sign in again and retry.
+This server doesn’t support this feature.
+Permission denied. Check your permissions and try again.
+The file or folder couldn’t be found.
+Not enough storage space. Free up space and try again.
+Something went wrong. Please try again shortly.
+Enter a valid email address.
+The code is incorrect or expired. Check it or request a new one.
+Incorrect email or password. Check your details and try again.
+Email sign-in isn’t enabled on this server.
+Couldn’t send the verification code. Please try again shortly.
+This sign-in method isn’t enabled on this server.
+This server doesn’t support account sign-in.
+This device is already linked to another account.
+Device credentials expired. Please try again.
+This account has reached its host device limit.
+Sign-in failed. Please try again shortly.
+Couldn’t sign out. Please try again shortly.
+Remote control
+Off
+Restricted
+At limit
+You've reached your device limit. Turn off remote control on another computer first.
+You've reached your device limit. Turn off remote control on another computer or upgrade to Pro.
+Use an encrypted relay when it’s faster or a direct connection is unavailable.
+See the device limit and connection options included with Pro.
+Remote control can only be turned back on from this computer.
+Turn off remote control
+Incoming connections will close. The computer stays signed in and no longer counts toward your plan limit. Remote control can only be turned back on from that computer.
+Remote control will no longer turn on automatically for this computer. Local Agents and outgoing connections will still work.
+You've reached your plan's limit for remote control. Access will turn on automatically when the count drops below the limit.
+Sign in to the same account on the remote computer to use its relay access.
+Relay is unavailable for this computer. Upgrade to Pro or turn off Force relay and try again.
+Try another network or use Pro to connect through an encrypted relay on this one.
+View plans
+Remote control settings updated
+Redeem Code
+Extend with a one-time pass
+Current plan
+Confirm upgrade
+Your new plan starts after payment.
+Plan price
+Promotion
+Previous discount
+Unused time credit
+Due at renewal
+Due today
+Couldn’t update plan details. Reopen plans to try again.
+Upgrade price unavailable. Reopen plans to try again.
+This price has expired. Confirm the updated price to continue.
+Your new plan starts after payment. Unused time on your current plan is saved.
+Your new plan starts after payment. Your previous subscription will not renew.
+When your new plan ends, any remaining access on your previous plan resumes.
+Renewal is less than an hour away. Upgrade after renewal.
+Choose auto-renewal to upgrade your subscription
+View plans
+Available plans
+Available after your current plan expires
+No expiry date set
+Plans and billing
+Auto-renew
+One-time
+Monthly
+Yearly
+/ 1 month
+/ 1 year
+Manage subscription and billing
+Could not open plans and billing. Try again.
+Benefits
+Included in all plans
+Free
+Included
+Not included
+/ mo
+/ yr
+/ first month
+/ first year
+Renews monthly
+Renews yearly
+No auto-renewal
+Purchases are currently unavailable
+Token usage
+All devices
+Today
+Last 7 days
+Last 30 days
+Daily usage
+Last 52 weeks
+Previous day
+Next day
+Input
+Output
+Cache
+Cache hit rate
+Hit rate
+Cache reads
+Cache writes
+Agent
+Model
+Device
+Session
+Unknown model
+No usage recorded for this period
+Usage unavailable
+Some usage records could not be read
+Update Goswarm on this computer to include its usage
+Usage unavailable. Reopen the Usage panel to retry.
+Sync failed. Totals include the last synced usage
+Reading usage…
+Allow usage sharing on the computer in Remote access.
+Share token usage
+Allow manually paired devices to see usage across this computer’s Agents.
+Show more
+`)
 
-// textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("上传等待上传移除附件延迟强制中继升级 Pro开启强制中继？这台设备将只通过中继连接。如果没有可用的中继，将无法连接。切换时连接可能短暂中断。强制中继恢复自动选择？优先直连，直连失败时尝试可用的中继。切换时连接可能短暂中断。恢复自动选择连接状态被控设备端到端加密重新连接正在连接设备…下载正在尝试恢复连接…有设备正在远程访问本机。设备在线已连接离线在线连接中暂无接入的控制端修改重试本机本地远程访问控制列表连接码二维码暂不可用放大二维码点 + 添加设备扫码连接配对码连接登录以查看账号中的设备添加设备会话会话会显示在这里正在加载会话…暂时无法获取会话查看详情去安装去配置会话当前只读消息仍会同步。恢复写入后，可以在这里继续对话。请在 Claude Desktop 查看是否需要确认。这里只能查看 Cowork 历史。请在 Claude Desktop 中继续对话。重试创建聊天分支分支创建结果待确认，请查看会话列表。连接中…正在保存在 Goswarm 中使用此 Agent先在 Agent 中完成安装和登录，再检查此处的配置。重启后台正在此后台运行的任务可能会中断。配置指南收起侧边栏展开侧边栏新建会话列表视图快捷键工作区命令面板上一个会话下一个会话模型选择器切换思考强度图片预览上一张图片下一张图片恢复默认快捷键全部恢复默认点击键位后按下新的组合键按下组合键按 Esc 取消请使用其他组合键，避免与输入或系统操作冲突快捷键未能保存，请重试搜索我的消息搜索命令和会话设置刷新模型上移目录等待设备连接正在确认会话权限正在准备草稿请检查附件状态Agent 暂不可用加入队列，本轮结束后发送直接发送加入队列继续发送移出队列请先继续发送或移除待发送消息Agent 未确认所选权限，消息尚未发送等待本轮回复结束平铺按项目按设备按设备和 Agent置顶工作中排序最近更新最新创建最早创建连接电脑设置桌面端在电脑上安装 Goswarm登录同一个账号会话将自动同步到这里在电脑上登录同一账号即可同步会话支持 Codex、Claude Code 等启用后即可查看已有会话检查登录状态和授权设置前往「设置 → Agent 管理」选择一个项目或工作目录输入电脑上显示的连接码电脑离线请在电脑上打开 Goswarm连接失败查看连接详情正在自动重连，可查看连接详情查看设备和连接状态暂时无法获取设备打开下载页安装 Agent启用 Agent在电脑上启用 Agent会话均已置顶已完成 · 未读全部会话置顶会话取消置顶未命名会话等待处理正在执行设备离线 · 状态待同步执行设备工作目录（执行设备上的绝对路径）此设备暂无可新建会话的 Agent，请先在该设备上启用。请先连接设备并选择已就绪的 Agent关闭弹窗已连接未连接设备离线连接详情连接断开连接移除设备这台设备已重新注册。清理会永久删除本机保存的旧配对、消息和附件缓存，以及未发送的草稿。当前连接和被控端的会话会保留。清理旧记录已清理旧设备记录设备状态已变化，请返回列表重新查看。本机与远程访问筛选会话关闭筛选全部设备Agent项目支持多选，不选则包含全部。清除筛选没有符合条件的会话项目上下文已自动压缩处理过程、Computer Use浏览器已运行代码正在运行代码运行代码运行代码失败已处理不到 1 秒移除会话取消会话已移除将删除所选电脑上 Claude Code 的这条会话及其子 Agent 记录，保留云端副本。同时删除原会话从 Goswarm 移除永久删除会话删除草稿无法撤销移除此草稿后无法恢复。此 Agent 不支持删除原会话。请更新被控端的 Goswarm 后再移除会话。此 Agent 暂不支持移除会话。请先结束或停止当前任务，再移除此会话。请先重新连接执行设备，再移除此会话。移除结果尚未确认，请刷新目录核实，勿重复提交。回到最新通过设备 ID 或二维码远程连接这台电脑，也可以直接使用本机 Agent。你的设备 ID尚未登记访问授权管理本机 Agent管理 Agent正在检测本机 Agent…暂无本机 Agent，可在「设置 → Agent 管理」中添加。已启用未启用需授权使用授权打开登录页等待浏览器授权…正在保存授权…授权页面已过期。未能保存登录凭据。未能验证账号的 Coding Plan。无法连接授权服务。登录未完成。重试无法打开授权页面，请重试。未安装当前平台不支持已授权的控制端暂无已授权的控制端首页复制 ID设备二维码配置服务启用会话信息工作目录终端终端标签页选择终端类型新建终端展开或收起终端收起终端结束终端重新连接终端重新打开终端调整终端高度正在连接终端…已退出未能确认终端已关闭此设备尚不支持终端，请更新其 Goswarm复制粘贴上一条命令下一条命令保存截图截图保存失败未能清除该设备的网页数据全选允许远程终端允许已配对设备打开并操作这台电脑上的交互式终端。正在加载原图…重试刷新账号设备账号设置与账号退出登录随时接入你的 Agent连接你的电脑无法获取设备列表，请重试。或手动配对恢复默认服务器设置服务器地址不填密码，需在电脑上确认登录 / 注册邮箱地址输入验证码正在验证发送验证码已有验证码更换邮箱重新发送登录已登录未登录请在浏览器中核对授权码浏览器未打开，请重试授权码已过期，请重新登录打开浏览器返回登录扫描设备二维码打开相机从相册识别输入设备 ID相机不可用，可以从相册识别或输入设备 ID。不是有效的 Goswarm 设备二维码，请扫描电脑上的设备二维码。无法读取二维码图片没有识别到设备二维码不是 Goswarm 设备二维码权限只读计划模式请求批准自动接受编辑自动审核自主模式完全访问仅读取工作区文件，不直接写入或执行命令先检查代码并制定计划编辑文件或执行命令前请求批准自动接受文件编辑自动审核需要批准的操作遇到风险操作时询问确认直接运行命令和修改文件，无需逐次批准允许完全访问？允许完全访问取消选择模型搜索模型…没有匹配的模型模型加载失败，请检查网络和登录状态后刷新。暂无可用模型视觉思考强度默认关闭开启自动自适应最低低中高极高最高极致持续执行权限未同步搜索会话和消息我的消息展开匹配消息收起匹配消息正在搜索消息…消息搜索失败更多消息清空搜索没有匹配的会话搜索项目所有设备所有 Agent编辑项目暂时无法读取项目当前 Agent 没有使用此目录的项目项目保存失败，请检查目录后重试。未能确认保存结果，请重新读取项目后再修改。重新读取项目新建项目选择其他目录目录路径打开目录上级目录使用此目录新建文件夹文件夹名称更多目录没有匹配的设置没有匹配的项目选择设备选择 Agent搜索 Agent没有匹配的 Agent创建返回正在读取目录…目录没有匹配的目录没有子目录项目列表暂时不可用会话创建结果待确认，请查看会话列表。文件夹创建结果待确认，请查看目录列表。Agent 默认此 Agent 无法新建会话Codex 安全策略拦截了本次请求。请检查任务内容和会话上下文。执行期间 Goswarm 重启，未收到最终回复。请先检查已执行的操作，再决定是否重试。本轮执行失败。API 密钥无效，请检查被控端配置的 API 密钥。身份验证失败，请检查被控端的 Agent 登录或凭据配置。模型服务请求过于频繁，请稍后再试。模型服务的使用额度已耗尽。套餐已到期，请续费或切换账号。可用余额不足，请充值或联系管理员。请检查模型服务的套餐和账单状态。已达到支出上限，请检查预算设置或联系管理员。本次会话已达到预算上限，请检查会话预算。模型服务繁忙，请稍后再试。当前套餐不包含此模型，请切换模型或升级套餐。账号使用受限，请联系模型服务商。会话内容超出了模型的上下文限制。找不到所选模型。Agent 正在处理这个会话的另一条消息，请等待完成后再发送。无法确认这条消息是否已送达 Agent，请先在被控端的原会话中查看，再决定是否重发。与 Agent 的连接已中断。消息已经发出，请在被控端的原会话中查看回复。登录已过期，请在运行 Agent 的设备上重新登录。ZCode 授权已过期，请在运行 ZCode 的设备上打开「设置 → Agent 管理」重新授权。无法连接 ZCode 授权服务，请检查网络或稍后再试。连接 ZCode 授权服务超时，请稍后再试。ZCode 授权服务暂时不可用，请稍后再试。无法读取 Agent 的授权，请在被控端重新授权。账号的套餐当前不可用，请在被控端的 Agent 应用中确认。正在等待 Codex 同步首轮消息…刷新网页正在加载网页…网页操作网页预览端口转发无法打开默认浏览器远程网页预览需要使用 Goswarm 桌面或移动应用请选择服务所在的设备请先连接服务所在的设备请更新被控端 Goswarm 以使用端口转发请先停止现有转发，再更改本机端口请先停止闲置的端口转发正在连接网页服务…无法连接对端的网页服务无法连接本地服务，请检查服务是否已启动无法加载网页，请检查网址或网络连接无法打开网页文件，请检查文件是否存在无法建立端口转发：用浏览器打开复制链接网页加载失败：关闭预览无法读取设备共享的端口远端端口，如 3000本机端口，如 3000本机端口（可选）共享转发复制本地地址打开网页停止转发取消共享打开消息中的服务暂无端口转发中可用端口本机端口添加端口端口关闭自动转发网页端口允许已配对设备打开本机的 localhost 网页服务消息链接设备共享手动添加更多会话操作设备连接下载列表管理缓存清除缓存清除所有设备的缓存？清除当前控制端保存的附件预览和下载断点。已下载的文件会保留。缓存已清除收起网页恢复网页预览调整网页高度交互预览所在设备未提供此预览切换到手机布局切换到桌面布局全屏查看松开以添加附件当前会话暂时无法添加附件正在获取图片…正在获取文件…无法获取文件，请重试所在设备没有提供这张图片所在设备无法预览此文件所在设备没有提供此文件的下载附件下载文件后退前进再返回一次退出应用暂无差异明细选取代码返回差异修改前修改后将在当前工作目录打开新会话，首次发送时会带上最近的对话文字。切换 Agent之前的对话已省略较早的内容。无法读取原会话的消息。用户助手置顶取消置顶重命名创建分叉移除上移下移重命名会话分叉会话在当前目录创建分叉在其他 Agent 创建分叉在 Finder 中打开在文件资源管理器中打开在文件管理器中打开会话 ID复制会话 ID复制路径无法打开此目录保存还原预览大小Markdown 视图预览源码双栏更多文件操作想做点什么？输入消息…设为默认设备取消默认设备默认使用此目录当前设备不可用，请切换设备正在打开工作目录…选择项目配置 Agent发送消息项目名称（选填）项目目录添加目录主目录设为主目录项目状态待确认，请重新打开项目列表查看。设备默认使用主目录名选择目录切换图片退出全屏搜索设置通用连接关于主题外观跟随系统明亮暗黑Agent 管理添加 Agent在电脑上管理 Agent在被控电脑上打开 Goswarm，前往「设置 → Agent 管理」。暂无本机 Agent访问密码后台连接如果锁屏后断开连接，可在系统电池设置中允许 Goswarm 后台运行。连接设备重看功能演示Goswarm 功能演示上一步下一步开始使用在一个窗口管理多台电脑上的 Agent连接 Mac 和 Windows，直接从侧栏查看进度、切换会话、继续对话。离开电脑，任务照常推进连接手机后，随时查看进度、回复消息，或批准电脑上的操作。让不同电脑上的 Agent 分工协作开启协同，主 Agent 会把任务分给各台电脑上的成员，再把结果汇总到当前会话。让两台电脑一起工作用设备互联把项目从 Mac 发到 Windows，在远端构建，再取回结果。额度用完了，预约重置后发送写好消息，点击输入框右侧的时钟。确认后，消息会在额度重置时自动发出。额度已用尽已发送再加个忘记密码入口帮我开发一个登录页面准备运行测试项目已发送未能保存偏好，下次启动时可能会再次显示演示。界面设计页面开发登录测试优化一下表单布局跑一下登录测试登录页面已完成已调整输入框间距12 项测试全部通过允许运行测试？已批准等待授权正在运行测试发送项目远程构建构建完成已收到安装包使用文档开源项目你的 Agent，随处连接。Agent 配置安装配置（JSON）请先安装并登录对应的 CLI。环境变量仅保存在本机，重启 Goswarm 后配置生效。保存在内置浏览器打开使用量刷新使用量暂无可查看的套餐用量暂时无法获取额度，请刷新重试部分套餐未能刷新正在刷新额度设备或 Agent 暂不可用，显示上次记录暂无数据请求过于频繁，请稍后刷新暂未提供额度数据剩余额度每月每周额度待更新设备互联输出已截断SHA-256 已校验SHA-256 校验失败文件已存在或无法访问目标位置对方未开启设备互联请更新对方电脑上的 Goswarm结果未确认请先在目标设备上确认结果，再决定是否重试无法运行命令文件传输失败正在校验…允许已配对设备在这台电脑上执行命令、收发文件。允许对方访问这台电脑上的 Agent、执行命令和收发文件。允许后，对方可以访问 Agent，并在这台电脑上打开交互式终端。请求访问这台电脑上的 Agent。Agent 协同允许当前用户的本机程序向本机和已连接设备发送任务。子会话继承主会话权限（含完全访问），不支持时自动降级。结果直接返回主会话。成员新建成员编辑成员复制成员删除成员成员名称职责说明（可选）在对话中输入 # 选择成员让多个 Agent 分工协作协同权限主会话代码审查回归测试汇总结果开启协同后即可选择成员模型填写名称并选择可用的 Agent成员名称不能超过 80 个字符职责说明不能超过 16 KiB成员已更改或删除，请关闭后重新选择。成员名称已存在更多操作部分 Skill 文件未能更新，请检查已有文件和目录权限。本机连接启动失败，请检查权限和其他运行中的实例。仍有任务未完成，要退出吗？退出可能中断命令、文件传输或本机 Agent 任务，主会话也可能收不到结果。关闭窗口即可让 Goswarm 在后台继续运行。继续运行仍然退出协同任务等待前置任务启动中已阻止启动失败正在停止暂时无法显示依赖关系返回主会话运行中等待审批已完成已停止失败重新连接中访问受限，已暂停自动查询。请检查账号后手动刷新。当前版本或登录方式不支持查询额度添加到消息文件和目录Agent 和设备技能和 MCP添加附件正在搜索…没有匹配项无法加载候选项请先选择工作目录仅显示部分结果，继续输入可缩小范围工作目录或 Agent 已更改，请删除或重新选择相关引用主会话设备未连接请从成员所属设备发起未连接当前没有可用的技能或 MCP 工具当前没有可用的协作对象本机文件仅引用当前工作区，不会跨设备同步最多添加 64 个引用最近使用暂时无法确认剩余额度，请重试。当前额度已用尽，暂时无法获取重置时间。未能预约发送，请重试。预约结果待确认，请先核对待发送列表。未能确认取消结果，请刷新待发送列表。草稿或模型已更改，请重新发送。账号已更改，请重新确认发送。额度恢复后发送确认正在查询额度额度重置后发送？待发送消息取消定时发送取消正在发送发送失败发送结果待确认移除记录语言界面语言跟随系统简体中文强调色默认绿钴蓝琥珀紫罗兰玫瑰极简黑白字号大小较小 (90%)默认 (100%)较大 (110%)特大 (125%)代码字体系统等宽行为与输入默认设备自动选择发送消息快捷键Enter开机自动启动关闭窗口时隐藏到托盘退出 Goswarm保持屏幕常亮本地存储预览与附件缓存暂无缓存正在计算…清理已复制版本号复制版本号取消关闭完成保存知道了移除提交允许拒绝允许连接已复制关闭提示思考中…思考摘要Goswarm · 正在运行显示 Goswarm连接设备…Agent 管理…设置…退出 Goswarm刷新会话正在刷新会话设备离线，重新连接后可刷新会话切换主题帮助垂直滚动条水平滚动条最小化最大化还原窗口关闭窗口未命名设备Android 设备浏览器Web 浏览器无工作目录读取文件列出目录搜索运行命令编辑文件删除文件移动文件浏览网页浏览器应用获取内容子 Agent图片更新计划思考切换模式调用工具活动操作已完成正在执行…复制代码时间未知重试发送发送失败发送结果待确认消息发送消息…重试保存草稿重试恢复草稿正在停止生成停止生成发送消息正在发送上一个请求下一个请求允许一次全部批准运行命令修改文件Agent 请求的内容正在提交授权正在提交…Agent 请求授权正在更新设置正在加载消息正在加载消息…网络连接已断开，消息加载失败此会话的本地记录未能保存正在同步消息草稿保存失败：发送结果尚未确认，连接恢复后将同步消息的分页位置未更新，请重试更早的消息尚未缓存，请连接设备后加载更早消息的分页位置未更新，请重试消息位置已变化，请刷新会话历史消息的分页边界已变化，请重试附件消息用户消息跳转到消息编辑消息编辑待发送消息编辑定时消息保存失败，请检查队列后重试。消息已更改或不再等待发送。关闭前可复制修改后的内容。请保留原消息中的文件和成员引用。无法确认是否保存成功，请先检查队列。无法读取消息，请检查该消息是否仍在等待发送。待发送消息准备发送已暂停等待确认等待发送待发送 · 等待同步待发送关闭预览图片附件附件查看待发送消息未填写问题与回答提问上一题跳过全部问题正在确认回答自定义回答或输入其他回答…输入你的回答…跳过下一题发送Agent 提问每条消息最多 16 个附件，单个不超过 50 MB，总量不超过 100 MB请选择普通文件预览文本只能预览普通文件此文件无法显示为文本支持预览 8 MiB 以内的 UTF-8 文本文件正在读取…图片不可用此 Agent 不支持这种附件类型上传偏移无效上传结果校验失败图片暂时无法预览附件大小无效预览大小无效附件完整性校验失败被控端附件存储空间不足附件超过 50 MB被控端找不到附件源文件被控端暂时无法提供此附件复制图片下载下载暂无下载记录下载进度默认下载目录另存为未能保存下载目录设置，本次仍会使用所选目录。选择下载目录下载到这里打开文件删除下载记录无法打开所在文件夹无法打开文件无法写入下载目录，请重新选择选择下载目录…等待下载正在保存…已交给浏览器已保存下载中断，等待自动重试下载失败正在下载…目录中的同名文件过多系统没有可打开此文件的应用附件传输发生变化附件分片无效浏览器不支持图片剪贴板或未使用安全连接图片尺寸过大系统剪贴板未接受这张图片图片尺寸超出支持范围图片超过 50 MB切换图片工具栏无法识别图片格式附件源文件已不存在正在加载图片仅接受拖入的本地文件全屏预览下载图片关闭图片预览下一张上一张图片预览Agent 配置已保存，重启 Goswarm 后生效接入 Codex 后继续会话关闭这份指引不会执行重启，也不会自动重发消息。服务地址（HTTP / HTTPS）访问密码（可选）请输入 HTTP 或 HTTPS 服务地址设置访问密码8–72 字节的访问密码本机服务设置账号与设备同步服务地址设备名称优先尝试 P2P 直连；允许中继时自动回退到所选服务的 WSS 中继。扫描连接这台电脑扫码后仍需主机确认或密码授权。复制连接信息移除设备？删除本机保存的配对身份与该设备的消息、附件缓存和未发送草稿。请求处理中，关闭窗口不会取消已提交的操作。连接请求已失效允许远程连接？此授权请求已过期或已被撤回。请在控制端重新发起连接。允许后，此控制端可持续访问，直到你撤销授权。首次连接需本机确认；配置密码后，输入正确密码可自动授权。关闭密码访问撤销授权设备未返回工作目录Agent 未确认项目目录请输入服务端口或地址操作未完成请求未及时返回，请确认操作结果后再决定是否重试。暂时无法完成操作，请检查设备连接后重试。此会话暂时无法发送消息该会话由另一个 Codex 进程管理，目前无法连接它。会话历史仍可查看，请确认所在设备上的 Codex 可用后再重试。被控电脑在 Goswarm「设置 → Agent 管理」确认「Codex」已启用并显示「已就绪」；如有连接错误，请查看处理指引。连接恢复后返回原会话重试；请勿仅因这个提示强制结束正在运行的任务。重新连接重新同步消息查看接入步骤错误详情后台连接保持中正在连接设备…正在运行已完成运行失败已停止Agent 会话连接正常设备离线连接中未连接在线 · 点击连接在线状态暂不可用已连接 · 正在协商连接路径正在连接服务并验证本机身份此服务要求登录请先在被控电脑上的 Goswarm 中登录并绑定账号，或改用允许免登录的自建服务。被控电脑不在线确认电脑已联网，并在电脑上打开 Goswarm。找不到这台设备请检查配对码，并确认电脑上的 Goswarm 正在运行。连接未获授权请检查访问密码，或在电脑上的 Goswarm 中允许连接。中继连接未建立请切换网络，或关闭「强制中继」后重试。当前网络无法直连换个网络，或将两台设备连到同一 Wi-Fi 后重试。等待授权未完成请检查电脑上的 Goswarm 是否收到了连接申请，并点击允许；也可以使用电脑设置的访问密码。暂时无法连接请检查网络连接后重试。连接未获授权请确认你有权访问这台设备。暂时无法连接请稍后重试。暂时无法连接请检查网络，或切换网络后重试。连接验证未完成请检查电脑是否仍在线，或切换网络后重试。设备连接未完成请确认电脑上的 Goswarm 保持运行，再重新连接。本机身份已验证正在查找被控设备被控设备离线，请确认电脑上的 Goswarm 正在运行并已连接服务已找到被控设备无效设备信息正在连接此设备或客户端已关闭二维码公钥不匹配自动重连已停止或授权已过期，请手动连接设备身份已变化，需要重新配对账号设备授权不可用或已停止自动连接账号设备关联已移除等待被控设备授权请在被控电脑的 Goswarm 中允许此次连接正在等待被控电脑验证访问密码连接已取消主机拒绝授权或密码错误等待主机确认超时无效主机授权设备授权已就绪设备配对不存在正在恢复原有连接正在复用设备配对与连接配置请选择远程设备设备正在连接或已连接，请刷新设备列表设备离线，请重新连接设备离线：保留本地会话，连接后重试同步浏览器仅提供远控功能附件超过缓存上限或格式无效浏览器存储空间不足服务地址必须使用 HTTP 或 HTTPS无效授权包无效或不安全的配对信息正在建立信令连接信令服务地址信令连接已建立中继服务地址当前服务未提供中继权限，请尝试直连正在与被控设备建立加密握手连接已断开端到端加密握手完成已验证设备配对密钥优先尝试 WebRTC 直连，必要时使用中继WebRTC STUN 节点WebRTC 探测未能启动当前环境无法使用 WebRTC正在验证设备响应设备连接成功中继设备身份不匹配后台准备备用中继通道与直连协商并行备用中继暂不可用，继续尝试直连备用中继通道已就绪直连优先，备用通道独立维护备用中继连接已断开中继心跳未收到响应85s 内未收到中继控制帧中继心跳发送失败服务连接未能就绪，正在重试无效服务握手所有数据路径不可用，开始恢复连接信令心跳未收到响应85s 内未收到信令控制帧信令心跳发送失败握手未完成直连失败，服务未提供中继权限信令连接已断开信令暂不可用，保留现有直连数据通信继续使用已建立的加密通道设备协议版本不一致，请同时更新控制端和被控端当前加密 RPC 协议为第 1 版无效分片过多分片分片过大重复的指令 ID指令过长消息历史超过 16 MiB，请缩小查询范围设备读取连续 30 秒没有进展，已取消本次读取，请重试连接已断开，请重新连接连接已断开，指令结果尚未确认连接授权需要续期，重新建立连接复用设备配对，无需重新登录连接授权需要续期，请在连接恢复后重试无效快照响应连接已关闭直连已断开浏览器操作失败当前环境无法创建 WebRTC，继续使用中继STUN 节点已返回公网映射发现 WebRTC 直连候选正在验证 WebRTC 直连路径WebRTC 直连已恢复复用已有加密数据通道WebRTC 直连暂不可用已建立 WebRTC 直连端到端加密数据通道WebRTC 数据通道关闭或异常WebRTC 已关闭无效 ICE candidateWebRTC 发送失败WebRTC 已断开WebRTC 发送超时，结果尚未确认已验证连接路径连接超时，请检查网络或代理设置后重试。无法连接服务器，请检查网络或服务地址后重试。安全连接失败，请检查系统时间或网络设置后重试。无法连接设备，请确认设备在线并检查网络后重试。网络连接异常，请检查网络后重试。服务器暂时不可用，请稍后重试。操作过于频繁，请稍后再试。操作已取消。请求无效，请检查输入后重试。身份验证失败，请重新登录后重试。当前服务器暂不支持此功能。没有访问权限，请检查系统权限设置后重试。找不到对应的文件或目录。设备存储空间不足，请清理后重试。服务响应异常，请稍后重试。请输入有效的邮箱地址。验证码不正确或已失效，请检查后重试或重新获取。邮箱或密码不正确，请检查后重试。当前服务器未开启邮箱登录。验证码发送失败，请稍后重试。当前服务器未开启这种登录方式。当前服务器不支持账号登录。这台设备已绑定其他账号。设备登录状态已失效，请重试。该账号可绑定的电脑数量已达上限。登录失败，请稍后重试。退出登录失败，请稍后重试。允许远程控制已关闭受限已达上限可控设备数已达上限。请先在另一台设备上关闭远程控制。可控设备数已达上限。请先在另一台设备上关闭远程控制，或升级 Pro。无法直连时，可使用加密中继。查看 Pro 的可控设备上限和连接权益。只能在这台电脑上重新开启远程控制。关闭远程控制现有连接将断开，电脑仍保持登录，且不再计入套餐上限。只能在该电脑上重新开启远程控制。这台电脑将不再自动开启远程控制。你仍可在本机使用 Agent 或控制其他设备。可控设备数已达上限。有空位后，这台电脑会自动开启远程控制。换个网络重试直连，\n或用 Pro 在当前网络尝试加密中继。查看套餐远程控制设置已更新使用兑换码续购一次性套餐当前套餐确认升级确认付款后立即升级。套餐原价活动优惠原订阅优惠剩余时长抵扣下次续费本次应付刷新升级价格请刷新升级价格后重新确认。付款后立即升级，当前套餐剩余时长会保留。付款后立即升级，原订阅不会再续费。新套餐到期后，原套餐仍在有效期内的权益会自动恢复。距续费不足一小时，请在续费后升级。选择自动续订以升级当前订阅查看套餐在售方案当前套餐到期后可购买未设到期日购买套餐与账单自动续订一次性购买月付年付管理订阅与账单暂时无法打开订阅与账单，请重试订阅暂未开放购买",
-	[]uint16{
-		6, 12, 12, 6, 12, 10, 21, 123, 12, 21, 90, 18, 12, 12, 15, 12,
-		21, 6, 27, 36, 12, 9, 6, 6, 9, 24, 6, 6, 6, 6, 12, 12,
-		9, 21, 15, 18, 12, 15, 33, 12, 6, 24, 21, 24, 12, 9, 9, 18,
-		69, 49, 75, 6, 18, 54, 12, 12, 30, 67, 12, 48, 12, 15, 15, 12,
-		12, 9, 9, 12, 15, 15, 15, 18, 12, 15, 15, 21, 18, 36, 15, 14,
-		63, 33, 18, 21, 6, 12, 12, 18, 24, 18, 21, 18, 36, 12, 12, 12,
-		12, 42, 48, 24, 6, 9, 9, 18, 6, 9, 6, 12, 12, 12, 12, 15,
-		26, 21, 30, 48, 30, 33, 33, 35, 33, 33, 12, 29, 12, 18, 42, 27,
-		24, 15, 12, 12, 24, 18, 19, 12, 12, 12, 15, 12, 12, 31, 12, 48,
-		72, 45, 12, 9, 9, 12, 12, 6, 12, 12, 174, 15, 24, 54, 21, 12,
-		12, 6, 6, 5, 6, 39, 12, 27, 6, 24, 12, 3, 12, 9, 15, 18,
-		12, 18, 21, 12, 6, 15, 98, 21, 18, 18, 12, 12, 33, 37, 51, 37,
-		57, 54, 69, 12, 91, 15, 12, 18, 12, 12, 27, 68, 9, 9, 15, 6,
-		15, 24, 21, 24, 27, 36, 27, 18, 6, 39, 9, 21, 21, 27, 6, 9,
-		15, 12, 6, 12, 12, 6, 15, 18, 12, 21, 12, 12, 18, 18, 18, 21,
-		9, 27, 50, 6, 6, 15, 15, 12, 18, 36, 6, 18, 72, 21, 6, 18,
-		6, 15, 12, 24, 18, 39, 3, 12, 12, 15, 15, 36, 15, 12, 15, 12,
-		15, 15, 12, 12, 6, 9, 9, 33, 30, 36, 15, 12, 21, 12, 15, 15,
-		60, 81, 27, 30, 30, 6, 6, 12, 12, 18, 12, 12, 12, 57, 30, 42,
-		24, 33, 33, 54, 21, 18, 6, 12, 15, 21, 63, 18, 6, 12, 6, 6,
-		6, 6, 9, 6, 3, 3, 3, 6, 6, 6, 12, 15, 21, 12, 18, 18,
-		21, 18, 12, 12, 21, 12, 12, 12, 12, 24, 43, 48, 63, 18, 12, 18,
-		12, 12, 12, 15, 15, 15, 12, 21, 21, 12, 12, 12, 21, 6, 6, 21,
-		6, 21, 15, 27, 54, 57, 12, 28, 84, 111, 21, 60, 73, 51, 39, 45,
-		51, 48, 66, 60, 39, 66, 48, 48, 24, 81, 114, 97, 64, 105, 67, 52,
-		54, 61, 76, 40, 12, 21, 12, 12, 12, 27, 60, 30, 33, 48, 48, 33,
-		27, 33, 57, 51, 54, 27, 18, 12, 21, 12, 33, 23, 23, 24, 6, 6,
-		18, 12, 12, 12, 24, 12, 9, 12, 12, 12, 6, 6, 24, 59, 12, 12,
-		12, 18, 12, 12, 12, 12, 30, 90, 15, 12, 18, 18, 12, 30, 21, 21,
-		12, 21, 36, 21, 21, 30, 36, 33, 48, 12, 6, 6, 27, 18, 12, 12,
-		9, 9, 90, 12, 15, 27, 33, 6, 6, 6, 12, 9, 12, 6, 6, 6,
-		15, 12, 27, 28, 20, 33, 27, 9, 15, 12, 21, 6, 18, 15, 6, 6,
-		6, 18, 18, 15, 18, 18, 6, 15, 39, 27, 12, 12, 12, 24, 12, 12,
-		9, 15, 60, 6, 24, 12, 12, 12, 12, 6, 6, 6, 6, 6, 12, 6,
-		6, 12, 12, 24, 73, 18, 12, 12, 87, 12, 18, 20, 9, 9, 12, 45,
-		85, 33, 84, 40, 106, 27, 85, 39, 102, 15, 9, 27, 30, 18, 15, 66,
-		12, 12, 12, 24, 21, 21, 24, 24, 21, 9, 12, 18, 12, 12, 12, 18,
-		12, 12, 30, 12, 6, 16, 103, 6, 24, 9, 15, 30, 42, 24, 18, 49,
-		12, 36, 24, 12, 6, 6, 6, 9, 12, 15, 17, 20, 42, 27, 35, 15,
-		60, 18, 18, 15, 69, 75, 84, 39, 12, 186, 6, 12, 12, 12, 12, 12,
-		24, 33, 28, 12, 9, 12, 12, 12, 33, 6, 36, 37, 31, 54, 21, 12,
-		73, 72, 39, 154, 12, 12, 12, 18, 9, 9, 12, 12, 30, 15, 9, 12,
-		9, 9, 6, 15, 72, 48, 15, 15, 15, 13, 12, 15, 15, 21, 24, 51,
-		70, 24, 30, 9, 41, 33, 6, 54, 25, 12, 45, 57, 33, 54, 54, 45,
-		42, 21, 6, 18, 24, 15, 18, 6, 12, 12, 21, 12, 6, 12, 12, 12,
-		9, 9, 6, 6, 9, 6, 12, 12, 12, 13, 13, 13, 12, 12, 15, 12,
-		12, 21, 5, 18, 15, 15, 14, 18, 12, 21, 12, 15, 6, 18, 15, 6,
-		6, 6, 6, 9, 6, 6, 6, 6, 12, 9, 12, 12, 12, 23, 14, 15,
-		15, 9, 14, 12, 18, 45, 12, 6, 15, 15, 9, 9, 12, 12, 15, 14,
-		9, 13, 15, 12, 12, 6, 12, 12, 12, 12, 12, 9, 6, 12, 9, 6,
-		12, 6, 12, 12, 6, 15, 15, 12, 12, 12, 12, 21, 6, 15, 18, 18,
-		18, 12, 12, 12, 15, 15, 12, 12, 12, 12, 21, 18, 15, 18, 18, 18,
-		21, 42, 36, 18, 21, 51, 42, 54, 48, 39, 48, 12, 12, 15, 12, 21,
-		18, 42, 78, 48, 54, 66, 15, 12, 9, 12, 12, 25, 9, 12, 12, 6,
-		21, 9, 15, 6, 9, 18, 18, 15, 24, 21, 6, 9, 6, 12, 80, 21,
-		12, 24, 30, 47, 15, 15, 37, 18, 24, 24, 18, 18, 27, 33, 18, 33,
-		36, 12, 6, 6, 18, 12, 18, 9, 66, 18, 15, 12, 18, 27, 18, 42,
-		21, 12, 15, 18, 9, 33, 12, 15, 30, 39, 24, 18, 57, 18, 36, 30,
-		18, 21, 24, 27, 18, 30, 12, 12, 18, 9, 9, 12, 48, 28, 69, 30,
-		24, 37, 18, 28, 18, 21, 12, 12, 85, 24, 45, 18, 15, 90, 63, 21,
-		21, 78, 66, 84, 18, 12, 27, 27, 30, 15, 72, 60, 33, 149, 12, 138,
-		99, 12, 18, 18, 12, 21, 21, 12, 9, 12, 9, 12, 12, 12, 9, 9,
-		22, 24, 37, 39, 21, 105, 21, 56, 21, 66, 18, 69, 21, 57, 24, 64,
-		21, 123, 18, 33, 18, 39, 18, 18, 18, 45, 21, 60, 21, 63, 21, 24,
-		81, 21, 18, 42, 24, 57, 42, 51, 27, 24, 51, 42, 15, 33, 24, 18,
-		21, 21, 24, 39, 21, 54, 30, 57, 30, 39, 27, 39, 15, 33, 24, 18,
-		21, 18, 51, 39, 15, 27, 27, 50, 18, 25, 31, 24, 18, 27, 30, 21,
-		45, 27, 39, 27, 27, 31, 24, 39, 18, 48, 27, 31, 24, 15, 42, 21,
-		39, 48, 66, 35, 12, 12, 12, 18, 12, 49, 73, 33, 42, 45, 39, 54,
-		18, 15, 15, 21, 52, 32, 26, 32, 22, 30, 25, 23, 27, 34, 16, 20,
-		19, 16, 40, 21, 57, 66, 69, 69, 48, 45, 39, 18, 42, 48, 39, 60,
-		36, 48, 39, 33, 69, 48, 39, 42, 45, 39, 36, 42, 48, 33, 39, 18,
-		9, 6, 12, 78, 94, 42, 50, 51, 18, 126, 103, 87, 75, 12, 27, 15,
-		21, 12, 12, 30, 12, 12, 15, 18, 12, 12, 18, 39, 60, 51, 75, 51,
-		39, 12, 12, 30, 15, 6, 15, 12, 15, 6, 6, 21, 45, 6, 18,
-	})
+// textsZhHans are the messages without arguments in zh-Hans, one a line.
+var textsZhHans = i18n.NewTextLines(`
+上传
+等待上传
+移除附件
+延迟
+强制中继
+升级 Pro
+开启强制中继？
+这台设备将只通过中继连接。如果没有可用的中继，将无法连接。切换时连接可能短暂中断。
+强制中继
+恢复自动选择？
+优先局域网直连，其他情况下自动选择延迟更低的直连或中继。切换模式时连接可能短暂中断。
+恢复自动选择
+连接状态
+被控设备
+端到端加密
+重新连接
+正在连接设备…
+下载
+正在尝试恢复连接…
+有设备正在远程访问本机。
+设备在线
+已连接
+离线
+在线
+连接中
+暂无接入的控制端
+修改
+重试
+本机
+本地
+远程访问
+控制列表
+连接码
+二维码暂不可用
+放大二维码
+点 + 添加设备
+扫码连接
+配对码连接
+登录以查看账号中的设备
+添加设备
+会话
+会话会显示在这里
+正在加载会话…
+暂时无法获取会话
+查看详情
+去安装
+去配置
+会话当前只读
+消息仍会同步。恢复写入后，可以在这里继续对话。
+已在另一个应用中打开
+重试
+创建聊天分支
+分支创建结果待确认，请查看会话列表。
+连接中…
+正在保存
+在 Goswarm 中使用此 Agent
+先在 Agent 中完成安装和登录，再检查此处的配置。
+重启后台
+正在此后台运行的任务可能会中断。
+配置指南
+收起侧边栏
+展开侧边栏
+新建会话
+列表视图
+快捷键
+工作区
+命令面板
+上一个会话
+下一个会话
+模型选择器
+切换思考强度
+图片预览
+上一张图片
+下一张图片
+恢复默认快捷键
+全部恢复默认
+点击键位后按下新的组合键
+按下组合键
+按 Esc 取消
+请使用其他组合键，避免与输入或系统操作冲突
+快捷键未能保存，请重试
+搜索我的消息
+搜索命令、会话和项目
+设置
+正在加载模型
+上移目录
+等待设备连接
+正在确认会话权限
+正在准备草稿
+请检查附件状态
+Agent 暂不可用
+加入队列，本轮结束后发送
+直接发送
+加入队列
+继续发送
+移出队列
+请先继续发送或移除待发送消息
+Agent 未确认所选权限，消息尚未发送
+等待本轮回复结束
+平铺
+按项目
+按设备
+按设备和 Agent
+置顶
+工作中
+排序
+最近更新
+最新创建
+最早创建
+连接电脑
+设置桌面端
+在电脑上安装 Goswarm
+登录同一个账号
+会话将自动同步到这里
+在电脑上登录同一账号即可同步会话
+支持 Codex、Claude Code 等
+启用后即可查看已有会话
+检查登录状态和授权设置
+前往「设置 → Agent 管理」
+直接输入消息，或在输入框下方选择项目
+输入电脑上显示的连接码
+电脑离线
+请在电脑上打开 Goswarm
+连接失败
+查看连接详情
+正在自动重连，可查看连接详情
+查看设备和连接状态
+暂时无法获取设备
+打开下载页
+安装 Agent
+启用 Agent
+在电脑上启用 Agent
+会话均已置顶
+已完成 · 未读
+全部会话
+置顶会话
+取消置顶
+未命名会话
+等待处理
+正在执行
+设备离线 · 状态待同步
+执行设备
+工作目录（执行设备上的绝对路径）
+此设备暂无可新建会话的 Agent，请先在该设备上启用。
+请先连接设备并选择已就绪的 Agent
+关闭弹窗
+已连接
+未连接
+设备离线
+连接详情
+连接
+断开连接
+移除设备
+这台设备已重新注册。清理会永久删除本机保存的旧配对、消息和附件缓存，以及未发送的草稿。当前连接和被控端的会话会保留。
+清理旧记录
+已清理旧设备记录
+设备状态已变化，请返回列表重新查看。
+本机与远程访问
+筛选会话
+关闭筛选
+全部
+设备
+Agent
+项目
+支持多选，不选则包含全部。
+清除筛选
+没有符合条件的会话
+项目
+上下文已自动压缩
+处理过程
+、
+Computer Use
+浏览器
+已运行代码
+正在运行代码
+运行代码
+运行代码失败
+已处理不到 1 秒
+移除会话
+取消
+会话已移除
+将删除所选电脑上 Claude Code 的这条会话及其子 Agent 记录，保留云端副本。
+同时删除原会话
+从 Goswarm 移除
+永久删除会话
+删除草稿
+无法撤销
+移除此草稿后无法恢复。
+此 Agent 不支持删除原会话。
+请更新被控端的 Goswarm 后再移除会话。
+此 Agent 暂不支持移除会话。
+请先结束或停止当前任务，再移除此会话。
+请先重新连接执行设备，再移除此会话。
+移除结果尚未确认，请刷新目录核实，勿重复提交。
+回到最新
+通过设备 ID 或二维码远程连接这台电脑，也可以直接使用本机 Agent。
+你的设备 ID
+正在获取连接码
+暂时无法获取连接码，正在自动重试
+访问授权管理
+本机 Agent
+管理 Agent
+正在检测本机 Agent…
+暂无本机 Agent，可在「设置 → Agent 管理」中添加。
+已启用
+未启用
+需授权使用
+授权
+打开登录页
+等待浏览器授权…
+正在保存授权…
+授权页面已过期。
+未能保存登录凭据。
+未能验证账号的 Coding Plan。
+无法连接授权服务。
+登录未完成。
+重试
+无法打开授权页面，请重试。
+未安装
+当前平台不支持
+已授权的控制端
+暂无已授权的控制端
+首页
+复制 ID
+设备二维码
+配置服务
+启用
+会话信息
+工作目录
+终端
+终端标签页
+选择终端类型
+新建终端
+展开或收起终端
+收起终端
+结束终端
+重新连接终端
+重新打开终端
+调整终端高度
+正在连接终端…
+已退出
+未能确认终端已关闭
+此设备尚不支持终端，请更新其 Goswarm
+复制
+粘贴
+上一条命令
+下一条命令
+保存截图
+截图保存失败
+未能清除该设备的网页数据
+全选
+允许远程终端
+允许已配对设备打开并操作这台电脑上的交互式终端。
+正在加载原图…
+重试
+刷新账号设备
+账号
+设置与账号
+退出登录
+随时接入你的 Agent
+连接你的电脑
+无法获取设备列表，请重试。
+或
+手动配对
+恢复默认
+服务器设置
+服务器地址
+不填密码，需在电脑上确认
+登录 / 注册
+邮箱地址
+输入验证码
+正在验证
+发送验证码
+已有验证码
+更换邮箱
+重新发送
+登录
+已登录
+未登录
+请在浏览器中核对授权码
+浏览器未打开，请重试
+授权码已过期，请重新登录
+打开浏览器
+返回登录
+扫描设备二维码
+打开相机
+从相册识别
+输入设备 ID
+相机不可用，可以从相册识别或输入设备 ID。
+不是有效的 Goswarm 设备二维码，请扫描电脑上的设备二维码。
+无法读取二维码图片
+没有识别到设备二维码
+不是 Goswarm 设备二维码
+权限
+只读
+计划模式
+请求批准
+自动接受编辑
+自动审核
+自主模式
+完全访问
+仅读取工作区文件，不直接写入或执行命令
+先检查代码并制定计划
+编辑文件或执行命令前请求批准
+自动接受文件编辑
+自动审核需要批准的操作
+遇到风险操作时询问确认
+直接运行命令和修改文件，无需逐次批准
+允许完全访问？
+允许完全访问
+取消
+选择模型
+搜索模型…
+没有匹配的模型
+模型加载失败，请检查网络和登录状态后重新打开模型列表。
+暂无可用模型
+视觉
+思考强度
+默认
+关闭
+开启
+自动
+自适应
+最低
+低
+中
+高
+极高
+最高
+极致
+持续执行
+权限未同步
+搜索会话、项目和消息
+我的消息
+展开匹配消息
+收起匹配消息
+正在搜索消息…
+消息搜索失败
+更多消息
+清空搜索
+没有匹配的会话
+搜索项目
+所有设备
+所有 Agent
+编辑项目
+暂时无法读取项目
+当前 Agent 没有使用此目录的项目
+项目保存失败，请检查目录后重试。
+未能确认保存结果，请重新读取项目后再修改。
+重新读取项目
+新建项目
+选择其他目录
+目录路径
+打开目录
+上级目录
+使用此目录
+新建文件夹
+文件夹名称
+更多目录
+没有匹配的设置
+没有匹配的项目
+选择设备
+选择 Agent
+搜索 Agent
+没有匹配的 Agent
+创建
+返回
+正在读取目录…
+目录
+没有匹配的目录
+没有子目录
+项目列表暂时不可用
+会话创建结果待确认，请查看会话列表。
+文件夹创建结果待确认，请查看目录列表。
+Agent 默认
+此 Agent 无法新建会话
+Codex 安全策略拦截了本次请求。请检查任务内容和会话上下文。
+执行期间 Goswarm 重启，未收到最终回复。请先检查已执行的操作，再决定是否重试。
+本轮执行失败。
+API 密钥无效，请检查被控端配置的 API 密钥。
+身份验证失败，请检查被控端的 Agent 登录或凭据配置。
+模型服务请求过于频繁，请稍后再试。
+模型服务的使用额度已耗尽。
+套餐已到期，请续费或切换账号。
+可用余额不足，请充值或联系管理员。
+请检查模型服务的套餐和账单状态。
+已达到支出上限，请检查预算设置或联系管理员。
+本次会话已达到预算上限，请检查会话预算。
+模型服务繁忙，请稍后再试。
+当前套餐不包含此模型，请切换模型或升级套餐。
+账号使用受限，请联系模型服务商。
+会话内容超出了模型的上下文限制。
+找不到所选模型。
+Agent 正在处理这个会话的另一条消息，请等待完成后再发送。
+无法确认这条消息是否已送达 Agent，请先在被控端的原会话中查看，再决定是否重发。
+与 Agent 的连接已中断。消息已经发出，请在被控端的原会话中查看回复。
+登录已过期，请在运行 Agent 的设备上重新登录。
+ZCode 授权已过期，请在运行 ZCode 的设备上打开「设置 → Agent 管理」重新授权。
+无法连接 ZCode 授权服务，请检查网络或稍后再试。
+连接 ZCode 授权服务超时，请稍后再试。
+ZCode 授权服务暂时不可用，请稍后再试。
+无法读取 Agent 的授权，请在被控端重新授权。
+账号的套餐当前不可用，请在被控端的 Agent 应用中确认。
+正在等待 Codex 同步首轮消息…
+刷新网页
+正在加载网页…
+网页操作
+网页预览
+端口转发
+无法打开默认浏览器
+远程网页预览需要使用 Goswarm 桌面或移动应用
+请选择服务所在的设备
+请先连接服务所在的设备
+请更新被控端 Goswarm 以使用端口转发
+请先停止现有转发，再更改本机端口
+请先停止闲置的端口转发
+正在连接网页服务…
+无法连接对端的网页服务
+无法连接本地服务，请检查服务是否已启动
+无法加载网页，请检查网址或网络连接
+无法打开网页文件，请检查文件是否存在
+无法建立端口转发：
+用浏览器打开
+复制链接
+网页加载失败：
+关闭预览
+无法读取设备共享的端口
+远端端口，如 3000
+本机端口，如 3000
+本机端口（可选）
+共享
+转发
+复制本地地址
+打开网页
+停止转发
+取消共享
+打开消息中的服务
+暂无端口
+转发中
+可用端口
+本机端口
+添加端口
+端口
+关闭
+自动转发网页端口
+允许已配对设备打开本机的 localhost 网页服务
+消息链接
+设备共享
+手动添加
+更多会话操作
+设备连接
+下载列表
+管理缓存
+清除缓存
+清除所有设备的缓存？
+清除当前控制端保存的附件预览和下载断点。已下载的文件会保留。
+缓存已清除
+收起网页
+恢复网页预览
+调整网页高度
+交互预览
+所在设备未提供此预览
+切换到手机布局
+切换到桌面布局
+全屏查看
+松开以添加附件
+当前会话暂时无法添加附件
+正在获取图片…
+正在获取文件…
+无法获取文件，请重试
+所在设备没有提供这张图片
+所在设备无法预览此文件
+所在设备没有提供此文件的下载附件
+下载文件
+后退
+前进
+再返回一次退出应用
+暂无差异明细
+选取代码
+返回差异
+修改前
+修改后
+将在当前工作目录打开新会话，首次发送时会带上最近的对话文字。
+切换 Agent
+之前的对话
+已省略较早的内容。
+无法读取原会话的消息。
+用户
+助手
+置顶
+取消置顶
+重命名
+创建分叉
+移除
+上移
+下移
+重命名会话
+分叉会话
+在当前目录创建分叉
+在其他 Agent 创建分叉
+在 Finder 中打开
+在文件资源管理器中打开
+在文件管理器中打开
+会话 ID
+复制会话 ID
+复制路径
+无法打开此目录
+保存
+还原预览大小
+Markdown 视图
+预览
+源码
+双栏
+更多文件操作
+想做点什么？
+输入消息…
+设为默认设备
+取消默认设备
+默认
+使用此目录
+当前设备不可用，请切换设备
+正在打开工作目录…
+选择项目
+配置 Agent
+发送消息
+项目名称（选填）
+项目目录
+添加目录
+主目录
+设为主目录
+项目状态待确认，请重新打开项目列表查看。
+设备
+默认使用主目录名
+选择目录
+切换图片
+退出全屏
+搜索设置
+通用
+连接
+检查更新
+正在检查更新…
+已是最新版本
+此版本不支持应用内更新。
+请前往应用商店检查更新。
+检查更新失败，请重试。
+更新
+更新说明
+暂无更新说明。
+更新完自动重启
+重启可能中断正在运行的任务。
+收起
+正在安装更新…
+已启动安装程序
+更新已就绪
+立即重启
+退出时安装
+退出 Goswarm 时将安装更新，下次打开即可使用新版本。
+正在下载更新
+下载完成后，请在系统安装程序中确认安装。
+下载失败，请重试。
+安装失败，请重试。
+预览更新流程
+结束预览
+仅模拟更新流程，不会下载文件或重启 Goswarm。
+预览完成
+"- 在设置的「关于」中检查更新。\n- 在侧边栏查看下载进度。"
+关于
+主题
+外观
+跟随系统
+明亮
+暗黑
+Agent 管理
+添加 Agent
+在电脑上管理 Agent
+在被控电脑上打开 Goswarm，前往「设置 → Agent 管理」。
+暂无本机 Agent
+访问密码
+后台连接
+如果锁屏后断开连接，可在系统电池设置中允许 Goswarm 后台运行。
+连接设备
+重看功能演示
+Goswarm 功能演示
+上一步
+下一步
+开始使用
+在一个窗口管理多台电脑上的 Agent
+连接 Mac 和 Windows，直接从侧栏查看进度、切换会话、继续对话。
+离开电脑，任务照常推进
+连接手机后，随时查看进度、回复消息，或批准电脑上的操作。
+让不同电脑上的 Agent 分工协作
+开启协同，主 Agent 会把任务分给各台电脑上的成员，再把结果汇总到当前会话。
+让两台电脑一起工作
+用设备互联把项目从 Mac 发到 Windows，在远端构建，再取回结果。
+额度用完了，预约重置后发送
+写好消息，点击输入框右侧的时钟。确认后，消息会在额度重置时自动发出。
+额度已用尽
+已发送
+再加个忘记密码入口
+帮我开发一个登录页面
+准备运行测试
+项目已发送
+未能保存偏好，下次启动时可能会再次显示演示。
+界面设计
+页面开发
+登录测试
+优化一下表单布局
+跑一下登录测试
+登录页面已完成
+已调整输入框间距
+12 项测试全部通过
+允许运行测试？
+已批准
+等待授权
+正在运行测试
+发送项目
+远程构建
+构建完成
+已收到安装包
+使用文档
+开源项目
+你的 Agent，随处连接。
+Agent 配置
+安装
+配置（JSON）
+请先安装并登录对应的 CLI。环境变量仅保存在本机，重启 Goswarm 后配置生效。
+保存
+在内置浏览器打开
+使用量
+暂无可查看的套餐用量
+暂时无法获取额度，请重新打开用量面板。
+部分套餐未能刷新
+正在刷新额度
+设备或 Agent 暂不可用，显示上次记录
+-
+重置时间
+请求过于频繁，请稍后再试。
+暂未提供额度数据
+剩余额度
+每月
+每周
+额度
+待更新
+设备互联
+输出已截断
+SHA-256 已校验
+SHA-256 校验失败
+文件已存在或无法访问目标位置
+对方未开启设备互联
+请更新对方电脑上的 Goswarm
+结果未确认
+请先在目标设备上确认结果，再决定是否重试
+无法运行命令
+文件传输失败
+正在校验…
+允许已配对设备在这台电脑上执行命令、收发文件。
+允许后，这台设备可访问本机的 Agent、执行命令和收发文件，直到你撤销授权。
+允许后，这台设备可访问本机的 Agent 并打开终端，直到你撤销授权。
+允许后，这台设备可访问本机的 Agent，直到你撤销授权。
+Agent 协同
+允许当前用户的本机程序向本机和已连接设备发送任务。子会话继承主会话权限（含完全访问），不支持时自动降级。结果直接返回主会话。
+成员
+新建成员
+编辑成员
+复制成员
+删除成员
+成员名称
+职责说明（可选）
+在对话中输入 # 选择成员
+让多个 Agent 分工协作
+协同权限
+主会话
+代码审查
+回归测试
+汇总结果
+开启协同后即可选择成员
+模型
+填写名称并选择可用的 Agent
+成员名称不能超过 80 个字符
+职责说明不能超过 16 KiB
+成员已更改或删除，请关闭后重新选择。
+成员名称已存在
+更多操作
+部分 Skill 文件未能更新，请检查已有文件和目录权限。
+本机连接启动失败，请检查权限和其他运行中的实例。
+仍有任务未完成，要退出吗？
+退出可能中断命令、文件传输或本机 Agent 任务，主会话也可能收不到结果。关闭窗口即可让 Goswarm 在后台继续运行。
+继续运行
+仍然退出
+协同任务
+等待前置任务
+启动中
+已阻止
+启动失败
+正在停止
+暂时无法显示依赖关系
+返回主会话
+运行中
+等待审批
+已完成
+已停止
+失败
+重新连接中
+访问受限，请检查账号后重新打开用量面板。
+当前版本或登录方式不支持查询额度
+添加到消息
+文件和目录
+Agent 和设备
+技能和 MCP
+添加附件
+正在搜索…
+没有匹配项
+无法加载候选项
+请先选择工作目录
+仅显示部分结果，继续输入可缩小范围
+工作目录或 Agent 已更改，请删除或重新选择相关引用
+主会话设备未连接
+请从成员所属设备发起
+未连接
+当前没有可用的技能或 MCP 工具
+当前没有可用的协作对象
+本机
+文件仅引用当前工作区，不会跨设备同步
+最多添加 64 个引用
+最近使用
+暂时无法确认剩余额度，请重试。
+当前额度已用尽，暂时无法获取重置时间。
+未能预约发送，请重试。
+预约结果待确认，请先核对待发送列表。
+未能确认取消结果，请刷新待发送列表。
+草稿或模型已更改，请重新发送。
+账号已更改，请重新确认发送。
+额度恢复后发送
+确认
+正在查询额度
+额度重置后发送？
+待发送消息
+取消定时发送
+取消
+正在发送
+发送失败
+发送结果待确认
+移除记录
+语言
+界面语言
+跟随系统
+简体中文
+强调色
+默认绿
+钴蓝
+琥珀
+紫罗兰
+玫瑰
+极简黑白
+字号大小
+较小 (90%)
+默认 (100%)
+较大 (110%)
+特大 (125%)
+代码字体
+系统等宽
+行为与输入
+默认设备
+自动选择
+发送消息快捷键
+Enter
+开机自动启动
+关闭窗口时
+隐藏到托盘
+退出 Goswarm
+保持屏幕常亮
+本地存储
+预览与附件缓存
+暂无缓存
+正在计算…
+清理
+已复制版本号
+复制版本号
+取消
+关闭
+完成
+保存
+知道了
+移除
+提交
+允许
+拒绝
+已复制
+关闭提示
+思考中…
+思考摘要
+Goswarm · 正在运行
+显示
+退出
+刷新会话
+正在刷新会话
+设备离线，重新连接后可刷新会话
+切换主题
+帮助
+垂直滚动条
+水平滚动条
+最小化
+最大化
+还原窗口
+关闭窗口
+未命名设备
+Android 设备
+浏览器
+Web 浏览器
+无工作目录
+读取文件
+列出目录
+搜索
+运行命令
+编辑文件
+删除文件
+移动文件
+浏览网页
+浏览器
+应用
+获取内容
+子 Agent
+图片
+更新计划
+思考
+切换模式
+调用工具
+活动
+操作已完成
+正在执行…
+复制代码
+时间未知
+重试发送
+发送失败
+发送结果待确认
+消息
+发送消息…
+重试保存草稿
+重试恢复草稿
+正在停止生成
+停止生成
+发送消息
+正在发送
+上一个请求
+下一个请求
+允许一次
+全部批准
+运行命令
+修改文件
+Agent 请求的内容
+正在提交授权
+正在提交…
+Agent 请求授权
+正在更新设置
+正在加载消息
+正在加载消息…
+网络连接已断开，消息加载失败
+此会话的本地记录未能保存
+正在同步消息
+草稿保存失败：
+发送结果尚未确认，连接恢复后将同步
+消息的分页位置未更新，请重试
+更早的消息尚未缓存，请连接设备后加载
+更早消息的分页位置未更新，请重试
+消息位置已变化，请刷新会话
+历史消息的分页边界已变化，请重试
+附件消息
+用户消息
+跳转到消息
+编辑消息
+编辑待发送消息
+编辑定时消息
+保存失败，请检查队列后重试。
+消息已更改或不再等待发送。关闭前可复制修改后的内容。
+请保留原消息中的文件和成员引用。
+无法确认是否保存成功，请先检查队列。
+无法读取消息，请检查该消息是否仍在等待发送。
+待发送消息
+准备发送
+已暂停
+等待确认
+等待发送
+待发送 · 等待同步
+待发送
+关闭预览
+图片附件
+附件
+查看待发送消息
+未填写
+问题与回答
+提问
+上一题
+跳过全部问题
+正在确认回答
+自定义回答
+或输入其他回答…
+输入你的回答…
+跳过
+下一题
+发送
+Agent 提问
+每条消息最多 16 个附件，单个不超过 50 MB，总量不超过 100 MB
+请选择普通文件
+预览文本
+只能预览普通文件
+此文件无法显示为文本
+支持预览 8 MiB 以内的 UTF-8 文本文件
+正在读取…
+图片不可用
+此 Agent 不支持这种附件类型
+上传偏移无效
+上传结果校验失败
+图片暂时无法预览
+附件大小无效
+预览大小无效
+附件完整性校验失败
+被控端附件存储空间不足
+附件超过 50 MB
+被控端找不到附件源文件
+被控端暂时无法提供此附件
+复制图片
+下载
+下载
+暂无下载记录
+下载进度
+默认下载目录
+恢复默认
+内部存储
+外部存储
+文档
+另存为
+未能保存下载目录设置，本次仍会使用所选目录。
+选择下载目录
+下载到这里
+打开文件
+删除下载记录
+无法打开所在文件夹
+无法打开文件
+无法写入下载目录，请重新选择
+选择下载目录…
+等待下载
+正在保存…
+已交给浏览器
+已保存
+下载中断，等待自动重试
+下载失败
+正在下载…
+目录中的同名文件过多
+系统没有可打开此文件的应用
+附件传输发生变化
+附件分片无效
+浏览器不支持图片剪贴板或未使用安全连接
+图片尺寸过大
+系统剪贴板未接受这张图片
+图片尺寸超出支持范围
+图片超过 50 MB
+切换图片工具栏
+无法识别图片格式
+附件源文件已不存在
+正在加载图片
+仅接受拖入的本地文件
+全屏预览
+下载图片
+关闭图片预览
+下一张
+上一张
+图片预览
+Agent 配置已保存，重启 Goswarm 后生效
+如何继续此会话
+Goswarm 不会自动重发消息。
+服务地址（HTTP / HTTPS）
+访问密码（可选）
+请输入 HTTP 或 HTTPS 服务地址
+设置访问密码
+8–72 字节的访问密码
+本机服务设置
+账号与设备同步
+服务地址
+设备名称
+优先局域网直连，否则选择延迟更低的直连或加密中继。
+扫描连接这台电脑
+扫码后仍需主机确认或密码授权。
+复制连接信息
+移除设备？
+删除本机保存的配对身份与该设备的消息、附件缓存和未发送草稿。
+请求处理中，关闭窗口不会取消已提交的操作。
+连接请求已失效
+请求远程连接
+请求已过期或被撤回。请在发起请求的设备上重新连接。
+首次连接需本机确认；配置密码后，输入正确密码可自动授权。
+关闭密码访问
+撤销授权
+设备未返回工作目录
+Agent 未确认项目目录
+请输入服务端口或地址
+操作未完成
+会话状态已变化，请查看最新消息后重试。
+请求未及时返回，请确认操作结果后再决定是否重试。
+暂时无法完成操作，请检查设备连接后重试。
+本机
+被控电脑
+在打开此会话的应用、终端或编辑器中关闭它。
+回到 Goswarm，在原会话中重试。
+重新连接
+重新同步消息
+查看接入步骤
+错误详情
+后台连接保持中
+正在连接设备…
+正在运行
+已完成
+运行失败
+已停止
+Agent 会话
+连接正常
+设备离线
+连接中
+未连接
+在线 · 点击连接
+在线状态暂不可用
+已连接 · 正在协商连接路径
+正在连接服务并验证本机身份
+此服务要求登录
+请先在被控电脑上的 Goswarm 中登录并绑定账号，或改用允许免登录的自建服务。
+被控电脑不在线
+确认电脑已联网，并在电脑上打开 Goswarm。
+找不到这台设备
+请检查配对码，并确认电脑上的 Goswarm 正在运行。
+连接未获授权
+请检查访问密码，或在电脑上的 Goswarm 中允许连接。
+中继连接未建立
+请切换网络，或关闭「强制中继」后重试。
+当前网络无法直连
+换个网络，或将两台设备连到同一 Wi-Fi 后重试。
+等待授权未完成
+请检查电脑上的 Goswarm 是否收到了连接申请，并点击允许；也可以使用电脑设置的访问密码。
+暂时无法连接
+请检查网络连接后重试。
+连接未获授权
+请确认你有权访问这台设备。
+暂时无法连接
+请稍后重试。
+暂时无法连接
+请检查网络，或切换网络后重试。
+连接验证未完成
+请检查电脑是否仍在线，或切换网络后重试。
+设备连接未完成
+请确认电脑上的 Goswarm 保持运行，再重新连接。
+本机身份已验证
+正在查找被控设备
+被控设备离线，请确认电脑上的 Goswarm 正在运行并已连接服务
+已找到被控设备
+无效设备信息
+正在连接此设备或客户端已关闭
+二维码公钥不匹配
+自动重连已停止或授权已过期，请手动连接
+设备身份已变化，需要重新配对
+账号设备授权不可用或已停止自动连接
+账号设备关联已移除
+等待被控设备授权
+请在被控电脑的 Goswarm 中允许此次连接
+正在等待被控电脑验证访问密码
+连接已取消
+主机拒绝授权或密码错误
+等待主机确认超时
+无效主机授权
+设备授权已就绪
+设备配对不存在
+正在恢复原有连接
+正在复用设备配对与连接配置
+请选择远程设备
+设备正在连接或已连接，请刷新设备列表
+设备离线，请重新连接
+设备离线：保留本地会话，连接后重试同步
+浏览器仅提供远控功能
+附件超过缓存上限或格式无效
+浏览器存储空间不足
+服务地址必须使用 HTTP 或 HTTPS
+无效授权包
+无效或不安全的配对信息
+正在建立信令连接
+信令服务地址
+信令连接已建立
+中继服务地址
+当前服务未提供中继权限，请尝试直连
+正在与被控设备建立加密握手
+连接已断开
+端到端加密握手完成
+已验证设备配对密钥
+正在验证可用连接
+WebRTC STUN 节点
+WebRTC 探测未能启动
+当前环境无法使用 WebRTC
+正在验证设备响应
+设备连接成功
+中继设备身份不匹配
+后台准备备用中继通道
+与直连协商并行
+备用中继暂不可用，继续尝试直连
+备用中继通道已就绪
+加密中继已就绪，可以进行延迟测试。
+备用中继连接已断开
+中继心跳未收到响应
+85s 内未收到中继控制帧
+中继心跳发送失败
+服务连接未能就绪，正在重试
+无效服务握手
+所有数据路径不可用，开始恢复连接
+信令心跳未收到响应
+85s 内未收到信令控制帧
+信令心跳发送失败
+握手未完成
+直连失败，服务未提供中继权限
+信令连接已断开
+信令暂不可用，保留现有直连
+数据通信继续使用已建立的加密通道
+设备协议版本不一致，请同时更新控制端和被控端
+当前加密 RPC 协议为第 1 版
+无效分片
+过多分片
+分片过大
+重复的指令 ID
+指令过长
+消息历史超过 16 MiB，请缩小查询范围
+设备读取连续 30 秒没有进展，已取消本次读取，请重试
+连接已断开，请重新连接
+连接已断开，指令结果尚未确认
+连接授权需要续期，重新建立连接
+复用设备配对，无需重新登录
+连接授权需要续期，请在连接恢复后重试
+无效快照响应
+连接已关闭
+直连已断开
+浏览器操作失败
+当前环境无法创建 WebRTC，继续使用中继
+STUN 节点已返回公网映射
+发现 WebRTC 直连候选
+正在验证 WebRTC 直连路径
+WebRTC 直连已恢复
+复用已有加密数据通道
+WebRTC 直连暂不可用
+已建立 WebRTC 直连
+端到端加密数据通道
+WebRTC 数据通道关闭或异常
+WebRTC 已关闭
+无效 ICE candidate
+WebRTC 发送失败
+WebRTC 已断开
+WebRTC 发送超时，结果尚未确认
+已验证连接路径
+连接超时，请检查网络或代理设置后重试。
+无法连接服务器，请检查网络或服务地址后重试。
+安全连接失败，请检查系统时间或网络设置后重试。
+无法连接设备，请确认设备在线并检查网络后重试。
+网络连接异常，请检查网络后重试。
+服务器暂时不可用，请稍后重试。
+操作过于频繁，请稍后再试。
+操作已取消。
+请求无效，请检查输入后重试。
+身份验证失败，请重新登录后重试。
+当前服务器暂不支持此功能。
+没有访问权限，请检查系统权限设置后重试。
+找不到对应的文件或目录。
+设备存储空间不足，请清理后重试。
+服务响应异常，请稍后重试。
+请输入有效的邮箱地址。
+验证码不正确或已失效，请检查后重试或重新获取。
+邮箱或密码不正确，请检查后重试。
+当前服务器未开启邮箱登录。
+验证码发送失败，请稍后重试。
+当前服务器未开启这种登录方式。
+当前服务器不支持账号登录。
+这台设备已绑定其他账号。
+设备登录状态已失效，请重试。
+该账号可绑定的电脑数量已达上限。
+登录失败，请稍后重试。
+退出登录失败，请稍后重试。
+允许远程控制
+已关闭
+受限
+已达上限
+可控设备数已达上限。请先在另一台设备上关闭远程控制。
+可控设备数已达上限。请先在另一台设备上关闭远程控制，或升级 Pro。
+直连较慢或不可用时，可使用加密中继。
+查看 Pro 的可控设备上限和连接权益。
+只能在这台电脑上重新开启远程控制。
+关闭远程控制
+现有连接将断开，电脑仍保持登录，且不再计入套餐上限。只能在该电脑上重新开启远程控制。
+这台电脑将不再自动开启远程控制。你仍可在本机使用 Agent 或控制其他设备。
+可控设备数已达上限。有空位后，这台电脑会自动开启远程控制。
+请在被控电脑上登录同一账号，才能使用该账号的中继权益。
+这台电脑暂未开通中继。升级 Pro 或关闭强制中继后重试。
+"换个网络重试直连，\n或用 Pro 在当前网络尝试加密中继。"
+查看套餐
+远程控制设置已更新
+使用兑换码
+续购一次性套餐
+当前套餐
+确认升级
+确认付款后立即升级。
+套餐原价
+活动优惠
+原订阅优惠
+剩余时长抵扣
+下次续费
+本次应付
+暂时无法更新套餐信息，请重新打开套餐页面。
+暂时无法获取升级价格，请重新打开套餐页面。
+升级价格已过期，请在更新后重新确认。
+付款后立即升级，当前套餐剩余时长会保留。
+付款后立即升级，原订阅不会再续费。
+新套餐到期后，原套餐仍在有效期内的权益会自动恢复。
+距续费不足一小时，请在续费后升级。
+选择自动续订以升级当前订阅
+查看套餐
+在售方案
+当前套餐到期后可购买
+未设到期日
+套餐与账单
+自动续订
+一次性购买
+月付
+年付
+/ 1 个月
+/ 1 年
+管理订阅与账单
+暂时无法打开订阅与账单，请重试
+权益对比
+包含以下权益
+免费版
+已包含
+未包含
+/ 月
+/ 年
+/ 首月
+/ 首年
+按月续订
+按年续订
+到期不续费
+暂未开放购买
+Token 用量
+全部设备
+今日
+近 7 天
+近 30 天
+每日用量
+近 52 周
+前一天
+后一天
+普通输入
+输出
+缓存读写
+缓存命中率
+命中率
+缓存读取
+缓存写入
+Agent
+模型
+设备
+会话
+未知模型
+这段时间没有用量记录
+暂时无法获取用量
+部分用量记录无法读取
+请在这台电脑上更新 Goswarm 以统计用量
+暂未获取用量，请重新打开用量面板。
+同步失败，已计入上次同步的用量
+正在读取用量…
+请在电脑的「远程访问」中开启用量共享。
+共享 Token 用量
+允许手动配对的设备查看这台电脑上各个 Agent 的用量。
+显示更多
+`)
 
 // texts returns the messages without arguments in lang, nil for a
 // language the catalog lacks.
@@ -2944,6 +5508,9 @@ func init() {
 		i18n.MessageSpec{Key: "networkDirect", Params: []i18n.Param{{Name: "protocol", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "networkRelay", Params: []i18n.Param{{Name: "protocol", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "networkAssigning", Params: []i18n.Param{{Name: "route", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "lockedElsewhereHint", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "lockedClaudeCodeHint", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "lockedCoworkHint", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "restartAgentBackend", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "agentBackendRestarted", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shortcutConflict", Params: []i18n.Param{{Name: "action", Kind: i18n.ParamString}}},
@@ -2973,10 +5540,12 @@ func init() {
 		i18n.MessageSpec{Key: "changedLines", Params: []i18n.Param{{Name: "added", Kind: i18n.ParamInt}, {Name: "deleted", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "switchAgentTitle", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "homeProjectHeading", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "updateAvailable", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEditAgent", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageRetryAfter", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usagePercent", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageResetIn", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "usageResetAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageRemaining", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageResetDaysHours", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}, {Name: "hours", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "usageResetDays", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
@@ -3001,7 +5570,6 @@ func init() {
 		i18n.MessageSpec{Key: "quotaSendTime", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "quotaWaiting", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sendKeyModEnter", Params: []i18n.Param{{Name: "mod", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "settingsCacheUsage", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}, {Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "deviceWithCode", Params: []i18n.Param{{Name: "code", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "osDevice", Params: []i18n.Param{{Name: "os", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "activityRunningTitle", Params: []i18n.Param{{Name: "action", Kind: i18n.ParamString}}},
@@ -3014,6 +5582,8 @@ func init() {
 		i18n.MessageSpec{Key: "downloadItem", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cannotPickDownloadDir", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "downloadSavedInFolder", Params: []i18n.Param{{Name: "folder", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "downloadsActiveCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "downloadsNewCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "downloadPercent", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "copyImageFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -3025,10 +5595,9 @@ func init() {
 		i18n.MessageSpec{Key: "loadWebImage", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "reloadWebImage", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "agentConfigInvalidJSON", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "deviceFingerprint", Params: []i18n.Param{{Name: "fingerprint", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "deviceIDBadge", Params: []i18n.Param{{Name: "code", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "codexLockedHostNamed", Params: []i18n.Param{{Name: "device", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "codexLockedStep1", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "lockedHostNamed", Params: []i18n.Param{{Name: "device", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "lockedStep1", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "backgroundConnectedTitle", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "webApprovalTimedOutOrCancelled", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "bcSignalFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -3050,10 +5619,18 @@ func init() {
 		i18n.MessageSpec{Key: "billingSwitchTitle", Params: []i18n.Param{{Name: "current", Kind: i18n.ParamString}, {Name: "target", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "billingPass", Params: []i18n.Param{{Name: "period", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "billingSave", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "billingFirst", Params: []i18n.Param{{Name: "period", Kind: i18n.ParamString}, {Name: "price", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "billingRenewMonth", Params: []i18n.Param{{Name: "price", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "billingRenewYear", Params: []i18n.Param{{Name: "price", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "billingAfterMonth", Params: []i18n.Param{{Name: "price", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "billingAfterYear", Params: []i18n.Param{{Name: "price", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "billingIntro", Params: []i18n.Param{{Name: "period", Kind: i18n.ParamString}, {Name: "count", Kind: i18n.ParamString}, {Name: "price", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "billingRenew", Params: []i18n.Param{{Name: "period", Kind: i18n.ParamString}, {Name: "price", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "billingUntil", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "billingReview", Params: []i18n.Param{{Name: "plan", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "billingOneTimeReview", Params: []i18n.Param{{Name: "plan", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "tokenDetails", Params: []i18n.Param{{Name: "period", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "tokenActive", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}, {Name: "sessions", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "tokenCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "tokenTodayCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -3098,6 +5675,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.NetworkAssigning != nil {
 		s.NetworkAssigning = t.NetworkAssigning
+	}
+	if t.LockedElsewhereHint != nil {
+		s.LockedElsewhereHint = t.LockedElsewhereHint
+	}
+	if t.LockedClaudeCodeHint != nil {
+		s.LockedClaudeCodeHint = t.LockedClaudeCodeHint
+	}
+	if t.LockedCoworkHint != nil {
+		s.LockedCoworkHint = t.LockedCoworkHint
 	}
 	if t.RestartAgentBackend != nil {
 		s.RestartAgentBackend = t.RestartAgentBackend
@@ -3186,6 +5772,9 @@ func Supply(lang string, t Translation) {
 	if t.HomeProjectHeading != nil {
 		s.HomeProjectHeading = t.HomeProjectHeading
 	}
+	if t.UpdateAvailable != nil {
+		s.UpdateAvailable = t.UpdateAvailable
+	}
 	if t.SettingsEditAgent != nil {
 		s.SettingsEditAgent = t.SettingsEditAgent
 	}
@@ -3197,6 +5786,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.UsageResetIn != nil {
 		s.UsageResetIn = t.UsageResetIn
+	}
+	if t.UsageResetAt != nil {
+		s.UsageResetAt = t.UsageResetAt
 	}
 	if t.UsageRemaining != nil {
 		s.UsageRemaining = t.UsageRemaining
@@ -3270,9 +5862,6 @@ func Supply(lang string, t Translation) {
 	if t.SendKeyModEnter != nil {
 		s.SendKeyModEnter = t.SendKeyModEnter
 	}
-	if t.SettingsCacheUsage != nil {
-		s.SettingsCacheUsage = t.SettingsCacheUsage
-	}
 	if t.DeviceWithCode != nil {
 		s.DeviceWithCode = t.DeviceWithCode
 	}
@@ -3309,6 +5898,12 @@ func Supply(lang string, t Translation) {
 	if t.DownloadSavedInFolder != nil {
 		s.DownloadSavedInFolder = t.DownloadSavedInFolder
 	}
+	if t.DownloadsActiveCount != nil {
+		s.DownloadsActiveCount = t.DownloadsActiveCount
+	}
+	if t.DownloadsNewCount != nil {
+		s.DownloadsNewCount = t.DownloadsNewCount
+	}
 	if t.DownloadPercent != nil {
 		s.DownloadPercent = t.DownloadPercent
 	}
@@ -3342,17 +5937,14 @@ func Supply(lang string, t Translation) {
 	if t.AgentConfigInvalidJSON != nil {
 		s.AgentConfigInvalidJSON = t.AgentConfigInvalidJSON
 	}
-	if t.DeviceFingerprint != nil {
-		s.DeviceFingerprint = t.DeviceFingerprint
-	}
 	if t.DeviceIDBadge != nil {
 		s.DeviceIDBadge = t.DeviceIDBadge
 	}
-	if t.CodexLockedHostNamed != nil {
-		s.CodexLockedHostNamed = t.CodexLockedHostNamed
+	if t.LockedHostNamed != nil {
+		s.LockedHostNamed = t.LockedHostNamed
 	}
-	if t.CodexLockedStep1 != nil {
-		s.CodexLockedStep1 = t.CodexLockedStep1
+	if t.LockedStep1 != nil {
+		s.LockedStep1 = t.LockedStep1
 	}
 	if t.BackgroundConnectedTitle != nil {
 		s.BackgroundConnectedTitle = t.BackgroundConnectedTitle
@@ -3417,17 +6009,41 @@ func Supply(lang string, t Translation) {
 	if t.BillingSave != nil {
 		s.BillingSave = t.BillingSave
 	}
-	if t.BillingFirst != nil {
-		s.BillingFirst = t.BillingFirst
+	if t.BillingRenewMonth != nil {
+		s.BillingRenewMonth = t.BillingRenewMonth
+	}
+	if t.BillingRenewYear != nil {
+		s.BillingRenewYear = t.BillingRenewYear
+	}
+	if t.BillingAfterMonth != nil {
+		s.BillingAfterMonth = t.BillingAfterMonth
+	}
+	if t.BillingAfterYear != nil {
+		s.BillingAfterYear = t.BillingAfterYear
 	}
 	if t.BillingIntro != nil {
 		s.BillingIntro = t.BillingIntro
 	}
-	if t.BillingRenew != nil {
-		s.BillingRenew = t.BillingRenew
-	}
 	if t.BillingUntil != nil {
 		s.BillingUntil = t.BillingUntil
+	}
+	if t.BillingReview != nil {
+		s.BillingReview = t.BillingReview
+	}
+	if t.BillingOneTimeReview != nil {
+		s.BillingOneTimeReview = t.BillingOneTimeReview
+	}
+	if t.TokenDetails != nil {
+		s.TokenDetails = t.TokenDetails
+	}
+	if t.TokenActive != nil {
+		s.TokenActive = t.TokenActive
+	}
+	if t.TokenCount != nil {
+		s.TokenCount = t.TokenCount
+	}
+	if t.TokenTodayCount != nil {
+		s.TokenTodayCount = t.TokenTodayCount
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -3558,7 +6174,7 @@ func NetworkConfirmAuto(cx *core.Scope) string { return textFor(cx, textNetworkC
 // NetworkConfirmAuto is the package's NetworkConfirmAuto in the language of msgs.
 func (msgs Messages) NetworkConfirmAuto() string { return msgs.text(textNetworkConfirmAuto) }
 
-// NetworkAutoHint says "Prefer direct connections and try an available relay if needed. Switching may briefly interrupt the connection."
+// NetworkAutoHint says "Prefer a local network connection. Otherwise, use the lower-latency direct or relay path. Switching modes may briefly interrupt the connection."
 // in the language the app shows under cx.
 func NetworkAutoHint(cx *core.Scope) string { return textFor(cx, textNetworkAutoHint) }
 
@@ -3960,19 +6576,145 @@ func LockedChatHint(cx *core.Scope) string { return textFor(cx, textLockedChatHi
 // LockedChatHint is the package's LockedChatHint in the language of msgs.
 func (msgs Messages) LockedChatHint() string { return msgs.text(textLockedChatHint) }
 
-// LockedClaudeCodeHint says "Check Claude Desktop for pending requests."
+// LockedElsewhere says "Open in another app"
 // in the language the app shows under cx.
-func LockedClaudeCodeHint(cx *core.Scope) string { return textFor(cx, textLockedClaudeCodeHint) }
+func LockedElsewhere(cx *core.Scope) string { return textFor(cx, textLockedElsewhere) }
+
+// LockedElsewhere is the package's LockedElsewhere in the language of msgs.
+func (msgs Messages) LockedElsewhere() string { return msgs.text(textLockedElsewhere) }
+
+// LockedElsewhereHint says "Close this chat in {agent} on {host} to continue here."
+// in the language the app shows under cx.
+func LockedElsewhereHint(cx *core.Scope, agent string, host string) string {
+	return For(cx).LockedElsewhereHint(agent, host)
+}
+
+// LockedElsewhereHint is the package's LockedElsewhereHint in the language of msgs.
+func (msgs Messages) LockedElsewhereHint(agent string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LockedElsewhereHint(agent, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "lockedElsewhereHint", agent, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LockedElsewhereHint; f != nil {
+					return f(agent, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "lockedElsewhereHint", agent, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LockedElsewhereHint; f != nil {
+					return f(agent, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Close this chat in " + msgs.arg(agent) + " on " + msgs.arg(host) + " to continue here."
+		case "zh-Hans":
+			return "请先在" + host + "的 " + agent + " 中关闭此会话，才能在这里继续。"
+		}
+	}
+}
+
+// LockedClaudeCodeHint says "Check Claude Desktop on {host} for pending requests."
+// in the language the app shows under cx.
+func LockedClaudeCodeHint(cx *core.Scope, host string) string {
+	return For(cx).LockedClaudeCodeHint(host)
+}
 
 // LockedClaudeCodeHint is the package's LockedClaudeCodeHint in the language of msgs.
-func (msgs Messages) LockedClaudeCodeHint() string { return msgs.text(textLockedClaudeCodeHint) }
+func (msgs Messages) LockedClaudeCodeHint(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LockedClaudeCodeHint(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "lockedClaudeCodeHint", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LockedClaudeCodeHint; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "lockedClaudeCodeHint", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LockedClaudeCodeHint; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Check Claude Desktop on " + msgs.arg(host) + " for pending requests."
+		case "zh-Hans":
+			return "请在" + host + "的 Claude Desktop 中查看是否有待确认的请求。"
+		}
+	}
+}
 
-// LockedCoworkHint says "You can view Cowork history here. Continue the conversation in Claude Desktop."
+// LockedCoworkHint says "You can view Cowork history here. Continue in Claude Desktop on {host}."
 // in the language the app shows under cx.
-func LockedCoworkHint(cx *core.Scope) string { return textFor(cx, textLockedCoworkHint) }
+func LockedCoworkHint(cx *core.Scope, host string) string { return For(cx).LockedCoworkHint(host) }
 
 // LockedCoworkHint is the package's LockedCoworkHint in the language of msgs.
-func (msgs Messages) LockedCoworkHint() string { return msgs.text(textLockedCoworkHint) }
+func (msgs Messages) LockedCoworkHint(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LockedCoworkHint(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "lockedCoworkHint", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LockedCoworkHint; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "lockedCoworkHint", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LockedCoworkHint; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "You can view Cowork history here. Continue in Claude Desktop on " + msgs.arg(host) + "."
+		case "zh-Hans":
+			return "这里只能查看 Cowork 历史。请在" + host + "的 Claude Desktop 中继续对话。"
+		}
+	}
+}
 
 // RetryChat says "Retry"
 // in the language the app shows under cx.
@@ -4331,7 +7073,7 @@ func SearchMyMessages(cx *core.Scope) string { return textFor(cx, textSearchMyMe
 // SearchMyMessages is the package's SearchMyMessages in the language of msgs.
 func (msgs Messages) SearchMyMessages() string { return msgs.text(textSearchMyMessages) }
 
-// CommandSearch says "Search commands and sessions"
+// CommandSearch says "Search commands, sessions and projects"
 // in the language the app shows under cx.
 func CommandSearch(cx *core.Scope) string { return textFor(cx, textCommandSearch) }
 
@@ -4345,12 +7087,12 @@ func CommandSettings(cx *core.Scope) string { return textFor(cx, textCommandSett
 // CommandSettings is the package's CommandSettings in the language of msgs.
 func (msgs Messages) CommandSettings() string { return msgs.text(textCommandSettings) }
 
-// RefreshModelList says "Refresh models"
+// ModelsLoading says "Loading models"
 // in the language the app shows under cx.
-func RefreshModelList(cx *core.Scope) string { return textFor(cx, textRefreshModelList) }
+func ModelsLoading(cx *core.Scope) string { return textFor(cx, textModelsLoading) }
 
-// RefreshModelList is the package's RefreshModelList in the language of msgs.
-func (msgs Messages) RefreshModelList() string { return msgs.text(textRefreshModelList) }
+// ModelsLoading is the package's ModelsLoading in the language of msgs.
+func (msgs Messages) ModelsLoading() string { return msgs.text(textModelsLoading) }
 
 // MoveFolderUp says "Move folder up"
 // in the language the app shows under cx.
@@ -4590,7 +7332,7 @@ func SessionsRemoteHint(cx *core.Scope) string { return textFor(cx, textSessions
 // SessionsRemoteHint is the package's SessionsRemoteHint in the language of msgs.
 func (msgs Messages) SessionsRemoteHint() string { return msgs.text(textSessionsRemoteHint) }
 
-// SessionsCreateHint says "Choose a project or working folder"
+// SessionsCreateHint says "Start typing. You can choose a project below the message box."
 // in the language the app shows under cx.
 func SessionsCreateHint(cx *core.Scope) string { return textFor(cx, textSessionsCreateHint) }
 
@@ -5803,12 +8545,19 @@ func YourDeviceID(cx *core.Scope) string { return textFor(cx, textYourDeviceID) 
 // YourDeviceID is the package's YourDeviceID in the language of msgs.
 func (msgs Messages) YourDeviceID() string { return msgs.text(textYourDeviceID) }
 
-// DeviceNotRegistered says "Not registered yet"
+// ConnectionCodeLoading says "Getting connection code"
 // in the language the app shows under cx.
-func DeviceNotRegistered(cx *core.Scope) string { return textFor(cx, textDeviceNotRegistered) }
+func ConnectionCodeLoading(cx *core.Scope) string { return textFor(cx, textConnectionCodeLoading) }
 
-// DeviceNotRegistered is the package's DeviceNotRegistered in the language of msgs.
-func (msgs Messages) DeviceNotRegistered() string { return msgs.text(textDeviceNotRegistered) }
+// ConnectionCodeLoading is the package's ConnectionCodeLoading in the language of msgs.
+func (msgs Messages) ConnectionCodeLoading() string { return msgs.text(textConnectionCodeLoading) }
+
+// ConnectionCodeRetrying says "Couldn’t get a connection code. Retrying automatically."
+// in the language the app shows under cx.
+func ConnectionCodeRetrying(cx *core.Scope) string { return textFor(cx, textConnectionCodeRetrying) }
+
+// ConnectionCodeRetrying is the package's ConnectionCodeRetrying in the language of msgs.
+func (msgs Messages) ConnectionCodeRetrying() string { return msgs.text(textConnectionCodeRetrying) }
 
 // AccessManagement says "Access management"
 // in the language the app shows under cx.
@@ -6880,7 +9629,7 @@ func PickerNoMatches(cx *core.Scope) string { return textFor(cx, textPickerNoMat
 // PickerNoMatches is the package's PickerNoMatches in the language of msgs.
 func (msgs Messages) PickerNoMatches() string { return msgs.text(textPickerNoMatches) }
 
-// PickerModelLoadFailed says "Couldn’t load models. Check your connection and sign-in, then refresh."
+// PickerModelLoadFailed says "Couldn’t load models. Check your connection and sign-in, then reopen the picker."
 // in the language the app shows under cx.
 func PickerModelLoadFailed(cx *core.Scope) string { return textFor(cx, textPickerModelLoadFailed) }
 
@@ -7006,7 +9755,7 @@ func PermissionUnsynced(cx *core.Scope) string { return textFor(cx, textPermissi
 // PermissionUnsynced is the package's PermissionUnsynced in the language of msgs.
 func (msgs Messages) PermissionUnsynced() string { return msgs.text(textPermissionUnsynced) }
 
-// SearchSessions says "Search sessions and messages"
+// SearchSessions says "Search sessions, projects and messages"
 // in the language the app shows under cx.
 func SearchSessions(cx *core.Scope) string { return textFor(cx, textSearchSessions) }
 
@@ -8758,6 +11507,238 @@ func SettingsConnection(cx *core.Scope) string { return textFor(cx, textSettings
 // SettingsConnection is the package's SettingsConnection in the language of msgs.
 func (msgs Messages) SettingsConnection() string { return msgs.text(textSettingsConnection) }
 
+// UpdateCheck says "Check for updates"
+// in the language the app shows under cx.
+func UpdateCheck(cx *core.Scope) string { return textFor(cx, textUpdateCheck) }
+
+// UpdateCheck is the package's UpdateCheck in the language of msgs.
+func (msgs Messages) UpdateCheck() string { return msgs.text(textUpdateCheck) }
+
+// UpdateChecking says "Checking for updates…"
+// in the language the app shows under cx.
+func UpdateChecking(cx *core.Scope) string { return textFor(cx, textUpdateChecking) }
+
+// UpdateChecking is the package's UpdateChecking in the language of msgs.
+func (msgs Messages) UpdateChecking() string { return msgs.text(textUpdateChecking) }
+
+// UpdateCurrent says "Goswarm is up to date"
+// in the language the app shows under cx.
+func UpdateCurrent(cx *core.Scope) string { return textFor(cx, textUpdateCurrent) }
+
+// UpdateCurrent is the package's UpdateCurrent in the language of msgs.
+func (msgs Messages) UpdateCurrent() string { return msgs.text(textUpdateCurrent) }
+
+// UpdateUnavailable says "This build doesn’t support in-app updates."
+// in the language the app shows under cx.
+func UpdateUnavailable(cx *core.Scope) string { return textFor(cx, textUpdateUnavailable) }
+
+// UpdateUnavailable is the package's UpdateUnavailable in the language of msgs.
+func (msgs Messages) UpdateUnavailable() string { return msgs.text(textUpdateUnavailable) }
+
+// UpdateStore says "Check for updates in your app store."
+// in the language the app shows under cx.
+func UpdateStore(cx *core.Scope) string { return textFor(cx, textUpdateStore) }
+
+// UpdateStore is the package's UpdateStore in the language of msgs.
+func (msgs Messages) UpdateStore() string { return msgs.text(textUpdateStore) }
+
+// UpdateCheckFailed says "Couldn’t check for updates. Try again."
+// in the language the app shows under cx.
+func UpdateCheckFailed(cx *core.Scope) string { return textFor(cx, textUpdateCheckFailed) }
+
+// UpdateCheckFailed is the package's UpdateCheckFailed in the language of msgs.
+func (msgs Messages) UpdateCheckFailed() string { return msgs.text(textUpdateCheckFailed) }
+
+// UpdateAction says "Update"
+// in the language the app shows under cx.
+func UpdateAction(cx *core.Scope) string { return textFor(cx, textUpdateAction) }
+
+// UpdateAction is the package's UpdateAction in the language of msgs.
+func (msgs Messages) UpdateAction() string { return msgs.text(textUpdateAction) }
+
+// UpdateAvailable says "{version} is available"
+// in the language the app shows under cx.
+func UpdateAvailable(cx *core.Scope, version string) string { return For(cx).UpdateAvailable(version) }
+
+// UpdateAvailable is the package's UpdateAvailable in the language of msgs.
+func (msgs Messages) UpdateAvailable(version string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UpdateAvailable(version))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "updateAvailable", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].UpdateAvailable; f != nil {
+					return f(version)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "updateAvailable", version); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].UpdateAvailable; f != nil {
+					return f(version)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(version) + " is available"
+		case "zh-Hans":
+			return "发现新版本 " + version
+		}
+	}
+}
+
+// UpdateNotes says "What’s new"
+// in the language the app shows under cx.
+func UpdateNotes(cx *core.Scope) string { return textFor(cx, textUpdateNotes) }
+
+// UpdateNotes is the package's UpdateNotes in the language of msgs.
+func (msgs Messages) UpdateNotes() string { return msgs.text(textUpdateNotes) }
+
+// UpdateNotesMissing says "No release notes available."
+// in the language the app shows under cx.
+func UpdateNotesMissing(cx *core.Scope) string { return textFor(cx, textUpdateNotesMissing) }
+
+// UpdateNotesMissing is the package's UpdateNotesMissing in the language of msgs.
+func (msgs Messages) UpdateNotesMissing() string { return msgs.text(textUpdateNotesMissing) }
+
+// UpdateRestart says "Restart automatically after updating"
+// in the language the app shows under cx.
+func UpdateRestart(cx *core.Scope) string { return textFor(cx, textUpdateRestart) }
+
+// UpdateRestart is the package's UpdateRestart in the language of msgs.
+func (msgs Messages) UpdateRestart() string { return msgs.text(textUpdateRestart) }
+
+// UpdateRestartHint says "Restarting may interrupt running tasks."
+// in the language the app shows under cx.
+func UpdateRestartHint(cx *core.Scope) string { return textFor(cx, textUpdateRestartHint) }
+
+// UpdateRestartHint is the package's UpdateRestartHint in the language of msgs.
+func (msgs Messages) UpdateRestartHint() string { return msgs.text(textUpdateRestartHint) }
+
+// UpdateBackground says "Hide"
+// in the language the app shows under cx.
+func UpdateBackground(cx *core.Scope) string { return textFor(cx, textUpdateBackground) }
+
+// UpdateBackground is the package's UpdateBackground in the language of msgs.
+func (msgs Messages) UpdateBackground() string { return msgs.text(textUpdateBackground) }
+
+// UpdateInstalling says "Installing update…"
+// in the language the app shows under cx.
+func UpdateInstalling(cx *core.Scope) string { return textFor(cx, textUpdateInstalling) }
+
+// UpdateInstalling is the package's UpdateInstalling in the language of msgs.
+func (msgs Messages) UpdateInstalling() string { return msgs.text(textUpdateInstalling) }
+
+// UpdateInstallingDone says "Installer opened"
+// in the language the app shows under cx.
+func UpdateInstallingDone(cx *core.Scope) string { return textFor(cx, textUpdateInstallingDone) }
+
+// UpdateInstallingDone is the package's UpdateInstallingDone in the language of msgs.
+func (msgs Messages) UpdateInstallingDone() string { return msgs.text(textUpdateInstallingDone) }
+
+// UpdateReady says "Update ready"
+// in the language the app shows under cx.
+func UpdateReady(cx *core.Scope) string { return textFor(cx, textUpdateReady) }
+
+// UpdateReady is the package's UpdateReady in the language of msgs.
+func (msgs Messages) UpdateReady() string { return msgs.text(textUpdateReady) }
+
+// UpdateRestartNow says "Restart now"
+// in the language the app shows under cx.
+func UpdateRestartNow(cx *core.Scope) string { return textFor(cx, textUpdateRestartNow) }
+
+// UpdateRestartNow is the package's UpdateRestartNow in the language of msgs.
+func (msgs Messages) UpdateRestartNow() string { return msgs.text(textUpdateRestartNow) }
+
+// UpdateLater says "Installs on quit"
+// in the language the app shows under cx.
+func UpdateLater(cx *core.Scope) string { return textFor(cx, textUpdateLater) }
+
+// UpdateLater is the package's UpdateLater in the language of msgs.
+func (msgs Messages) UpdateLater() string { return msgs.text(textUpdateLater) }
+
+// UpdateOnQuit says "The update will be installed when you quit Goswarm."
+// in the language the app shows under cx.
+func UpdateOnQuit(cx *core.Scope) string { return textFor(cx, textUpdateOnQuit) }
+
+// UpdateOnQuit is the package's UpdateOnQuit in the language of msgs.
+func (msgs Messages) UpdateOnQuit() string { return msgs.text(textUpdateOnQuit) }
+
+// UpdateDownloading says "Downloading update"
+// in the language the app shows under cx.
+func UpdateDownloading(cx *core.Scope) string { return textFor(cx, textUpdateDownloading) }
+
+// UpdateDownloading is the package's UpdateDownloading in the language of msgs.
+func (msgs Messages) UpdateDownloading() string { return msgs.text(textUpdateDownloading) }
+
+// UpdateAndroid says "Confirm installation in the system installer after downloading."
+// in the language the app shows under cx.
+func UpdateAndroid(cx *core.Scope) string { return textFor(cx, textUpdateAndroid) }
+
+// UpdateAndroid is the package's UpdateAndroid in the language of msgs.
+func (msgs Messages) UpdateAndroid() string { return msgs.text(textUpdateAndroid) }
+
+// UpdateDownloadFailed says "Download failed. Try again."
+// in the language the app shows under cx.
+func UpdateDownloadFailed(cx *core.Scope) string { return textFor(cx, textUpdateDownloadFailed) }
+
+// UpdateDownloadFailed is the package's UpdateDownloadFailed in the language of msgs.
+func (msgs Messages) UpdateDownloadFailed() string { return msgs.text(textUpdateDownloadFailed) }
+
+// UpdateInstallFailed says "Installation failed. Try again."
+// in the language the app shows under cx.
+func UpdateInstallFailed(cx *core.Scope) string { return textFor(cx, textUpdateInstallFailed) }
+
+// UpdateInstallFailed is the package's UpdateInstallFailed in the language of msgs.
+func (msgs Messages) UpdateInstallFailed() string { return msgs.text(textUpdateInstallFailed) }
+
+// UpdatePreviewStart says "Preview update flow"
+// in the language the app shows under cx.
+func UpdatePreviewStart(cx *core.Scope) string { return textFor(cx, textUpdatePreviewStart) }
+
+// UpdatePreviewStart is the package's UpdatePreviewStart in the language of msgs.
+func (msgs Messages) UpdatePreviewStart() string { return msgs.text(textUpdatePreviewStart) }
+
+// UpdatePreviewEnd says "End preview"
+// in the language the app shows under cx.
+func UpdatePreviewEnd(cx *core.Scope) string { return textFor(cx, textUpdatePreviewEnd) }
+
+// UpdatePreviewEnd is the package's UpdatePreviewEnd in the language of msgs.
+func (msgs Messages) UpdatePreviewEnd() string { return msgs.text(textUpdatePreviewEnd) }
+
+// UpdatePreviewHint says "Preview only. No files will be downloaded and Goswarm won’t restart."
+// in the language the app shows under cx.
+func UpdatePreviewHint(cx *core.Scope) string { return textFor(cx, textUpdatePreviewHint) }
+
+// UpdatePreviewHint is the package's UpdatePreviewHint in the language of msgs.
+func (msgs Messages) UpdatePreviewHint() string { return msgs.text(textUpdatePreviewHint) }
+
+// UpdatePreviewDone says "Preview complete"
+// in the language the app shows under cx.
+func UpdatePreviewDone(cx *core.Scope) string { return textFor(cx, textUpdatePreviewDone) }
+
+// UpdatePreviewDone is the package's UpdatePreviewDone in the language of msgs.
+func (msgs Messages) UpdatePreviewDone() string { return msgs.text(textUpdatePreviewDone) }
+
+// UpdatePreviewNotes says "- Check for updates in Settings → About.\n- Track the download from the sidebar."
+// in the language the app shows under cx.
+func UpdatePreviewNotes(cx *core.Scope) string { return textFor(cx, textUpdatePreviewNotes) }
+
+// UpdatePreviewNotes is the package's UpdatePreviewNotes in the language of msgs.
+func (msgs Messages) UpdatePreviewNotes() string { return msgs.text(textUpdatePreviewNotes) }
+
 // SettingsAbout says "About"
 // in the language the app shows under cx.
 func SettingsAbout(cx *core.Scope) string { return textFor(cx, textSettingsAbout) }
@@ -9242,13 +12223,6 @@ func UsageTitle(cx *core.Scope) string { return textFor(cx, textUsageTitle) }
 // UsageTitle is the package's UsageTitle in the language of msgs.
 func (msgs Messages) UsageTitle() string { return msgs.text(textUsageTitle) }
 
-// UsageRefresh says "Refresh usage"
-// in the language the app shows under cx.
-func UsageRefresh(cx *core.Scope) string { return textFor(cx, textUsageRefresh) }
-
-// UsageRefresh is the package's UsageRefresh in the language of msgs.
-func (msgs Messages) UsageRefresh() string { return msgs.text(textUsageRefresh) }
-
 // UsageEmpty says "No plan usage available"
 // in the language the app shows under cx.
 func UsageEmpty(cx *core.Scope) string { return textFor(cx, textUsageEmpty) }
@@ -9256,7 +12230,7 @@ func UsageEmpty(cx *core.Scope) string { return textFor(cx, textUsageEmpty) }
 // UsageEmpty is the package's UsageEmpty in the language of msgs.
 func (msgs Messages) UsageEmpty() string { return msgs.text(textUsageEmpty) }
 
-// UsageFailed says "Usage unavailable. Refresh to try again."
+// UsageFailed says "Usage unavailable. Reopen this panel to try again."
 // in the language the app shows under cx.
 func UsageFailed(cx *core.Scope) string { return textFor(cx, textUsageFailed) }
 
@@ -9284,12 +12258,19 @@ func UsageCached(cx *core.Scope) string { return textFor(cx, textUsageCached) }
 // UsageCached is the package's UsageCached in the language of msgs.
 func (msgs Messages) UsageCached() string { return msgs.text(textUsageCached) }
 
-// UsageNoData says "No data"
+// UsageMissingValue says "-"
 // in the language the app shows under cx.
-func UsageNoData(cx *core.Scope) string { return textFor(cx, textUsageNoData) }
+func UsageMissingValue(cx *core.Scope) string { return textFor(cx, textUsageMissingValue) }
 
-// UsageNoData is the package's UsageNoData in the language of msgs.
-func (msgs Messages) UsageNoData() string { return msgs.text(textUsageNoData) }
+// UsageMissingValue is the package's UsageMissingValue in the language of msgs.
+func (msgs Messages) UsageMissingValue() string { return msgs.text(textUsageMissingValue) }
+
+// UsageResetLabel says "Reset time"
+// in the language the app shows under cx.
+func UsageResetLabel(cx *core.Scope) string { return textFor(cx, textUsageResetLabel) }
+
+// UsageResetLabel is the package's UsageResetLabel in the language of msgs.
+func (msgs Messages) UsageResetLabel() string { return msgs.text(textUsageResetLabel) }
 
 // UsageRetryAfter says "Usage unavailable. Retry after {time}."
 // in the language the app shows under cx.
@@ -9334,7 +12315,7 @@ func (msgs Messages) UsageRetryAfter(time_ string) string {
 	}
 }
 
-// UsageRateLimited says "Too many requests. Try refreshing later."
+// UsageRateLimited says "Too many requests. Try again later."
 // in the language the app shows under cx.
 func UsageRateLimited(cx *core.Scope) string { return textFor(cx, textUsageRateLimited) }
 
@@ -9437,6 +12418,49 @@ func (msgs Messages) UsageResetIn(time_ string) string {
 			return "Resets in " + msgs.arg(time_)
 		case "zh-Hans":
 			return time_ + "后重置"
+		}
+	}
+}
+
+// UsageResetAt says "Reset time {time}"
+// in the language the app shows under cx.
+func UsageResetAt(cx *core.Scope, time_ string) string { return For(cx).UsageResetAt(time_) }
+
+// UsageResetAt is the package's UsageResetAt in the language of msgs.
+func (msgs Messages) UsageResetAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageResetAt(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "usageResetAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].UsageResetAt; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "usageResetAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].UsageResetAt; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Reset time " + msgs.arg(time_)
+		case "zh-Hans":
+			return "重置时间 " + time_
 		}
 	}
 }
@@ -10193,21 +13217,21 @@ func DirectControlHint(cx *core.Scope) string { return textFor(cx, textDirectCon
 // DirectControlHint is the package's DirectControlHint in the language of msgs.
 func (msgs Messages) DirectControlHint() string { return msgs.text(textDirectControlHint) }
 
-// PairingDeviceLink says "Allow this device to access agents, run commands and transfer files on this computer."
+// PairingDeviceLink says "This device will be able to use agents, run commands and transfer files on this computer until you revoke access."
 // in the language the app shows under cx.
 func PairingDeviceLink(cx *core.Scope) string { return textFor(cx, textPairingDeviceLink) }
 
 // PairingDeviceLink is the package's PairingDeviceLink in the language of msgs.
 func (msgs Messages) PairingDeviceLink() string { return msgs.text(textPairingDeviceLink) }
 
-// PairingTerminal says "This device will be able to access agents and open interactive terminals on this computer."
+// PairingTerminal says "This device will be able to use agents and open a terminal on this computer until you revoke access."
 // in the language the app shows under cx.
 func PairingTerminal(cx *core.Scope) string { return textFor(cx, textPairingTerminal) }
 
 // PairingTerminal is the package's PairingTerminal in the language of msgs.
 func (msgs Messages) PairingTerminal() string { return msgs.text(textPairingTerminal) }
 
-// PairingAgent says "This device is requesting access to agents on this computer."
+// PairingAgent says "This device will be able to use agents on this computer until you revoke access."
 // in the language the app shows under cx.
 func PairingAgent(cx *core.Scope) string { return textFor(cx, textPairingAgent) }
 
@@ -10825,7 +13849,7 @@ func (msgs Messages) UsageLimited(time_ string) string {
 	}
 }
 
-// UsageDenied says "Access denied. Automatic checks paused. Check your account and refresh manually."
+// UsageDenied says "Access denied. Check your account, then reopen this panel."
 // in the language the app shows under cx.
 func UsageDenied(cx *core.Scope) string { return textFor(cx, textUsageDenied) }
 
@@ -11458,51 +14482,6 @@ func SettingsCacheLoading(cx *core.Scope) string { return textFor(cx, textSettin
 // SettingsCacheLoading is the package's SettingsCacheLoading in the language of msgs.
 func (msgs Messages) SettingsCacheLoading() string { return msgs.text(textSettingsCacheLoading) }
 
-// SettingsCacheUsage says "{size} · {count} files"
-// in the language the app shows under cx.
-func SettingsCacheUsage(cx *core.Scope, size string, count int) string {
-	return For(cx).SettingsCacheUsage(size, count)
-}
-
-// SettingsCacheUsage is the package's SettingsCacheUsage in the language of msgs.
-func (msgs Messages) SettingsCacheUsage(size string, count int) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsCacheUsage(size, count))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsCacheUsage", size, count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].SettingsCacheUsage; f != nil {
-					return f(size, count)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsCacheUsage", size, count); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].SettingsCacheUsage; f != nil {
-					return f(size, count)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(size) + " · " + msgs.arg(i18n.FormatNumber("en", float64(count))) + " files"
-		case "zh-Hans":
-			return size + " · " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个文件"
-		}
-	}
-}
-
 // SettingsCacheClearAction says "Clear"
 // in the language the app shows under cx.
 func SettingsCacheClearAction(cx *core.Scope) string {
@@ -11591,13 +14570,6 @@ func DialogDeny(cx *core.Scope) string { return textFor(cx, textDialogDeny) }
 // DialogDeny is the package's DialogDeny in the language of msgs.
 func (msgs Messages) DialogDeny() string { return msgs.text(textDialogDeny) }
 
-// DialogAllowConnect says "Allow connection"
-// in the language the app shows under cx.
-func DialogAllowConnect(cx *core.Scope) string { return textFor(cx, textDialogAllowConnect) }
-
-// DialogAllowConnect is the package's DialogAllowConnect in the language of msgs.
-func (msgs Messages) DialogAllowConnect() string { return msgs.text(textDialogAllowConnect) }
-
 // CopiedLabel says "Copied"
 // in the language the app shows under cx.
 func CopiedLabel(cx *core.Scope) string { return textFor(cx, textCopiedLabel) }
@@ -11633,35 +14605,14 @@ func TrayRunning(cx *core.Scope) string { return textFor(cx, textTrayRunning) }
 // TrayRunning is the package's TrayRunning in the language of msgs.
 func (msgs Messages) TrayRunning() string { return msgs.text(textTrayRunning) }
 
-// TrayShow says "Show Goswarm"
+// TrayShow says "Show"
 // in the language the app shows under cx.
 func TrayShow(cx *core.Scope) string { return textFor(cx, textTrayShow) }
 
 // TrayShow is the package's TrayShow in the language of msgs.
 func (msgs Messages) TrayShow() string { return msgs.text(textTrayShow) }
 
-// TrayConnectDevice says "Connect a device…"
-// in the language the app shows under cx.
-func TrayConnectDevice(cx *core.Scope) string { return textFor(cx, textTrayConnectDevice) }
-
-// TrayConnectDevice is the package's TrayConnectDevice in the language of msgs.
-func (msgs Messages) TrayConnectDevice() string { return msgs.text(textTrayConnectDevice) }
-
-// TrayAgentManagement says "Agent Management…"
-// in the language the app shows under cx.
-func TrayAgentManagement(cx *core.Scope) string { return textFor(cx, textTrayAgentManagement) }
-
-// TrayAgentManagement is the package's TrayAgentManagement in the language of msgs.
-func (msgs Messages) TrayAgentManagement() string { return msgs.text(textTrayAgentManagement) }
-
-// TraySettings says "Settings…"
-// in the language the app shows under cx.
-func TraySettings(cx *core.Scope) string { return textFor(cx, textTraySettings) }
-
-// TraySettings is the package's TraySettings in the language of msgs.
-func (msgs Messages) TraySettings() string { return msgs.text(textTraySettings) }
-
-// TrayQuit says "Quit Goswarm"
+// TrayQuit says "Quit"
 // in the language the app shows under cx.
 func TrayQuit(cx *core.Scope) string { return textFor(cx, textTrayQuit) }
 
@@ -13084,6 +16035,34 @@ func DefaultDownloadFolder(cx *core.Scope) string { return textFor(cx, textDefau
 // DefaultDownloadFolder is the package's DefaultDownloadFolder in the language of msgs.
 func (msgs Messages) DefaultDownloadFolder() string { return msgs.text(textDefaultDownloadFolder) }
 
+// RestoreDownloadFolder says "Restore default"
+// in the language the app shows under cx.
+func RestoreDownloadFolder(cx *core.Scope) string { return textFor(cx, textRestoreDownloadFolder) }
+
+// RestoreDownloadFolder is the package's RestoreDownloadFolder in the language of msgs.
+func (msgs Messages) RestoreDownloadFolder() string { return msgs.text(textRestoreDownloadFolder) }
+
+// DownloadInternalStorage says "Internal storage"
+// in the language the app shows under cx.
+func DownloadInternalStorage(cx *core.Scope) string { return textFor(cx, textDownloadInternalStorage) }
+
+// DownloadInternalStorage is the package's DownloadInternalStorage in the language of msgs.
+func (msgs Messages) DownloadInternalStorage() string { return msgs.text(textDownloadInternalStorage) }
+
+// DownloadExternalStorage says "External storage"
+// in the language the app shows under cx.
+func DownloadExternalStorage(cx *core.Scope) string { return textFor(cx, textDownloadExternalStorage) }
+
+// DownloadExternalStorage is the package's DownloadExternalStorage in the language of msgs.
+func (msgs Messages) DownloadExternalStorage() string { return msgs.text(textDownloadExternalStorage) }
+
+// DownloadDocuments says "Documents"
+// in the language the app shows under cx.
+func DownloadDocuments(cx *core.Scope) string { return textFor(cx, textDownloadDocuments) }
+
+// DownloadDocuments is the package's DownloadDocuments in the language of msgs.
+func (msgs Messages) DownloadDocuments() string { return msgs.text(textDownloadDocuments) }
+
 // SaveAs says "Save as"
 // in the language the app shows under cx.
 func SaveAs(cx *core.Scope) string { return textFor(cx, textSaveAs) }
@@ -13289,6 +16268,94 @@ func DownloadFailed(cx *core.Scope) string { return textFor(cx, textDownloadFail
 
 // DownloadFailed is the package's DownloadFailed in the language of msgs.
 func (msgs Messages) DownloadFailed() string { return msgs.text(textDownloadFailed) }
+
+// DownloadsActiveCount says "Downloading {count}"
+// in the language the app shows under cx.
+func DownloadsActiveCount(cx *core.Scope, count int) string {
+	return For(cx).DownloadsActiveCount(count)
+}
+
+// DownloadsActiveCount is the package's DownloadsActiveCount in the language of msgs.
+func (msgs Messages) DownloadsActiveCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DownloadsActiveCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "downloadsActiveCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DownloadsActiveCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "downloadsActiveCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DownloadsActiveCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Downloading " + msgs.arg(i18n.FormatNumber("en", float64(count)))
+		case "zh-Hans":
+			return "正在下载 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 项"
+		}
+	}
+}
+
+// DownloadsNewCount says "New downloads: {count}"
+// in the language the app shows under cx.
+func DownloadsNewCount(cx *core.Scope, count int) string { return For(cx).DownloadsNewCount(count) }
+
+// DownloadsNewCount is the package's DownloadsNewCount in the language of msgs.
+func (msgs Messages) DownloadsNewCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DownloadsNewCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "downloadsNewCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DownloadsNewCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "downloadsNewCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DownloadsNewCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "New downloads: " + msgs.arg(i18n.FormatNumber("en", float64(count)))
+		case "zh-Hans":
+			return "新增下载 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 项"
+		}
+	}
+}
 
 // DownloadInProgress says "Downloading…"
 // in the language the app shows under cx.
@@ -13943,19 +17010,19 @@ func AgentConfigSaved(cx *core.Scope) string { return textFor(cx, textAgentConfi
 // AgentConfigSaved is the package's AgentConfigSaved in the language of msgs.
 func (msgs Messages) AgentConfigSaved() string { return msgs.text(textAgentConfigSaved) }
 
-// CodexConnectGuideTitle says "Connect Codex to continue"
+// SessionAccessGuideTitle says "How to continue this chat"
 // in the language the app shows under cx.
-func CodexConnectGuideTitle(cx *core.Scope) string { return textFor(cx, textCodexConnectGuideTitle) }
+func SessionAccessGuideTitle(cx *core.Scope) string { return textFor(cx, textSessionAccessGuideTitle) }
 
-// CodexConnectGuideTitle is the package's CodexConnectGuideTitle in the language of msgs.
-func (msgs Messages) CodexConnectGuideTitle() string { return msgs.text(textCodexConnectGuideTitle) }
+// SessionAccessGuideTitle is the package's SessionAccessGuideTitle in the language of msgs.
+func (msgs Messages) SessionAccessGuideTitle() string { return msgs.text(textSessionAccessGuideTitle) }
 
-// CodexConnectGuideHint says "Closing this guide won’t restart anything or resend your message."
+// SessionAccessGuideHint says "Goswarm won’t resend your message automatically."
 // in the language the app shows under cx.
-func CodexConnectGuideHint(cx *core.Scope) string { return textFor(cx, textCodexConnectGuideHint) }
+func SessionAccessGuideHint(cx *core.Scope) string { return textFor(cx, textSessionAccessGuideHint) }
 
-// CodexConnectGuideHint is the package's CodexConnectGuideHint in the language of msgs.
-func (msgs Messages) CodexConnectGuideHint() string { return msgs.text(textCodexConnectGuideHint) }
+// SessionAccessGuideHint is the package's SessionAccessGuideHint in the language of msgs.
+func (msgs Messages) SessionAccessGuideHint() string { return msgs.text(textSessionAccessGuideHint) }
 
 // ServiceAddressHTTP says "Service URL (HTTP / HTTPS)"
 // in the language the app shows under cx.
@@ -14024,7 +17091,7 @@ func DeviceNameField(cx *core.Scope) string { return textFor(cx, textDeviceNameF
 // DeviceNameField is the package's DeviceNameField in the language of msgs.
 func (msgs Messages) DeviceNameField() string { return msgs.text(textDeviceNameField) }
 
-// P2pAndRelayHint says "Prefers P2P direct connections and falls back to the service’s WSS relay when allowed."
+// P2pAndRelayHint says "Use a local network connection first. Otherwise, choose the faster direct or encrypted relay path."
 // in the language the app shows under cx.
 func P2pAndRelayHint(cx *core.Scope) string { return textFor(cx, textP2pAndRelayHint) }
 
@@ -14080,71 +17147,19 @@ func HostRequestExpiredTitle(cx *core.Scope) string { return textFor(cx, textHos
 // HostRequestExpiredTitle is the package's HostRequestExpiredTitle in the language of msgs.
 func (msgs Messages) HostRequestExpiredTitle() string { return msgs.text(textHostRequestExpiredTitle) }
 
-// HostRequestAllowTitle says "Allow remote connection?"
+// HostRequestAllowTitle says "Requesting remote access"
 // in the language the app shows under cx.
 func HostRequestAllowTitle(cx *core.Scope) string { return textFor(cx, textHostRequestAllowTitle) }
 
 // HostRequestAllowTitle is the package's HostRequestAllowTitle in the language of msgs.
 func (msgs Messages) HostRequestAllowTitle() string { return msgs.text(textHostRequestAllowTitle) }
 
-// HostRequestExpiredHint says "This authorization request has expired or been withdrawn. Start a new connection from the controller."
+// HostRequestExpiredHint says "This request expired or was withdrawn. Start a new connection from the requesting device."
 // in the language the app shows under cx.
 func HostRequestExpiredHint(cx *core.Scope) string { return textFor(cx, textHostRequestExpiredHint) }
 
 // HostRequestExpiredHint is the package's HostRequestExpiredHint in the language of msgs.
 func (msgs Messages) HostRequestExpiredHint() string { return msgs.text(textHostRequestExpiredHint) }
-
-// DeviceFingerprint says "Device fingerprint: {fingerprint}"
-// in the language the app shows under cx.
-func DeviceFingerprint(cx *core.Scope, fingerprint string) string {
-	return For(cx).DeviceFingerprint(fingerprint)
-}
-
-// DeviceFingerprint is the package's DeviceFingerprint in the language of msgs.
-func (msgs Messages) DeviceFingerprint(fingerprint string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DeviceFingerprint(fingerprint))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "deviceFingerprint", fingerprint); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].DeviceFingerprint; f != nil {
-					return f(fingerprint)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "deviceFingerprint", fingerprint); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].DeviceFingerprint; f != nil {
-					return f(fingerprint)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Device fingerprint: " + msgs.arg(fingerprint)
-		case "zh-Hans":
-			return "设备指纹：" + fingerprint
-		}
-	}
-}
-
-// HostGrantContinuousHint says "Once allowed, this controller stays authorized until you revoke it."
-// in the language the app shows under cx.
-func HostGrantContinuousHint(cx *core.Scope) string { return textFor(cx, textHostGrantContinuousHint) }
-
-// HostGrantContinuousHint is the package's HostGrantContinuousHint in the language of msgs.
-func (msgs Messages) HostGrantContinuousHint() string { return msgs.text(textHostGrantContinuousHint) }
 
 // PasswordAccessHint says "First connection requires local approval. Setting a password allows automatic approval with the correct password."
 // in the language the app shows under cx.
@@ -14242,6 +17257,13 @@ func OperationIncomplete(cx *core.Scope) string { return textFor(cx, textOperati
 // OperationIncomplete is the package's OperationIncomplete in the language of msgs.
 func (msgs Messages) OperationIncomplete() string { return msgs.text(textOperationIncomplete) }
 
+// OperationTurnChanged says "The conversation changed. Check the latest messages and try again."
+// in the language the app shows under cx.
+func OperationTurnChanged(cx *core.Scope) string { return textFor(cx, textOperationTurnChanged) }
+
+// OperationTurnChanged is the package's OperationTurnChanged in the language of msgs.
+func (msgs Messages) OperationTurnChanged() string { return msgs.text(textOperationTurnChanged) }
+
 // OperationTimeoutHint says "The request didn’t return in time. Verify the outcome before retrying."
 // in the language the app shows under cx.
 func OperationTimeoutHint(cx *core.Scope) string { return textFor(cx, textOperationTimeoutHint) }
@@ -14256,128 +17278,121 @@ func OperationNetworkHint(cx *core.Scope) string { return textFor(cx, textOperat
 // OperationNetworkHint is the package's OperationNetworkHint in the language of msgs.
 func (msgs Messages) OperationNetworkHint() string { return msgs.text(textOperationNetworkHint) }
 
-// CodexLockedTitle says "Can’t send messages to this session right now"
+// LockedHostLocal says "this computer"
 // in the language the app shows under cx.
-func CodexLockedTitle(cx *core.Scope) string { return textFor(cx, textCodexLockedTitle) }
+func LockedHostLocal(cx *core.Scope) string { return textFor(cx, textLockedHostLocal) }
 
-// CodexLockedTitle is the package's CodexLockedTitle in the language of msgs.
-func (msgs Messages) CodexLockedTitle() string { return msgs.text(textCodexLockedTitle) }
+// LockedHostLocal is the package's LockedHostLocal in the language of msgs.
+func (msgs Messages) LockedHostLocal() string { return msgs.text(textLockedHostLocal) }
 
-// CodexLockedDescription says "This session is owned by another Codex process that can’t be reached. History remains readable; check Codex on the host and try again."
+// LockedHostDefault says "the host computer"
 // in the language the app shows under cx.
-func CodexLockedDescription(cx *core.Scope) string { return textFor(cx, textCodexLockedDescription) }
+func LockedHostDefault(cx *core.Scope) string { return textFor(cx, textLockedHostDefault) }
 
-// CodexLockedDescription is the package's CodexLockedDescription in the language of msgs.
-func (msgs Messages) CodexLockedDescription() string { return msgs.text(textCodexLockedDescription) }
+// LockedHostDefault is the package's LockedHostDefault in the language of msgs.
+func (msgs Messages) LockedHostDefault() string { return msgs.text(textLockedHostDefault) }
 
-// CodexLockedHostDefault says "the host computer"
+// LockedHostNamed says "“{device}”"
 // in the language the app shows under cx.
-func CodexLockedHostDefault(cx *core.Scope) string { return textFor(cx, textCodexLockedHostDefault) }
+func LockedHostNamed(cx *core.Scope, device string) string { return For(cx).LockedHostNamed(device) }
 
-// CodexLockedHostDefault is the package's CodexLockedHostDefault in the language of msgs.
-func (msgs Messages) CodexLockedHostDefault() string { return msgs.text(textCodexLockedHostDefault) }
-
-// CodexLockedHostNamed says "the host computer “{device}”"
-// in the language the app shows under cx.
-func CodexLockedHostNamed(cx *core.Scope, device string) string {
-	return For(cx).CodexLockedHostNamed(device)
-}
-
-// CodexLockedHostNamed is the package's CodexLockedHostNamed in the language of msgs.
-func (msgs Messages) CodexLockedHostNamed(device string) string {
+// LockedHostNamed is the package's LockedHostNamed in the language of msgs.
+func (msgs Messages) LockedHostNamed(device string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CodexLockedHostNamed(device))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LockedHostNamed(device))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "codexLockedHostNamed", device); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "lockedHostNamed", device); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].CodexLockedHostNamed; f != nil {
+				if f := (*s)[lang].LockedHostNamed; f != nil {
 					return f(device)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "codexLockedHostNamed", device); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "lockedHostNamed", device); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].CodexLockedHostNamed; f != nil {
+				if f := (*s)[Source].LockedHostNamed; f != nil {
 					return f(device)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "the host computer “" + msgs.arg(device) + "”"
+			return "“" + msgs.arg(device) + "”"
 		case "zh-Hans":
-			return "被控电脑「" + device + "」"
+			return "「" + device + "」"
 		}
 	}
 }
 
-// CodexLockedStep1 says "Confirm the Codex app, terminal or editor managing this session is still running on {host}."
+// LockedStep1 says "Find this chat in {agent} on {host}."
 // in the language the app shows under cx.
-func CodexLockedStep1(cx *core.Scope, host string) string { return For(cx).CodexLockedStep1(host) }
+func LockedStep1(cx *core.Scope, agent string, host string) string {
+	return For(cx).LockedStep1(agent, host)
+}
 
-// CodexLockedStep1 is the package's CodexLockedStep1 in the language of msgs.
-func (msgs Messages) CodexLockedStep1(host string) string {
+// LockedStep1 is the package's LockedStep1 in the language of msgs.
+func (msgs Messages) LockedStep1(agent string, host string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CodexLockedStep1(host))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LockedStep1(agent, host))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "codexLockedStep1", host); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "lockedStep1", agent, host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].CodexLockedStep1; f != nil {
-					return f(host)
+				if f := (*s)[lang].LockedStep1; f != nil {
+					return f(agent, host)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "codexLockedStep1", host); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "lockedStep1", agent, host); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].CodexLockedStep1; f != nil {
-					return f(host)
+				if f := (*s)[Source].LockedStep1; f != nil {
+					return f(agent, host)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Confirm the Codex app, terminal or editor managing this session is still running on " + msgs.arg(host) + "."
+			return "Find this chat in " + msgs.arg(agent) + " on " + msgs.arg(host) + "."
 		case "zh-Hans":
-			return "在" + host + "上确认管理此会话的 Codex 应用、终端或编辑器仍在运行。"
+			return "在" + host + "的 " + agent + " 中找到此会话。"
 		}
 	}
 }
 
-// CodexLockedStep2 says "In Goswarm Settings → Agent Management, confirm Codex is enabled and shows Ready; follow any connection guide if shown."
+// LockedStep2 says "Close the chat in the app, terminal, or editor where it’s open."
 // in the language the app shows under cx.
-func CodexLockedStep2(cx *core.Scope) string { return textFor(cx, textCodexLockedStep2) }
+func LockedStep2(cx *core.Scope) string { return textFor(cx, textLockedStep2) }
 
-// CodexLockedStep2 is the package's CodexLockedStep2 in the language of msgs.
-func (msgs Messages) CodexLockedStep2() string { return msgs.text(textCodexLockedStep2) }
+// LockedStep2 is the package's LockedStep2 in the language of msgs.
+func (msgs Messages) LockedStep2() string { return msgs.text(textLockedStep2) }
 
-// CodexLockedStep3 says "Return to this session and retry once connected. Don’t force-stop a running task just because of this notice."
+// LockedStep3 says "Return to the original chat in Goswarm and try again."
 // in the language the app shows under cx.
-func CodexLockedStep3(cx *core.Scope) string { return textFor(cx, textCodexLockedStep3) }
+func LockedStep3(cx *core.Scope) string { return textFor(cx, textLockedStep3) }
 
-// CodexLockedStep3 is the package's CodexLockedStep3 in the language of msgs.
-func (msgs Messages) CodexLockedStep3() string { return msgs.text(textCodexLockedStep3) }
+// LockedStep3 is the package's LockedStep3 in the language of msgs.
+func (msgs Messages) LockedStep3() string { return msgs.text(textLockedStep3) }
 
 // ErrorReconnect says "Reconnect"
 // in the language the app shows under cx.
@@ -15292,7 +18307,7 @@ func (msgs Messages) BcHandshakeVerifiedDetail() string {
 	return msgs.text(textBcHandshakeVerifiedDetail)
 }
 
-// BcTryingDirect says "Trying WebRTC direct connection first, with relay fallback"
+// BcTryingDirect says "Checking available connections"
 // in the language the app shows under cx.
 func BcTryingDirect(cx *core.Scope) string { return textFor(cx, textBcTryingDirect) }
 
@@ -15465,7 +18480,7 @@ func BcBackupRelayReady(cx *core.Scope) string { return textFor(cx, textBcBackup
 // BcBackupRelayReady is the package's BcBackupRelayReady in the language of msgs.
 func (msgs Messages) BcBackupRelayReady() string { return msgs.text(textBcBackupRelayReady) }
 
-// BcBackupRelayReadyDetail says "Direct preferred; backup channel maintained independently"
+// BcBackupRelayReadyDetail says "The encrypted relay is ready for testing."
 // in the language the app shows under cx.
 func BcBackupRelayReadyDetail(cx *core.Scope) string {
 	return textFor(cx, textBcBackupRelayReadyDetail)
@@ -16317,7 +19332,7 @@ func (msgs Messages) HostingProLimit(total string) string {
 	}
 }
 
-// HostingProRelay says "Use an encrypted relay when a direct connection isn't available."
+// HostingProRelay says "Use an encrypted relay when it’s faster or a direct connection is unavailable."
 // in the language the app shows under cx.
 func HostingProRelay(cx *core.Scope) string { return textFor(cx, textHostingProRelay) }
 
@@ -16408,6 +19423,20 @@ func HostingWaiting(cx *core.Scope) string { return textFor(cx, textHostingWaiti
 
 // HostingWaiting is the package's HostingWaiting in the language of msgs.
 func (msgs Messages) HostingWaiting() string { return msgs.text(textHostingWaiting) }
+
+// PairedRelayGuide says "Sign in to the same account on the remote computer to use its relay access."
+// in the language the app shows under cx.
+func PairedRelayGuide(cx *core.Scope) string { return textFor(cx, textPairedRelayGuide) }
+
+// PairedRelayGuide is the package's PairedRelayGuide in the language of msgs.
+func (msgs Messages) PairedRelayGuide() string { return msgs.text(textPairedRelayGuide) }
+
+// PairedRelayRequired says "Relay is unavailable for this computer. Upgrade to Pro or turn off Force relay and try again."
+// in the language the app shows under cx.
+func PairedRelayRequired(cx *core.Scope) string { return textFor(cx, textPairedRelayRequired) }
+
+// PairedRelayRequired is the package's PairedRelayRequired in the language of msgs.
+func (msgs Messages) PairedRelayRequired() string { return msgs.text(textPairedRelayRequired) }
 
 // RelayBenefit says "Try another network or use Pro to connect through an encrypted relay on this one."
 // in the language the app shows under cx.
@@ -16636,14 +19665,21 @@ func BillingQuoteDue(cx *core.Scope) string { return textFor(cx, textBillingQuot
 // BillingQuoteDue is the package's BillingQuoteDue in the language of msgs.
 func (msgs Messages) BillingQuoteDue() string { return msgs.text(textBillingQuoteDue) }
 
-// BillingQuoteRefresh says "Refresh upgrade price"
+// BillingPlansFailed says "Couldn’t update plan details. Reopen plans to try again."
 // in the language the app shows under cx.
-func BillingQuoteRefresh(cx *core.Scope) string { return textFor(cx, textBillingQuoteRefresh) }
+func BillingPlansFailed(cx *core.Scope) string { return textFor(cx, textBillingPlansFailed) }
 
-// BillingQuoteRefresh is the package's BillingQuoteRefresh in the language of msgs.
-func (msgs Messages) BillingQuoteRefresh() string { return msgs.text(textBillingQuoteRefresh) }
+// BillingPlansFailed is the package's BillingPlansFailed in the language of msgs.
+func (msgs Messages) BillingPlansFailed() string { return msgs.text(textBillingPlansFailed) }
 
-// BillingQuoteExpired says "Refresh the price before confirming."
+// BillingQuoteUnavailable says "Upgrade price unavailable. Reopen plans to try again."
+// in the language the app shows under cx.
+func BillingQuoteUnavailable(cx *core.Scope) string { return textFor(cx, textBillingQuoteUnavailable) }
+
+// BillingQuoteUnavailable is the package's BillingQuoteUnavailable in the language of msgs.
+func (msgs Messages) BillingQuoteUnavailable() string { return msgs.text(textBillingQuoteUnavailable) }
+
+// BillingQuoteExpired says "This price has expired. Confirm the updated price to continue."
 // in the language the app shows under cx.
 func BillingQuoteExpired(cx *core.Scope) string { return textFor(cx, textBillingQuoteExpired) }
 
@@ -16846,13 +19882,6 @@ func BillingNoExpiry(cx *core.Scope) string { return textFor(cx, textBillingNoEx
 // BillingNoExpiry is the package's BillingNoExpiry in the language of msgs.
 func (msgs Messages) BillingNoExpiry() string { return msgs.text(textBillingNoExpiry) }
 
-// BillingOneTimeReview says "Buy"
-// in the language the app shows under cx.
-func BillingOneTimeReview(cx *core.Scope) string { return textFor(cx, textBillingOneTimeReview) }
-
-// BillingOneTimeReview is the package's BillingOneTimeReview in the language of msgs.
-func (msgs Messages) BillingOneTimeReview() string { return msgs.text(textBillingOneTimeReview) }
-
 // BillingPlans says "Plans and billing"
 // in the language the app shows under cx.
 func BillingPlans(cx *core.Scope) string { return textFor(cx, textBillingPlans) }
@@ -16974,47 +20003,188 @@ func (msgs Messages) BillingSave(percent string) string {
 	}
 }
 
-// BillingFirst says "{period} · First period only, then auto-renews at {price}"
+// BillingMonthPass says "/ 1 month"
 // in the language the app shows under cx.
-func BillingFirst(cx *core.Scope, period string, price string) string {
-	return For(cx).BillingFirst(period, price)
-}
+func BillingMonthPass(cx *core.Scope) string { return textFor(cx, textBillingMonthPass) }
 
-// BillingFirst is the package's BillingFirst in the language of msgs.
-func (msgs Messages) BillingFirst(period string, price string) string {
+// BillingMonthPass is the package's BillingMonthPass in the language of msgs.
+func (msgs Messages) BillingMonthPass() string { return msgs.text(textBillingMonthPass) }
+
+// BillingYearPass says "/ 1 year"
+// in the language the app shows under cx.
+func BillingYearPass(cx *core.Scope) string { return textFor(cx, textBillingYearPass) }
+
+// BillingYearPass is the package's BillingYearPass in the language of msgs.
+func (msgs Messages) BillingYearPass() string { return msgs.text(textBillingYearPass) }
+
+// BillingRenewMonth says "Renews monthly at {price}. Cancel anytime."
+// in the language the app shows under cx.
+func BillingRenewMonth(cx *core.Scope, price string) string { return For(cx).BillingRenewMonth(price) }
+
+// BillingRenewMonth is the package's BillingRenewMonth in the language of msgs.
+func (msgs Messages) BillingRenewMonth(price string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BillingFirst(period, price))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BillingRenewMonth(price))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "billingFirst", period, price); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "billingRenewMonth", price); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].BillingFirst; f != nil {
-					return f(period, price)
+				if f := (*s)[lang].BillingRenewMonth; f != nil {
+					return f(price)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "billingFirst", period, price); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "billingRenewMonth", price); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].BillingFirst; f != nil {
-					return f(period, price)
+				if f := (*s)[Source].BillingRenewMonth; f != nil {
+					return f(price)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return msgs.arg(period) + " · First period only, then auto-renews at " + msgs.arg(price)
+			return "Renews monthly at " + msgs.arg(price) + ". Cancel anytime."
 		case "zh-Hans":
-			return period + " · 仅首期优惠，之后自动续订 " + price
+			return "每月自动续费 " + price + "，可随时取消"
+		}
+	}
+}
+
+// BillingRenewYear says "Renews yearly at {price}. Cancel anytime."
+// in the language the app shows under cx.
+func BillingRenewYear(cx *core.Scope, price string) string { return For(cx).BillingRenewYear(price) }
+
+// BillingRenewYear is the package's BillingRenewYear in the language of msgs.
+func (msgs Messages) BillingRenewYear(price string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BillingRenewYear(price))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "billingRenewYear", price); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BillingRenewYear; f != nil {
+					return f(price)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "billingRenewYear", price); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BillingRenewYear; f != nil {
+					return f(price)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Renews yearly at " + msgs.arg(price) + ". Cancel anytime."
+		case "zh-Hans":
+			return "每年自动续费 " + price + "，可随时取消"
+		}
+	}
+}
+
+// BillingAfterMonth says "Renews at {price} a month after the first month. Cancel anytime."
+// in the language the app shows under cx.
+func BillingAfterMonth(cx *core.Scope, price string) string { return For(cx).BillingAfterMonth(price) }
+
+// BillingAfterMonth is the package's BillingAfterMonth in the language of msgs.
+func (msgs Messages) BillingAfterMonth(price string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BillingAfterMonth(price))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "billingAfterMonth", price); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BillingAfterMonth; f != nil {
+					return f(price)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "billingAfterMonth", price); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BillingAfterMonth; f != nil {
+					return f(price)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Renews at " + msgs.arg(price) + " a month after the first month. Cancel anytime."
+		case "zh-Hans":
+			return "次月起每月自动续费 " + price + "，可随时取消"
+		}
+	}
+}
+
+// BillingAfterYear says "Renews at {price} a year after the first year. Cancel anytime."
+// in the language the app shows under cx.
+func BillingAfterYear(cx *core.Scope, price string) string { return For(cx).BillingAfterYear(price) }
+
+// BillingAfterYear is the package's BillingAfterYear in the language of msgs.
+func (msgs Messages) BillingAfterYear(price string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BillingAfterYear(price))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "billingAfterYear", price); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BillingAfterYear; f != nil {
+					return f(price)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "billingAfterYear", price); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BillingAfterYear; f != nil {
+					return f(price)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Renews at " + msgs.arg(price) + " a year after the first year. Cancel anytime."
+		case "zh-Hans":
+			return "次年起每年自动续费 " + price + "，可随时取消"
 		}
 	}
 }
@@ -17060,51 +20230,6 @@ func (msgs Messages) BillingIntro(period string, count string, price string) str
 			return msgs.arg(period) + " · First " + msgs.arg(count) + " periods, then auto-renews at " + msgs.arg(price)
 		case "zh-Hans":
 			return period + " · 前 " + count + " 期优惠，之后自动续订 " + price
-		}
-	}
-}
-
-// BillingRenew says "{period} · Auto-renews at {price}"
-// in the language the app shows under cx.
-func BillingRenew(cx *core.Scope, period string, price string) string {
-	return For(cx).BillingRenew(period, price)
-}
-
-// BillingRenew is the package's BillingRenew in the language of msgs.
-func (msgs Messages) BillingRenew(period string, price string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BillingRenew(period, price))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "billingRenew", period, price); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].BillingRenew; f != nil {
-					return f(period, price)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "billingRenew", period, price); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].BillingRenew; f != nil {
-					return f(period, price)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(period) + " · Auto-renews at " + msgs.arg(price)
-		case "zh-Hans":
-			return period + " · 自动续订 " + price
 		}
 	}
 }
@@ -17166,12 +20291,177 @@ func BillingOpenFailed(cx *core.Scope) string { return textFor(cx, textBillingOp
 // BillingOpenFailed is the package's BillingOpenFailed in the language of msgs.
 func (msgs Messages) BillingOpenFailed() string { return msgs.text(textBillingOpenFailed) }
 
-// BillingReview says "Subscribe"
+// BillingCompare says "Benefits"
 // in the language the app shows under cx.
-func BillingReview(cx *core.Scope) string { return textFor(cx, textBillingReview) }
+func BillingCompare(cx *core.Scope) string { return textFor(cx, textBillingCompare) }
+
+// BillingCompare is the package's BillingCompare in the language of msgs.
+func (msgs Messages) BillingCompare() string { return msgs.text(textBillingCompare) }
+
+// BillingShared says "Included in all plans"
+// in the language the app shows under cx.
+func BillingShared(cx *core.Scope) string { return textFor(cx, textBillingShared) }
+
+// BillingShared is the package's BillingShared in the language of msgs.
+func (msgs Messages) BillingShared() string { return msgs.text(textBillingShared) }
+
+// BillingFree says "Free"
+// in the language the app shows under cx.
+func BillingFree(cx *core.Scope) string { return textFor(cx, textBillingFree) }
+
+// BillingFree is the package's BillingFree in the language of msgs.
+func (msgs Messages) BillingFree() string { return msgs.text(textBillingFree) }
+
+// BillingIncluded says "Included"
+// in the language the app shows under cx.
+func BillingIncluded(cx *core.Scope) string { return textFor(cx, textBillingIncluded) }
+
+// BillingIncluded is the package's BillingIncluded in the language of msgs.
+func (msgs Messages) BillingIncluded() string { return msgs.text(textBillingIncluded) }
+
+// BillingExcluded says "Not included"
+// in the language the app shows under cx.
+func BillingExcluded(cx *core.Scope) string { return textFor(cx, textBillingExcluded) }
+
+// BillingExcluded is the package's BillingExcluded in the language of msgs.
+func (msgs Messages) BillingExcluded() string { return msgs.text(textBillingExcluded) }
+
+// BillingPerMonth says "/ mo"
+// in the language the app shows under cx.
+func BillingPerMonth(cx *core.Scope) string { return textFor(cx, textBillingPerMonth) }
+
+// BillingPerMonth is the package's BillingPerMonth in the language of msgs.
+func (msgs Messages) BillingPerMonth() string { return msgs.text(textBillingPerMonth) }
+
+// BillingPerYear says "/ yr"
+// in the language the app shows under cx.
+func BillingPerYear(cx *core.Scope) string { return textFor(cx, textBillingPerYear) }
+
+// BillingPerYear is the package's BillingPerYear in the language of msgs.
+func (msgs Messages) BillingPerYear() string { return msgs.text(textBillingPerYear) }
+
+// BillingFirstMonth says "/ first month"
+// in the language the app shows under cx.
+func BillingFirstMonth(cx *core.Scope) string { return textFor(cx, textBillingFirstMonth) }
+
+// BillingFirstMonth is the package's BillingFirstMonth in the language of msgs.
+func (msgs Messages) BillingFirstMonth() string { return msgs.text(textBillingFirstMonth) }
+
+// BillingFirstYear says "/ first year"
+// in the language the app shows under cx.
+func BillingFirstYear(cx *core.Scope) string { return textFor(cx, textBillingFirstYear) }
+
+// BillingFirstYear is the package's BillingFirstYear in the language of msgs.
+func (msgs Messages) BillingFirstYear() string { return msgs.text(textBillingFirstYear) }
+
+// BillingMonthlyRenewal says "Renews monthly"
+// in the language the app shows under cx.
+func BillingMonthlyRenewal(cx *core.Scope) string { return textFor(cx, textBillingMonthlyRenewal) }
+
+// BillingMonthlyRenewal is the package's BillingMonthlyRenewal in the language of msgs.
+func (msgs Messages) BillingMonthlyRenewal() string { return msgs.text(textBillingMonthlyRenewal) }
+
+// BillingYearlyRenewal says "Renews yearly"
+// in the language the app shows under cx.
+func BillingYearlyRenewal(cx *core.Scope) string { return textFor(cx, textBillingYearlyRenewal) }
+
+// BillingYearlyRenewal is the package's BillingYearlyRenewal in the language of msgs.
+func (msgs Messages) BillingYearlyRenewal() string { return msgs.text(textBillingYearlyRenewal) }
+
+// BillingNoRenewal says "No auto-renewal"
+// in the language the app shows under cx.
+func BillingNoRenewal(cx *core.Scope) string { return textFor(cx, textBillingNoRenewal) }
+
+// BillingNoRenewal is the package's BillingNoRenewal in the language of msgs.
+func (msgs Messages) BillingNoRenewal() string { return msgs.text(textBillingNoRenewal) }
+
+// BillingReview says "Subscribe to {plan}"
+// in the language the app shows under cx.
+func BillingReview(cx *core.Scope, plan string) string { return For(cx).BillingReview(plan) }
 
 // BillingReview is the package's BillingReview in the language of msgs.
-func (msgs Messages) BillingReview() string { return msgs.text(textBillingReview) }
+func (msgs Messages) BillingReview(plan string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BillingReview(plan))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "billingReview", plan); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BillingReview; f != nil {
+					return f(plan)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "billingReview", plan); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BillingReview; f != nil {
+					return f(plan)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Subscribe to " + msgs.arg(plan)
+		case "zh-Hans":
+			return "订阅 " + plan
+		}
+	}
+}
+
+// BillingOneTimeReview says "Buy {plan}"
+// in the language the app shows under cx.
+func BillingOneTimeReview(cx *core.Scope, plan string) string {
+	return For(cx).BillingOneTimeReview(plan)
+}
+
+// BillingOneTimeReview is the package's BillingOneTimeReview in the language of msgs.
+func (msgs Messages) BillingOneTimeReview(plan string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BillingOneTimeReview(plan))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "billingOneTimeReview", plan); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BillingOneTimeReview; f != nil {
+					return f(plan)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "billingOneTimeReview", plan); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BillingOneTimeReview; f != nil {
+					return f(plan)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Buy " + msgs.arg(plan)
+		case "zh-Hans":
+			return "购买 " + plan
+		}
+	}
+}
 
 // BillingClosed says "Purchases are currently unavailable"
 // in the language the app shows under cx.
@@ -17179,3 +20469,401 @@ func BillingClosed(cx *core.Scope) string { return textFor(cx, textBillingClosed
 
 // BillingClosed is the package's BillingClosed in the language of msgs.
 func (msgs Messages) BillingClosed() string { return msgs.text(textBillingClosed) }
+
+// TokenStats says "Token usage"
+// in the language the app shows under cx.
+func TokenStats(cx *core.Scope) string { return textFor(cx, textTokenStats) }
+
+// TokenStats is the package's TokenStats in the language of msgs.
+func (msgs Messages) TokenStats() string { return msgs.text(textTokenStats) }
+
+// TokenAllDevices says "All devices"
+// in the language the app shows under cx.
+func TokenAllDevices(cx *core.Scope) string { return textFor(cx, textTokenAllDevices) }
+
+// TokenAllDevices is the package's TokenAllDevices in the language of msgs.
+func (msgs Messages) TokenAllDevices() string { return msgs.text(textTokenAllDevices) }
+
+// TokenToday says "Today"
+// in the language the app shows under cx.
+func TokenToday(cx *core.Scope) string { return textFor(cx, textTokenToday) }
+
+// TokenToday is the package's TokenToday in the language of msgs.
+func (msgs Messages) TokenToday() string { return msgs.text(textTokenToday) }
+
+// TokenWeek says "Last 7 days"
+// in the language the app shows under cx.
+func TokenWeek(cx *core.Scope) string { return textFor(cx, textTokenWeek) }
+
+// TokenWeek is the package's TokenWeek in the language of msgs.
+func (msgs Messages) TokenWeek() string { return msgs.text(textTokenWeek) }
+
+// TokenMonth says "Last 30 days"
+// in the language the app shows under cx.
+func TokenMonth(cx *core.Scope) string { return textFor(cx, textTokenMonth) }
+
+// TokenMonth is the package's TokenMonth in the language of msgs.
+func (msgs Messages) TokenMonth() string { return msgs.text(textTokenMonth) }
+
+// TokenDaily says "Daily usage"
+// in the language the app shows under cx.
+func TokenDaily(cx *core.Scope) string { return textFor(cx, textTokenDaily) }
+
+// TokenDaily is the package's TokenDaily in the language of msgs.
+func (msgs Messages) TokenDaily() string { return msgs.text(textTokenDaily) }
+
+// TokenYear says "Last 52 weeks"
+// in the language the app shows under cx.
+func TokenYear(cx *core.Scope) string { return textFor(cx, textTokenYear) }
+
+// TokenYear is the package's TokenYear in the language of msgs.
+func (msgs Messages) TokenYear() string { return msgs.text(textTokenYear) }
+
+// TokenDetails says "{period} · Details"
+// in the language the app shows under cx.
+func TokenDetails(cx *core.Scope, period string) string { return For(cx).TokenDetails(period) }
+
+// TokenDetails is the package's TokenDetails in the language of msgs.
+func (msgs Messages) TokenDetails(period string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TokenDetails(period))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "tokenDetails", period); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TokenDetails; f != nil {
+					return f(period)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "tokenDetails", period); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TokenDetails; f != nil {
+					return f(period)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(period) + " · Details"
+		case "zh-Hans":
+			return period + "明细"
+		}
+	}
+}
+
+// TokenPrevious says "Previous day"
+// in the language the app shows under cx.
+func TokenPrevious(cx *core.Scope) string { return textFor(cx, textTokenPrevious) }
+
+// TokenPrevious is the package's TokenPrevious in the language of msgs.
+func (msgs Messages) TokenPrevious() string { return msgs.text(textTokenPrevious) }
+
+// TokenNext says "Next day"
+// in the language the app shows under cx.
+func TokenNext(cx *core.Scope) string { return textFor(cx, textTokenNext) }
+
+// TokenNext is the package's TokenNext in the language of msgs.
+func (msgs Messages) TokenNext() string { return msgs.text(textTokenNext) }
+
+// TokenActive says "{days, number, integer} active days · {sessions, number, integer} sessions"
+// in the language the app shows under cx.
+func TokenActive(cx *core.Scope, days int, sessions int) string {
+	return For(cx).TokenActive(days, sessions)
+}
+
+// TokenActive is the package's TokenActive in the language of msgs.
+func (msgs Messages) TokenActive(days int, sessions int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TokenActive(days, sessions))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "tokenActive", days, sessions); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TokenActive; f != nil {
+					return f(days, sessions)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "tokenActive", days, sessions); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TokenActive; f != nil {
+					return f(days, sessions)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(i18n.FormatInteger("en", float64(days))) + " active days · " + msgs.arg(i18n.FormatInteger("en", float64(sessions))) + " sessions"
+		case "zh-Hans":
+			return "活跃 " + i18n.FormatInteger("zh-Hans", float64(days)) + " 天 · " + i18n.FormatInteger("zh-Hans", float64(sessions)) + " 个会话"
+		}
+	}
+}
+
+// TokenInput says "Input"
+// in the language the app shows under cx.
+func TokenInput(cx *core.Scope) string { return textFor(cx, textTokenInput) }
+
+// TokenInput is the package's TokenInput in the language of msgs.
+func (msgs Messages) TokenInput() string { return msgs.text(textTokenInput) }
+
+// TokenOutput says "Output"
+// in the language the app shows under cx.
+func TokenOutput(cx *core.Scope) string { return textFor(cx, textTokenOutput) }
+
+// TokenOutput is the package's TokenOutput in the language of msgs.
+func (msgs Messages) TokenOutput() string { return msgs.text(textTokenOutput) }
+
+// TokenCache says "Cache"
+// in the language the app shows under cx.
+func TokenCache(cx *core.Scope) string { return textFor(cx, textTokenCache) }
+
+// TokenCache is the package's TokenCache in the language of msgs.
+func (msgs Messages) TokenCache() string { return msgs.text(textTokenCache) }
+
+// TokenCacheHitRate says "Cache hit rate"
+// in the language the app shows under cx.
+func TokenCacheHitRate(cx *core.Scope) string { return textFor(cx, textTokenCacheHitRate) }
+
+// TokenCacheHitRate is the package's TokenCacheHitRate in the language of msgs.
+func (msgs Messages) TokenCacheHitRate() string { return msgs.text(textTokenCacheHitRate) }
+
+// TokenHitRate says "Hit rate"
+// in the language the app shows under cx.
+func TokenHitRate(cx *core.Scope) string { return textFor(cx, textTokenHitRate) }
+
+// TokenHitRate is the package's TokenHitRate in the language of msgs.
+func (msgs Messages) TokenHitRate() string { return msgs.text(textTokenHitRate) }
+
+// TokenRead says "Cache reads"
+// in the language the app shows under cx.
+func TokenRead(cx *core.Scope) string { return textFor(cx, textTokenRead) }
+
+// TokenRead is the package's TokenRead in the language of msgs.
+func (msgs Messages) TokenRead() string { return msgs.text(textTokenRead) }
+
+// TokenWrite says "Cache writes"
+// in the language the app shows under cx.
+func TokenWrite(cx *core.Scope) string { return textFor(cx, textTokenWrite) }
+
+// TokenWrite is the package's TokenWrite in the language of msgs.
+func (msgs Messages) TokenWrite() string { return msgs.text(textTokenWrite) }
+
+// TokenAgent says "Agent"
+// in the language the app shows under cx.
+func TokenAgent(cx *core.Scope) string { return textFor(cx, textTokenAgent) }
+
+// TokenAgent is the package's TokenAgent in the language of msgs.
+func (msgs Messages) TokenAgent() string { return msgs.text(textTokenAgent) }
+
+// TokenModel says "Model"
+// in the language the app shows under cx.
+func TokenModel(cx *core.Scope) string { return textFor(cx, textTokenModel) }
+
+// TokenModel is the package's TokenModel in the language of msgs.
+func (msgs Messages) TokenModel() string { return msgs.text(textTokenModel) }
+
+// TokenDevice says "Device"
+// in the language the app shows under cx.
+func TokenDevice(cx *core.Scope) string { return textFor(cx, textTokenDevice) }
+
+// TokenDevice is the package's TokenDevice in the language of msgs.
+func (msgs Messages) TokenDevice() string { return msgs.text(textTokenDevice) }
+
+// TokenSession says "Session"
+// in the language the app shows under cx.
+func TokenSession(cx *core.Scope) string { return textFor(cx, textTokenSession) }
+
+// TokenSession is the package's TokenSession in the language of msgs.
+func (msgs Messages) TokenSession() string { return msgs.text(textTokenSession) }
+
+// TokenUnknown says "Unknown model"
+// in the language the app shows under cx.
+func TokenUnknown(cx *core.Scope) string { return textFor(cx, textTokenUnknown) }
+
+// TokenUnknown is the package's TokenUnknown in the language of msgs.
+func (msgs Messages) TokenUnknown() string { return msgs.text(textTokenUnknown) }
+
+// TokenEmpty says "No usage recorded for this period"
+// in the language the app shows under cx.
+func TokenEmpty(cx *core.Scope) string { return textFor(cx, textTokenEmpty) }
+
+// TokenEmpty is the package's TokenEmpty in the language of msgs.
+func (msgs Messages) TokenEmpty() string { return msgs.text(textTokenEmpty) }
+
+// TokenUnavailable says "Usage unavailable"
+// in the language the app shows under cx.
+func TokenUnavailable(cx *core.Scope) string { return textFor(cx, textTokenUnavailable) }
+
+// TokenUnavailable is the package's TokenUnavailable in the language of msgs.
+func (msgs Messages) TokenUnavailable() string { return msgs.text(textTokenUnavailable) }
+
+// TokenPartial says "Some usage records could not be read"
+// in the language the app shows under cx.
+func TokenPartial(cx *core.Scope) string { return textFor(cx, textTokenPartial) }
+
+// TokenPartial is the package's TokenPartial in the language of msgs.
+func (msgs Messages) TokenPartial() string { return msgs.text(textTokenPartial) }
+
+// TokenUpdate says "Update Goswarm on this computer to include its usage"
+// in the language the app shows under cx.
+func TokenUpdate(cx *core.Scope) string { return textFor(cx, textTokenUpdate) }
+
+// TokenUpdate is the package's TokenUpdate in the language of msgs.
+func (msgs Messages) TokenUpdate() string { return msgs.text(textTokenUpdate) }
+
+// TokenSyncFailed says "Usage unavailable. Reopen the Usage panel to retry."
+// in the language the app shows under cx.
+func TokenSyncFailed(cx *core.Scope) string { return textFor(cx, textTokenSyncFailed) }
+
+// TokenSyncFailed is the package's TokenSyncFailed in the language of msgs.
+func (msgs Messages) TokenSyncFailed() string { return msgs.text(textTokenSyncFailed) }
+
+// TokenSyncCached says "Sync failed. Totals include the last synced usage"
+// in the language the app shows under cx.
+func TokenSyncCached(cx *core.Scope) string { return textFor(cx, textTokenSyncCached) }
+
+// TokenSyncCached is the package's TokenSyncCached in the language of msgs.
+func (msgs Messages) TokenSyncCached() string { return msgs.text(textTokenSyncCached) }
+
+// TokenScan says "Reading usage…"
+// in the language the app shows under cx.
+func TokenScan(cx *core.Scope) string { return textFor(cx, textTokenScan) }
+
+// TokenScan is the package's TokenScan in the language of msgs.
+func (msgs Messages) TokenScan() string { return msgs.text(textTokenScan) }
+
+// TokenDenied says "Allow usage sharing on the computer in Remote access."
+// in the language the app shows under cx.
+func TokenDenied(cx *core.Scope) string { return textFor(cx, textTokenDenied) }
+
+// TokenDenied is the package's TokenDenied in the language of msgs.
+func (msgs Messages) TokenDenied() string { return msgs.text(textTokenDenied) }
+
+// TokenShare says "Share token usage"
+// in the language the app shows under cx.
+func TokenShare(cx *core.Scope) string { return textFor(cx, textTokenShare) }
+
+// TokenShare is the package's TokenShare in the language of msgs.
+func (msgs Messages) TokenShare() string { return msgs.text(textTokenShare) }
+
+// TokenShareHint says "Allow manually paired devices to see usage across this computer’s Agents."
+// in the language the app shows under cx.
+func TokenShareHint(cx *core.Scope) string { return textFor(cx, textTokenShareHint) }
+
+// TokenShareHint is the package's TokenShareHint in the language of msgs.
+func (msgs Messages) TokenShareHint() string { return msgs.text(textTokenShareHint) }
+
+// TokenMore says "Show more"
+// in the language the app shows under cx.
+func TokenMore(cx *core.Scope) string { return textFor(cx, textTokenMore) }
+
+// TokenMore is the package's TokenMore in the language of msgs.
+func (msgs Messages) TokenMore() string { return msgs.text(textTokenMore) }
+
+// TokenCount says "{count} tokens"
+// in the language the app shows under cx.
+func TokenCount(cx *core.Scope, count string) string { return For(cx).TokenCount(count) }
+
+// TokenCount is the package's TokenCount in the language of msgs.
+func (msgs Messages) TokenCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TokenCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "tokenCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TokenCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "tokenCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TokenCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " tokens"
+		case "zh-Hans":
+			return count + " Tokens"
+		}
+	}
+}
+
+// TokenTodayCount says "Today {count}"
+// in the language the app shows under cx.
+func TokenTodayCount(cx *core.Scope, count string) string { return For(cx).TokenTodayCount(count) }
+
+// TokenTodayCount is the package's TokenTodayCount in the language of msgs.
+func (msgs Messages) TokenTodayCount(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TokenTodayCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "tokenTodayCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TokenTodayCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "tokenTodayCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TokenTodayCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Today " + msgs.arg(count)
+		case "zh-Hans":
+			return "今日 " + count
+		}
+	}
+}

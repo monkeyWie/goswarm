@@ -1,0 +1,505 @@
+.cinema .demo-link {
+  --dl-panel: color-mix(in srgb, var(--surface) 97%, var(--fg));
+  --dl-fill: color-mix(in srgb, var(--bg) 88%, var(--fg));
+  --dl-green: color-mix(in srgb, var(--accent) 55%, #64af54);
+  --dl-edge: color-mix(in srgb, var(--border) 75%, transparent);
+  --dl-width: min(760px, 100% - 40px);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  text-align: left;
+  font:
+    400 14px/1.65 -apple-system,
+    BlinkMacSystemFont,
+    "Inter",
+    "PingFang SC",
+    sans-serif;
+  letter-spacing: normal;
+}
+.cinema .demo-link * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.cinema .demo-link .dl-session {
+  height: 100%;
+  container-type: size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.cinema .demo-link button {
+  min-height: 32px;
+  min-width: 32px;
+  border-radius: 8px;
+  transition: background 0.14s;
+  text-align: left;
+}
+.cinema .demo-link button:hover:enabled {
+  background: var(--hover);
+  color: inherit;
+}
+.cinema .demo-link button:active:enabled {
+  background: var(--dl-fill);
+}
+.cinema .demo-link :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cinema .demo-link .dl-toolbar {
+  display: flex;
+  align-items: center;
+  padding: 6px 12px;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.cinema .demo-link .dl-toolbar > :first-child {
+  margin-right: auto;
+  padding-inline: 6px;
+}
+.cinema .demo-link .dl-toolbar svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.cinema .demo-link :is(.dl-history, .dl-rows, .dl-body) {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.cinema .demo-link :is(.dl-history, .dl-rows, .dl-body):hover {
+  scrollbar-color: var(--border) transparent;
+}
+.cinema .demo-link .dl-thread {
+  width: var(--dl-width);
+  margin: auto;
+  min-height: 100%;
+  padding: 10px 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 8px;
+}
+.cinema .demo-link .dl-bubble {
+  background: var(--dl-fill);
+  border-radius: 16px;
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 10px 16px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cinema .demo-link .dl-meta {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: -5px;
+  line-height: 18px;
+}
+.cinema .demo-link .dl-bubble + .dl-meta {
+  align-self: flex-end;
+  margin-bottom: 4px;
+}
+.cinema .demo-link .dl-reply {
+  overflow-wrap: anywhere;
+}
+.cinema .demo-link .dl-files {
+  display: flex;
+  gap: 8px;
+  width: min(380px, 100%);
+}
+.cinema .demo-link .dl-file {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 12px;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.cinema .demo-link .dl-file svg:last-child {
+  margin-left: auto;
+  color: var(--dl-green);
+  width: 16px;
+}
+.cinema .demo-link small {
+  display: block;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.cinema .demo-link .dl-card {
+  border-radius: 12px;
+  width: min(324px, 100%);
+  border: 1px solid var(--dl-edge);
+  background: var(--dl-panel);
+  font-size: 13px;
+  line-height: 18px;
+  overflow: hidden;
+}
+.cinema .demo-link .dl-toggle {
+  width: 100%;
+  min-height: 50px;
+  padding: 5px 11px;
+  gap: 9px;
+  border-radius: 11px;
+}
+.cinema .demo-link .dl-toggle > svg {
+  width: 20px;
+  height: 20px;
+}
+.cinema .demo-link :is(.dl-toggle, .dl-op button) > span:first-of-type {
+  flex: 1;
+}
+.cinema .demo-link .dl-toggle small {
+  margin-top: 2px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.cinema .demo-link .dl-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  flex: none;
+}
+.cinema .demo-link .dl-status svg {
+  width: 15px;
+  height: 15px;
+  color: var(--dl-green);
+}
+.cinema .demo-link .dl-status .dl-spin {
+  width: 14px;
+  height: 14px;
+  animation: dl-spin 0.9s linear infinite;
+}
+.cinema .demo-link .dl-rows {
+  max-height: clamp(96px, 33.33cqh, 240px);
+  margin-inline: 11px;
+  border-top: 1px solid var(--dl-edge);
+  padding-bottom: 4px;
+  animation: dl-appear 0.2s ease-out;
+}
+.cinema .demo-link .dl-op {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.cinema .demo-link .dl-op button:first-child {
+  flex: 1;
+  padding: 6px 0;
+  gap: 9px;
+}
+.cinema .demo-link .dl-op svg {
+  width: 16px;
+  height: 16px;
+}
+.cinema .demo-link .dl-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-inline: 4px;
+  background: var(--dl-green);
+}
+.cinema .demo-link .dl-dot[data-busy="true"] {
+  animation: dl-pulse 1.6s ease-in-out infinite;
+}
+.cinema .demo-link .dl-meter {
+  display: block;
+  height: 16px;
+  line-height: 16px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.cinema .demo-link .dl-meter > span {
+  display: block;
+  animation: dl-count calc(var(--step-time) * 0.95) steps(10) both;
+}
+.cinema .demo-link .dl-meter > span > span {
+  display: block;
+  white-space: nowrap;
+  text-align: inherit;
+}
+.cinema .demo-link .dl-track {
+  display: block;
+  height: 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--border);
+  margin-top: 3px;
+}
+.cinema .demo-link .dl-track i {
+  display: block;
+  height: 100%;
+  background: var(--dl-green);
+  transform-origin: left;
+  animation: dl-transfer calc(var(--step-time) * 0.95) linear both;
+}
+.cinema .demo-link .dl-track [data-transfer="1"] {
+  --end: 0.42;
+}
+.cinema .demo-link .dl-track [data-transfer="2"] {
+  --start: 0.42;
+}
+.cinema .demo-link .dl-compose {
+  width: var(--dl-width);
+  margin: 0 auto 14px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 26px;
+  background: var(--dl-panel);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 16px #0000000a;
+}
+.cinema .demo-link .dl-compose button {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+}
+.cinema .demo-link .dl-input {
+  flex: 1;
+  display: grid;
+  align-self: center;
+  line-height: 22px;
+}
+.cinema .demo-link :is(textarea, .dl-typing) {
+  grid-area: 1/1;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cinema .demo-link .dl-typing {
+  pointer-events: none;
+}
+.cinema .demo-link textarea {
+  resize: none;
+  field-sizing: content;
+  max-height: 88px;
+  color: inherit;
+  background: none;
+  border: none;
+  outline: none;
+  align-self: center;
+}
+.cinema .demo-link .dl-typing + textarea {
+  color: transparent;
+}
+.cinema .demo-link textarea::placeholder {
+  color: var(--muted);
+}
+.cinema .demo-link .dl-compose:focus-within {
+  border-color: var(--muted);
+}
+.cinema .demo-link .dl-compose .dl-send {
+  background: var(--fg);
+  color: var(--bg);
+}
+.cinema .demo-link .dl-compose .dl-send:hover:enabled {
+  background: color-mix(in srgb, var(--fg) 84%, var(--bg));
+  color: var(--bg);
+}
+.cinema .demo-link .dl-send:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+.cinema .demo-link .dl-send svg.lucide-square {
+  width: 13px;
+  height: 13px;
+}
+.cinema .demo-link .dl-letter {
+  animation: dl-letter 0.1s both;
+}
+.cinema .demo-link .dl-overlay {
+  position: absolute;
+  inset: 0;
+  background: #0005;
+  display: grid;
+  place-items: center;
+  animation: dl-letter 0.16s both;
+}
+.cinema .demo-link .dl-reader {
+  width: min(540px, 94%);
+  max-height: 90%;
+  display: flex;
+  flex-direction: column;
+  background: var(--dl-panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 14px 55px #0003;
+  animation: dl-appear 0.18s ease-out;
+}
+.cinema .demo-link .dl-reader[data-full="true"] {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+.cinema .demo-link .dl-reader .dl-toolbar {
+  border-bottom: 1px solid var(--dl-edge);
+}
+.cinema .demo-link .dl-body {
+  padding: 14px 18px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.cinema .demo-link .dl-body :is(button, div) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 10px;
+  padding: 8px 0;
+}
+.cinema .demo-link .dl-body button svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.cinema .demo-link pre {
+  font:
+    13px/1.7 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  user-select: text;
+  min-height: 96px;
+  margin: 12px 0;
+}
+.cinema .demo-link .dl-title {
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cinema .demo-link .dl-title small {
+  display: none;
+}
+.cinema .demo-link .dl-thread > * {
+  flex-shrink: 0;
+}
+@container (max-width: 500px) {
+  .cinema .demo-link .dl-title {
+    flex: 1;
+    margin-right: 8px;
+    background: var(--dl-fill);
+    border-radius: 24px;
+    padding: 4px 14px;
+    line-height: 20px;
+  }
+  .cinema .demo-link .dl-title small {
+    display: block;
+    font-size: 12px;
+  }
+  .cinema .demo-link .dl-session > .dl-toolbar button:nth-last-child(2) {
+    border-radius: 22px 0 0 22px;
+  }
+  .cinema .demo-link .dl-session > .dl-toolbar button:last-child {
+    border-radius: 0 22px 22px 0;
+  }
+
+  .cinema .demo-link {
+    --dl-width: calc(100% - 20px);
+  }
+  .cinema .demo-link .dl-session > .dl-toolbar {
+    padding: 8px 10px;
+    gap: 0;
+  }
+  .cinema .demo-link .dl-session > .dl-toolbar button {
+    background: var(--dl-fill);
+    border-radius: 22px;
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .cinema .demo-link .dl-session > .dl-toolbar button:first-child {
+    padding-inline: 12px;
+    margin-right: 8px;
+    gap: 4px;
+  }
+  .cinema .demo-link .dl-thread > :is(.dl-reply, .dl-bubble, .dl-meta) {
+    margin-inline: 10px;
+    max-width: calc(100% - 20px);
+  }
+  .cinema .demo-link .dl-card {
+    width: 100%;
+  }
+  .cinema .demo-link .dl-file {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .cinema .demo-link .dl-compose {
+    margin-bottom: 10px;
+  }
+}
+@container (max-width: 340px) {
+  .cinema .demo-link .dl-file svg:last-child {
+    display: none;
+  }
+  .cinema .demo-link .dl-session > .dl-toolbar button:first-child svg {
+    display: none;
+  }
+  .cinema .demo-link .dl-session > .dl-toolbar button:first-child {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+}
+@keyframes dl-letter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes dl-appear {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@keyframes dl-count {
+  to {
+    transform: translateY(-160px);
+  }
+}
+@keyframes dl-transfer {
+  from {
+    transform: scaleX(var(--start, 0));
+  }
+  to {
+    transform: scaleX(var(--end, 1));
+  }
+}
+@keyframes dl-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes dl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cinema .demo-link * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .cinema .demo-link .dl-meter > span {
+    transform: translateY(-160px);
+  }
+  .cinema .demo-link .dl-track i {
+    transform: scaleX(var(--end, 1));
+  }
+}

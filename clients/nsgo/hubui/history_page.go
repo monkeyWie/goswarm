@@ -315,6 +315,10 @@ func joinPages(older, newer Object, limit int) Object {
 }
 func (s *State) olderPage(owner context.Context, fill bool, current func() bool) bool {
 	view := s.historyView()
+	if flag(s.reading, "_promptWindow") {
+		s.olderPromptWindow(owner, current)
+		return true
+	}
 	if s.snapshots == nil || s.snapshots.storage == nil {
 		return false
 	}
@@ -506,6 +510,17 @@ func (s *State) newerPage(owner context.Context, current func() bool) {
 	if len(s.readingPages) == 0 {
 		return
 	}
+	if flag(s.reading, "_promptWindow") {
+		if len(s.readingPages) == 1 {
+			s.latestPage()
+			return
+		}
+		s.readingPages = s.readingPages[1:]
+		s.reading = pageView(s.readingPages)
+		s.rebuildMessages()
+		s.changed()
+		return
+	}
 	pages := s.readingPages
 	after := pages[len(pages)-1].End
 	livePage, adjacent := s.livePage, pages[len(pages)-1].Transcript
@@ -583,9 +598,27 @@ func (s *State) loadLandmarks() {
 	}()
 }
 func (s *State) openLandmark(a persistence.Landmark, navigate func(int)) {
+	s.openPromptHit(persistence.PromptHit{Landmark: a}, navigate)
+}
+
+func (s *State) openPromptHit(hit persistence.PromptHit, navigate func(int)) {
+	a := hit.Landmark
 	key, generation := s.key(), s.sessionGeneration
 	route := persistence.Session{Env: s.target, Provider: str(s.selected, "providerId"), ID: str(s.selected, "id")}
+	cached := !hit.Host
+	if hit.Host {
+		for _, mark := range s.landmarks {
+			if mark.ID == a.ID {
+				a = mark
+				cached = true
+				break
+			}
+		}
+	}
 	s.runAction("history:"+key, func(ctx context.Context) (any, error) {
+		if !cached {
+			return readPromptWindow(ctx, s.api, route, hit.Cursor, a.ID)
+		}
 		// Leave room for the response in the same turn. Retry the tighter bound
 		// when long intervening messages consume the page's byte budget.
 		for _, after := range []int{16, 1} {
@@ -601,6 +634,9 @@ func (s *State) openLandmark(a persistence.Landmark, navigate func(int)) {
 					return page, nil
 				}
 			}
+		}
+		if hit.Host {
+			return readPromptWindow(ctx, s.api, route, hit.Cursor, a.ID)
 		}
 		return nil, errors.New(locales.Current().HistoryPositionChanged())
 	}, func(v any) {

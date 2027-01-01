@@ -56,7 +56,7 @@ func (s *Server) restore() error {
 		LEFT JOIN delegation_continuations ON delegation_continuations.task=id
 		LEFT JOIN delegation_profile_names ON delegation_profile_names.task=id
 		LEFT JOIN delegation_nodes ON delegation_nodes.task=id
- ORDER BY created DESC LIMIT 256`)
+ ORDER BY created DESC LIMIT ?`, maxTaskHandles)
 	if err != nil {
 		return err
 	}

@@ -76,7 +76,9 @@ app and every terminal it opens.
 
 Each Worker has a typed `cloudflare.config.ts` using `cf/config`. Build-only settings such as the assets directory belong in `wrangler.config.ts`. Run `pnpm check` at the repository root to check all Worker configurations. The CLI requires Node.js 22.19 or later. CI uses Node.js 24.
 
-The website builds with the Cloudflare Vite plugin through `cf build` in `apps/site`. The separate self-hosted Worker uses the pinned Wrangler backend at the pnpm workspace root. `pnpm build:worker` creates the console and Cloudflare Build Output. Run `pnpm exec cf deploy --prebuilt --dry-run` to validate that output locally. The release archive includes the verified `.cloudflare/output` tree. Keep local state and credentials out of archives. Use `pnpm db:local` and `pnpm dev:worker` in the same project directory to share local D1 state.
+The website builds with the Cloudflare Vite plugin through `cf build` in `apps/site`. Before the first preview, run `pnpm --filter @goswarm/site db:local` to initialize Vite's Worker-scoped D1 database. Check that `/api/releases` responds with HTTP 200. The download page can still show a GitHub link when D1 is unavailable.
+
+The separate self-hosted Worker uses the pinned Wrangler backend at the pnpm workspace root. `pnpm build:worker` creates the console and Cloudflare Build Output. Run `pnpm exec cf deploy --prebuilt --dry-run` to validate that output locally. CI validates the Worker build without publishing an archive. Only the Web console assets pass to the Go server build. Keep local state and credentials out of archives. Use `pnpm db:local` and `pnpm dev:worker` in the same project directory to share local D1 state.
 
 ```sh
 pnpm check

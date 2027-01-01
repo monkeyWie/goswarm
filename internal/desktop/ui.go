@@ -170,7 +170,7 @@ func (a *window) pairView(c *ui.Context) {
 		}
 	})
 	ui.Text(c, "当前二维码包含长期配对凭据，请只交给自己的设备。一次性配对与单设备撤销尚未提供。").TextColor(t.TextMuted).FontSize(12)
-	ui.Text(c, "连接方式：优先 P2P 直连，无法直连时通过服务器转发加密数据。").FontSize(13)
+	ui.Text(c, "优先局域网直连，否则选择延迟更低的直连或加密中继。").FontSize(13)
 }
 func (a *window) settings(c *ui.Context) {
 	t := c.Theme()

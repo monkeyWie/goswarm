@@ -1,7 +1,10 @@
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -11,15 +14,111 @@ import release
 
 
 class ReleaseContractTests(unittest.TestCase):
-    def test_metadata_and_tag_validation(self):
-        with patch.dict(os.environ, {'GITHUB_REF': 'refs/tags/v1.2.3-rc.1', 'GITHUB_RUN_NUMBER': '21', 'GITHUB_OUTPUT': ''}):
+    def test_metadata(self):
+        env = dict(GITHUB_REF='refs/heads/main', GITHUB_RUN_NUMBER='21', GITHUB_OUTPUT='',
+                   RELEASE_VERSION=' v1.2.3-rc.1 ', GITHUB_EVENT_NAME='workflow_dispatch')
+        with patch.dict(os.environ, env), patch.object(release.subprocess, 'check_output', side_effect=['', '[]']) as gh:
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 release.metadata(None)
-            self.assertIn('version=1.2.3-rc.1\nbuild_number=21\n', out.getvalue())
-        for ref in ('refs/tags/vnext', 'refs/tags/v1.2', 'refs/tags/1.2.3', 'refs/tags/v1.2.3/extra'):
-            with patch.dict(os.environ, {'GITHUB_REF': ref, 'GITHUB_OUTPUT': ''}), self.assertRaises(SystemExit):
-                release.metadata(None)
+            self.assertEqual('version=1.2.3-rc.1\nbuild_number=21\n', out.getvalue())
+            self.assertIn('--paginate', gh.call_args_list[0].args[0])
+            self.assertIn('repos/{owner}/{repo}/git/matching-refs/tags/v1.2.3-rc.1', gh.call_args.args[0])
+            for event in ('pull_request', 'push'):
+                with patch.dict(os.environ, GITHUB_EVENT_NAME=event), contextlib.redirect_stdout(io.StringIO()) as dev:
+                    release.metadata(None)
+                    self.assertRegex(dev.getvalue(), r'^version=\d+\.\d+\.\d+-dev\.21\nbuild_number=21\n$')
+
+    def test_first_release_and_patch_after_highest_stable_release(self):
+        def item(tag, draft=False, prerelease=False):
+            return json.dumps(dict(tag_name=tag, draft=draft, prerelease=prerelease))
+
+        history = '\n'.join([item('v1.10.9'), item('v1.9.12'), item('v2.0.0-rc.1'),
+                             item('v3.0.0', prerelease=True), item('v4.0.0', draft=True), item('nightly')])
+        for requested, rows, expected in [('', '', '1.0.0'), ('  ', history, '1.10.10'),
+                                          ('2.0.0', history, '2.0.0'), ('v2.0.0-rc.2', history, '2.0.0-rc.2')]:
+            refs = json.dumps([{'ref': 'refs/tags/v' + expected + '-other'}])
+            with self.subTest(expected=expected), patch.dict(os.environ, GITHUB_REF='refs/heads/main'), \
+                    patch.object(release.subprocess, 'check_output', side_effect=[rows, refs]):
+                self.assertEqual(release.release_version(requested, '1.0.0'), expected)
+
+    def test_reject_bad_input_duplicates_and_unavailable_history(self):
+        with patch.dict(os.environ, GITHUB_REF='refs/heads/other'), self.assertRaisesRegex(SystemExit, 'main'):
+            release.release_version('', '1.0.0')
+        with patch.dict(os.environ, GITHUB_REF='refs/heads/main'), patch.object(release.subprocess, 'check_output') as gh:
+            for value in ('v', 'vnext', 'v1.2', 'vv1.2.3', '1.2.3/extra', '1.02.3', '1.2.3\ninjected=1'):
+                with self.subTest(value=value), self.assertRaisesRegex(SystemExit, 'Invalid version'):
+                    release.release_version(value, '1.0.0')
+            gh.assert_not_called()
+            for draft in (True, False):
+                gh.return_value = json.dumps(dict(tag_name='v1.0.0', draft=draft, prerelease=False))
+                with self.assertRaisesRegex(SystemExit, 'release or draft'):
+                    release.release_version('' if draft else '1.0.0', '1.0.0')
+            gh.side_effect = ['', '[{"ref":"refs/tags/v1.0.0"}]']
+            with self.assertRaisesRegex(SystemExit, 'already exists'):
+                release.release_version('', '1.0.0')
+            gh.side_effect = subprocess.CalledProcessError(1, 'gh')
+            with self.assertRaises(subprocess.CalledProcessError):
+                release.release_version('', '1.0.0')
+
+    def test_draft_pins_the_commit_and_verifies_the_public_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = dict(GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_SHA='a' * 40, GITHUB_REF='refs/heads/main',
+                       GITHUB_STEP_SUMMARY=str(root / 'summary'), GITHUB_OUTPUT=str(root / 'output'))
+            for v in ('1.2.3', '1.2.3-rc.1'):
+                args = SimpleNamespace(version=v, output=root, notes=root / 'notes')
+                assets = []
+                names = release.package_names(v) + ['nsgo-update.yaml']
+                for name in names:
+                    file = root / name
+                    file.write_bytes(name.encode())
+                    assets.append(dict(name=name, state='uploaded', digest='sha256:' + release.digest(file)))
+                data = dict(draft=True, tag_name='v' + v, target_commitish=env['GITHUB_SHA'], prerelease='-' in v,
+                            assets=assets, html_url='https://example.org/draft')
+                with patch.dict(os.environ, env), patch.object(release.subprocess, 'run') as create, \
+                        patch.object(release.subprocess, 'check_output') as gh:
+                    gh.side_effect = ['', '[]', '123', json.dumps(data)]
+                    release.draft(args)
+                    create.assert_called_once()
+                    command = create.call_args.args[0]
+                    self.assertEqual(command[:7], ['gh', 'release', 'create', 'v' + v, '--draft', '--target', env['GITHUB_SHA']])
+                    self.assertEqual('--prerelease' in command, data['prerelease'])
+                    self.assertEqual(command[-len(names):], [str(root / n) for n in names])
+                    self.assertIn('release_id=123', (root / 'output').read_text())
+                    assets[0]['digest'] = 'wrong'
+                    gh.side_effect = ['', '[]', '123', json.dumps(data)]
+                    with self.assertRaisesRegex(SystemExit, 'mismatched draft'):
+                        release.draft(args)
+                    gh.side_effect = [json.dumps(data)]
+                    with self.assertRaisesRegex(SystemExit, 'release or draft'):
+                        release.draft(args)
+                    self.assertEqual(create.call_count, 2)
+
+    def test_docker_source_requires_successful_main_build_at_the_published_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            event = Path(tmp) / 'event.json'
+            event.write_text(json.dumps(dict(action='published', release=dict(tag_name='v1.2.3', id=123, draft=False))))
+            env = dict(GITHUB_EVENT_PATH=str(event), GITHUB_REF='refs/tags/v1.2.3', GITHUB_SHA='a' * 40,
+                       GITHUB_REPOSITORY='owner/repo', GITHUB_OUTPUT='')
+            artifact = dict(name='release-123', expired=False, workflow_run=dict(id=42))
+            run = dict(event='workflow_dispatch', path='.github/workflows/ci.yml', conclusion='success',
+                       head_branch='main', head_repository=dict(full_name='owner/repo'), head_sha=env['GITHUB_SHA'])
+            with patch.dict(os.environ, env), patch.object(release, 'github') as gh:
+                gh.side_effect = [dict(artifacts=[artifact]), run]
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    release.docker_source(None)
+                    self.assertEqual('run_id=42\nversion=1.2.3\n', out.getvalue())
+                self.assertEqual(gh.call_args_list[0].args[0], 'actions/artifacts?name=release-123')
+                for change in [dict(event='pull_request'), dict(path='other'), dict(conclusion='failure'),
+                               dict(head_branch='feature'), dict(head_sha='b' * 40), dict(head_repository=dict(full_name='fork/repo'))]:
+                    gh.side_effect = [dict(artifacts=[artifact]), {**run, **change}]
+                    with self.assertRaisesRegex(SystemExit, 'successful preparation'):
+                        release.docker_source(None)
+                for artifacts in ([], [artifact, artifact], [{**artifact, 'expired': True}]):
+                    gh.side_effect = [dict(artifacts=artifacts)]
+                    with self.assertRaisesRegex(SystemExit, 'unexpired build'):
+                        release.docker_source(None)
 
     def test_publication_rejects_missing_extra_and_corrupted_assets(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -28,14 +127,20 @@ class ReleaseContractTests(unittest.TestCase):
             names = release.desktop_assets(v)
             names += [f'goswarm-{v}-ios-unsigned.ipa', f'goswarm-{v}-android-arm64-debug.apk']
             names += release.server_assets(v)
-            names.append(f'goswarm-web-worker-{v}.tar.gz')
             args = SimpleNamespace(version=v, output=tmp)
             for name in names:
                 path = output / name
                 path.write_bytes(b'fixture artifact')
                 release.checksum(path)
             release.verify(args)
-            self.assertEqual(len((output / 'SHA256SUMS').read_text().splitlines()), 19)
+            self.assertEqual(len((output / 'SHA256SUMS').read_text().splitlines()), 18)
+            worker = output / f'goswarm-web-worker-{v}.tar.gz'
+            worker.write_bytes(b'unexpected Worker archive')
+            release.checksum(worker)
+            with self.assertRaisesRegex(SystemExit, 'unexpected'):
+                release.verify(args)
+            worker.unlink()
+            worker.with_name(worker.name + '.sha256').unlink()
             path.write_bytes(b'corrupted artifact')
             with self.assertRaises(SystemExit):
                 release.verify(args)
@@ -48,6 +153,16 @@ class ReleaseContractTests(unittest.TestCase):
             path.unlink()
             with self.assertRaises(SystemExit):
                 release.verify(args)
+
+    def test_server_rejects_console_from_a_different_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'nsgo.json').write_text('{"version":"1.0.0"}')
+            result = subprocess.run([
+                sys.executable, str(release.ROOT / 'scripts/platform/package-server.py'),
+                '--web-dir', tmp, '--version', '1.0.1', '--output', tmp,
+            ], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Web console version '1.0.0' does not match server 1.0.1", result.stderr)
 
     def test_collects_native_installers_without_repacking_or_publishing_bundles(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -69,11 +69,23 @@ func (s *State) lockedComposer(cx *core.Scope) core.Node {
 	l := locales.For(cx)
 	target, providerID, id := s.target, str(s.selected, "providerId"), str(s.selected, "id")
 	cowork := providerID == "claude-code" && str(s.selected, "sourceKind") == "cowork"
-	hint := l.LockedChatHint()
-	if cowork {
-		hint = l.LockedCoworkHint()
-	} else if providerID == "claude-code" && s.agentCapability("send") {
-		hint = l.LockedClaudeCodeHint()
+	heading := l.LockedChat()
+	if providerID == "codex-app" {
+		heading = l.LockedElsewhere()
+	}
+	hint := func() string {
+		s.read()
+		host := lockedHost(l, target, str(s.device(), "name"))
+		switch {
+		case providerID == "codex-app":
+			return l.LockedElsewhereHint(s.providerName(target, providerID), host)
+		case cowork:
+			return l.LockedCoworkHint(host)
+		case providerID == "claude-code" && s.agentCapability("send"):
+			return l.LockedClaudeCodeHint(host)
+		default:
+			return l.LockedChatHint()
+		}
 	}
 	key, generation := s.key(), s.sessionGeneration
 	current := func() bool {
@@ -145,11 +157,11 @@ func (s *State) lockedComposer(cx *core.Scope) core.Node {
 	}}
 	retryButton := retry.(core.View)
 	retryButton.Disabled = busy
-	title := label(cx, l.LockedChat(), 14, false)
+	title := label(cx, heading, 14, false)
 	title.Style.FontWeight = core.FontWeightSemibold
 	info := core.View{Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 		glyph(cx, lucide.LockKeyhole, 17),
-		core.View{Style: core.Style{Gap: 4, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{title, label(cx, hint, 13, true)}},
+		core.View{Style: core.Style{Gap: 4, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{title, dynamicText(cx, hint, 13, true)}},
 	}}
 	compact := core.NewSignal(cx, cx.Env().Window().Width < compactBreakpoint)
 	actions := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.Shrink(0)}, Children: []core.Node{

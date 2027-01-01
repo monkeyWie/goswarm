@@ -70,6 +70,13 @@ func (a *usageAPI) Call(ctx context.Context, method string, params Object, targe
 		{"minutes": 10080, "usedPercent": choose(claude, 24, 47), "resetsAt": time.Now().Add(time.Hour * 75).Unix()},
 	}}, nil
 }
+func reopenUsage(app *nsgotest.App) {
+	app.Press("id:usage-close")
+	app.WaitForGone("id:usage-close", time.Second)
+	activateTestControl(app, "usage")
+	app.WaitFor("id:usage-close", time.Second)
+}
+
 func TestUsagePanelLight(t *testing.T) { testUsagePanel(t, "light") }
 func TestUsagePanelDark(t *testing.T)  { testUsagePanel(t, "dark") }
 func TestUsagePanelPhone(t *testing.T) { testUsagePanel(t, "phone") }
@@ -105,10 +112,10 @@ func testUsagePanel(t *testing.T, theme string) {
 		t.Fatal("stale plan duplicated")
 	}
 	app.WaitUntil(time.Second, func() bool {
-		return !app.Find("id:usage-refresh").Props.Disabled && !app.Exists("id:usage-unavailable-antigravity")
+		return !app.Exists("id:usage-refreshing") && !app.Exists("id:usage-unavailable-antigravity")
 	})
-	if app.Exists("id:usage-refreshing") || app.Find("id:usage-refresh").Props.Busy {
-		t.Fatal("refresh button stayed busy after loading")
+	if app.Exists("id:usage-refreshing") || app.Exists("id:usage-refresh") {
+		t.Fatal("unexpected refresh control after loading")
 	}
 	app.WaitFor("text:Claude / GPT", time.Second)
 	app.WaitFor("text:MCP · 每月", time.Second)
@@ -154,35 +161,42 @@ func testUsagePanel(t *testing.T, theme string) {
 			})
 		})
 	}
+	reads := api.otherReads.Load()
 	api.denied.Store(true)
 	notice(1)
+	app.Settle()
+	if api.otherReads.Load() != reads || app.Exists("id:usage-refreshing") || app.Exists("id:usage-status-antigravity") {
+		t.Fatal("provider revision started another read while Usage was open")
+	}
+	reopenUsage(app)
 	app.WaitFor("id:usage-status-antigravity", time.Second)
 	app.Find("id:usage-unavailable-antigravity")
 	if !strings.Contains(app.Find("id:usage-status-antigravity").Props.Label, "访问受限") {
 		t.Fatal("missing account recovery guidance")
 	}
 	app.Screenshot("usage-no-reading-" + theme)
-	if app.Exists("id:usage-updated-antigravity") || app.Exists("text:访问受限，已暂停自动查询。请检查账号后手动刷新。") {
+	if app.Exists("id:usage-updated-antigravity") || app.Exists("text:访问受限，请检查账号后重新打开用量面板。") {
 		t.Fatal("denied account still visible or warning was expanded by default")
 	}
-	app.WaitUntil(time.Second, func() bool { return !app.Find("id:usage-refresh").Props.Disabled })
+	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:usage-refreshing") })
 	api.denied.Store(false)
 	app.Advance(400 * time.Millisecond)
 	app.Settle()
 	beforeOther := api.otherReads.Load()
-	app.Press("id:usage-refresh")
+	reopenUsage(app)
 	app.WaitForGone("id:usage-status-antigravity", time.Second)
 	app.WaitFor("text:Claude / GPT", time.Second)
 	app.WaitForGone("id:usage-unavailable-antigravity", time.Second)
-	app.WaitUntil(time.Second, func() bool { return !app.Find("id:usage-refresh").Props.Disabled })
+	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:usage-refreshing") })
 	if api.otherReads.Load() != beforeOther {
-		t.Fatalf("manual refresh re-read cached providers within cooldown: before=%d after=%d", beforeOther, api.otherReads.Load())
+		t.Fatalf("reopening re-read cached providers within cooldown: before=%d after=%d", beforeOther, api.otherReads.Load())
 	}
 	if app.Exists("id:usage-status-antigravity") || app.Exists("id:usage-status-codex-app") || app.Exists("id:usage-status-zcode") || app.Exists("id:usage-status-claude-code") {
-		t.Fatal("manual refresh displayed an unexpected cooldown status")
+		t.Fatal("reopening displayed an unexpected cooldown status")
 	}
 	api.offline.Store(true)
 	notice(2)
+	reopenUsage(app)
 	app.WaitFor("id:usage-status-codex-app", time.Second)
 	if !app.Exists("text:82%") || app.Exists("text:部分套餐未能刷新") {
 		t.Fatal("transport failure lost last snapshot or showed a duplicate warning")
@@ -292,14 +306,12 @@ func testUsageWarning(t *testing.T, phone bool) {
 	app.WaitForGone("id:usage-plan-antigravity", time.Second)
 	app.Post(func() { s.cx.Post(s.loadUsageSnapshots) })
 	app.Settle()
-	activateTestControl(app, "usage")
-	app.WaitFor(warning, time.Second)
-	check()
 	if api.calls.Load() != 1 || usageForSchedule(s.usageSnapshots[route], "gemini").Known {
-		t.Fatal("unsupported data triggered another read or a quota decision")
+		t.Fatal("unsupported data triggered a background read or a quota decision")
 	}
-	app.Press("id:usage-refresh")
+	activateTestControl(app, "usage")
 	app.WaitFor("id:usage-refreshing", time.Second)
+	app.Find("text:46%")
 	api.result <- quotaSample(12, time.Now().Add(time.Hour).Unix())
 	app.WaitFor("text:88%", time.Second)
 	if app.Exists(warning) || app.Find(info).Props.Label == stamp {
@@ -345,29 +357,28 @@ func testUsagePanelLoading(t *testing.T, theme string) {
 	if app.Exists("id:usage-refreshing-antigravity") || app.Exists("id:usage-refreshing-claude-code") {
 		t.Fatal("Agent rows repeated the panel loading indicator")
 	}
-	reload := app.Find("id:usage-refresh")
-	if !reload.Props.Disabled || !reload.Props.Busy || reload.Props.Label != "正在刷新额度" {
-		t.Fatalf("refresh button while loading: disabled=%t busy=%t label=%q", reload.Props.Disabled, reload.Props.Busy, reload.Props.Label)
+	if app.Exists("id:usage-refresh") || app.Find("id:usage-refreshing").Props.Label != "正在刷新额度" {
+		t.Fatal("expected a labelled progress indicator without a refresh button")
 	}
 	app.Advance(240 * time.Millisecond)
 	if nsgotest.Target() == "" && app.Find("id:usage-refreshing").Animated.Rotate == 0 {
-		t.Fatal("header refresh icon wasn't rotating")
+		t.Fatal("progress ring wasn't rotating")
 	}
 	app.Screenshot("usage-loading-" + theme)
 	if nsgotest.Target() == "" {
 		env.ReduceMotion = true
 		app.SetEnvironment(env)
 		app.Advance(200 * time.Millisecond)
-		if app.Find("id:usage-refreshing").Animated.Rotate != 0 || !app.Find("id:usage-refresh").Props.Busy {
+		if app.Find("id:usage-refreshing").Animated.Rotate != 0 || app.Find("id:usage-refreshing").Props.Label != "正在刷新额度" {
 			t.Fatal("reduced motion should stop rotation and keep the busy state")
 		}
 	}
 	close(release)
 	app.WaitUntil(3*time.Second, func() bool {
-		return !app.Exists("id:usage-skeleton-antigravity") && !app.Find("id:usage-refresh").Props.Disabled
+		return !app.Exists("id:usage-skeleton-antigravity") && !app.Exists("id:usage-refreshing")
 	})
 	app.WaitFor("text:Claude / GPT", time.Second)
-	if app.Exists("id:usage-refreshing") || app.Find("id:usage-refresh").Props.Busy || app.Find("id:usage-refresh").Props.Label != "刷新使用量" {
+	if app.Exists("id:usage-refreshing") || app.Exists("id:usage-refresh") {
 		t.Fatal("header refresh did not return to idle")
 	}
 }
@@ -481,7 +492,7 @@ func TestUsageCodexSubscriptionVisibility(t *testing.T) {
 		u               provider.Usage
 		alone, together int
 	}{
-		{"API key", provider.Usage{}, 0, 1},
+		{"API key", provider.Usage{}, 1, 1},
 		{"anonymous error", provider.Usage{Issue: provider.UsageFailed}, 1, 1},
 		{"unknown login", provider.Usage{Issue: provider.UsageUnsupported}, 1, 1},
 		{"second account temporarily unavailable", provider.Usage{AccountKey: "work", Issue: provider.UsageFailed}, 1, 2},
@@ -504,7 +515,7 @@ func TestUsageCodexSubscriptionVisibility(t *testing.T) {
 	}
 }
 
-func TestUsageDisplayPlansCollapsesMultiDevicePlaceholderAndManualRefresh(t *testing.T) {
+func TestUsageDisplayPlansCollapsesMultiDevicePlaceholderAndRefresh(t *testing.T) {
 	v := usageView{
 		pending: 3,
 		entries: []usageEntry{
@@ -521,7 +532,7 @@ func TestUsageDisplayPlansCollapsesMultiDevicePlaceholderAndManualRefresh(t *tes
 	v.entries[0].loading = true
 	items, _ = v.displayPlans()
 	if len(items) != 2 || !items[0].loading || len(items[0].Windows) != 1 || items[0].Plan != "Pro" || !items[1].loading {
-		t.Fatalf("manual refresh lost cached data: %+v", items)
+		t.Fatalf("reopening lost cached data: %+v", items)
 	}
 	for i := range v.entries {
 		v.entries[i].loading = false
@@ -536,6 +547,34 @@ func TestUsageDisplayPlansCollapsesMultiDevicePlaceholderAndManualRefresh(t *tes
 	items, failed = v.displayPlans()
 	if !failed || len(items) != 2 || items[1].failed || len(items[1].Windows) != 1 {
 		t.Fatal("unidentified failure should be separate from a healthy account", items)
+	}
+}
+
+func TestUsageEmptySourcesShareOneStableSlotPerAgent(t *testing.T) {
+	for _, id := range []string{"codex-app", "zcode", "claude-code"} {
+		v := usageView{entries: []usageEntry{
+			{usageSource: usageSource{id: id, target: "local"}, loading: true},
+			{usageSource: usageSource{id: id, target: "remote"}, loading: true},
+		}}
+		check := func(loading bool, issue string) {
+			t.Helper()
+			plans, partial := v.displayPlans()
+			if partial || len(plans) != 1 || plans[0].identity() != (usageIdentity{agent: id}) ||
+				plans[0].loading != loading || plans[0].Issue != issue {
+				t.Fatalf("unexpected %s placeholder: %+v", id, plans)
+			}
+		}
+		check(true, "")
+		v.entries[0].loading = false
+		check(true, "")
+		v.entries[1].loading = false
+		check(false, "")
+		v.entries[1].Issue = provider.UsageUnsupported
+		check(false, provider.UsageUnsupported)
+		v.entries[0].Usage = provider.Usage{Plan: "Pro"}
+		if plans, partial := v.displayPlans(); partial || len(plans) != 1 || plans[0].Plan != "Pro" || plans[0].Issue != "" {
+			t.Fatalf("unavailable source displaced %s plan: %+v", id, plans)
+		}
 	}
 }
 
@@ -558,6 +597,18 @@ func (a *cachedPlanAPI) Call(ctx context.Context, method string, params Object, 
 	}
 }
 
+func checkUsagePlaceholderAlignment(t *testing.T, app *nsgotest.App, icon string) {
+	t.Helper()
+	header := globalBounds(app.Find(icon))
+	center := header.Origin.X + header.Size.Width/2
+	for _, dash := range app.Query("text:-") {
+		b := globalBounds(dash)
+		if offset := b.Origin.X + b.Size.Width/2 - center; offset < -0.5 || offset > 0.5 {
+			t.Fatalf("placeholder offset from header icon: %v", offset)
+		}
+	}
+}
+
 func TestUsageMissingReading(t *testing.T) {
 	api := &cachedPlanAPI{API: newDemoAPI(), result: make(chan provider.Usage, 1)}
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
@@ -576,12 +627,13 @@ func TestUsageMissingReading(t *testing.T) {
 		issue, text string
 	}{
 		{provider.UsageUnsupported, "当前版本或登录方式不支持查询额度"},
-		{provider.UsageFailed, "暂时无法获取额度，请刷新重试"},
-		{provider.UsageLimited, "请求过于频繁，请稍后刷新"},
+		{provider.UsageFailed, "暂时无法获取额度，请重新打开用量面板。"},
+		{provider.UsageLimited, "请求过于频繁，请稍后再试。"},
 		{"", "暂未提供额度数据"},
 	} {
 		app.WaitFor("id:usage-refreshing", time.Second)
 		app.Find("id:usage-skeleton-codex-app")
+		height := app.Find("id:usage-plan-codex-app").Frame.Size.Height
 		u := provider.Usage{Issue: tc.issue}
 		if tc.issue == "" {
 			u.AccountKey = "personal"
@@ -589,10 +641,14 @@ func TestUsageMissingReading(t *testing.T) {
 		api.result <- u
 		app.WaitForGone("id:usage-refreshing", time.Second)
 		app.Find(unavailable)
-		if app.Exists("id:usage-skeleton-codex-app") || app.Exists("text:5 小时") || app.Exists("text:每周") || app.Exists("text:0%") || app.Exists("text:100%") {
-			t.Fatal("missing reading left placeholders or unreported limits")
+		if got := app.Find("id:usage-plan-codex-app").Frame.Size.Height; got != height {
+			t.Fatalf("card height changed from %v to %v after loading", height, got)
+		}
+		if len(app.Query("text:-")) != 2 || app.Exists("text:暂无数据") || app.Exists("id:usage-skeleton-codex-app") || app.Exists("text:5 小时") || app.Exists("text:每周") || app.Exists("text:0%") || app.Exists("text:100%") {
+			t.Fatal("expected two empty values without unreported limits")
 		}
 		info := choose(tc.issue == "", "id:usage-info-codex-app", alert)
+		checkUsagePlaceholderAlignment(t, app, info)
 		if app.Find(info).Props.Label != tc.text || app.Exists("text:"+tc.text) {
 			t.Fatal("missing reading details should be available from the header icon", tc.issue)
 		}
@@ -600,20 +656,22 @@ func TestUsageMissingReading(t *testing.T) {
 			app.Advance(300 * time.Millisecond)
 			app.Screenshot("usage-missing-codex")
 		}
-		app.Press("id:usage-refresh")
+		reopenUsage(app)
 	}
 	app.WaitFor("id:usage-refreshing", time.Second)
+	height := app.Find("id:usage-plans").Frame.Size.Height
 	api.result <- provider.Usage{}
 	app.WaitForGone("id:usage-refreshing", time.Second)
-	app.WaitFor("text:暂无可查看的套餐用量", time.Second)
-	if app.Exists("id:usage-plan-codex-app") {
-		t.Fatal("API-only Codex session left an empty subscription card")
+	app.Find(unavailable)
+	app.Find("id:usage-info-codex-app")
+	if app.Find("id:usage-plans").Frame.Size.Height != height || len(app.Query("text:-")) != 2 || app.Exists(alert) || app.Exists("text:暂无可查看的套餐用量") {
+		t.Fatal("API-only Codex should keep a single neutral card at its loading height")
 	}
-	app.Press("id:usage-refresh")
+	reopenUsage(app)
 	app.WaitFor("id:usage-refreshing", time.Second)
 	api.result <- quotaSample(12, time.Now().Add(time.Hour).Unix())
 	app.WaitFor("text:88%", time.Second)
-	if app.Exists(unavailable) || app.Exists("id:usage-skeleton-codex-app") || app.Exists(alert) || app.Find("id:usage-refresh").Props.Busy {
+	if app.Exists(unavailable) || app.Exists("id:usage-skeleton-codex-app") || app.Exists(alert) || app.Exists("id:usage-refreshing") {
 		t.Fatal("successful refresh did not restore normal quota display")
 	}
 }
@@ -622,7 +680,6 @@ func TestUsageRetryTimePhone(t *testing.T) {
 	api := &cachedPlanAPI{API: newDemoAPI(), result: make(chan provider.Usage, 1)}
 	now := time.Now()
 	retry := now.Add(5 * time.Minute).UTC()
-	api.result <- provider.Usage{Issue: provider.UsageFailed, RetryAt: retry.UnixMilli()}
 	app := startRenderedView(t, func(cx *core.Scope) core.Node {
 		s := sidebarInteractionFixture(cx)
 		s.api, s.timezone = api, time.UTC
@@ -634,9 +691,17 @@ func TestUsageRetryTimePhone(t *testing.T) {
 		return core.View{Style: fill.Merge(core.Style{Background: palette(cx).background}), Children: []core.Node{s.directory(cx)}}
 	}, nsgotest.Size(320, 568), nsgotest.WallTime(now), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: "en-US"}))
 	activateTestControl(app, "usage")
+	app.WaitFor("id:usage-skeleton-codex-app", time.Second)
+	height := app.Find("id:usage-plan-codex-app").Frame.Size.Height
+	api.result <- provider.Usage{Issue: provider.UsageFailed, RetryAt: retry.UnixMilli()}
 	app.WaitFor("id:usage-status-codex-app", time.Second)
 	app.Find("id:usage-unavailable-codex-app")
-	app.Find("text:No data")
+	app.Find("text:Limit")
+	app.Find("text:Reset time")
+	if app.Find("id:usage-plan-codex-app").Frame.Size.Height != height || len(app.Query("text:-")) != 2 || app.Exists("text:No data") {
+		t.Fatal("phone card should retain the loading height and show two empty values")
+	}
+	checkUsagePlaceholderAlignment(t, app, "id:usage-status-codex-app")
 	text := app.Find("id:usage-status-codex-app").Props.Label
 	if !strings.Contains(text, retry.Format("01/02 15:04:05")) {
 		t.Fatal("missing retry time", text)
@@ -651,10 +716,10 @@ func TestUsageRetryTimePhone(t *testing.T) {
 	app.Screenshot("usage-retry-details-phone")
 	app.Press("id:usage-status-codex-app")
 	app.WaitForGone("id:usage-reason-codex-app", time.Second)
-	app.Press("id:usage-refresh")
+	reopenUsage(app)
 	app.Settle()
 	if api.calls.Load() != 1 || app.Exists("id:usage-refreshing") || !app.Exists("id:usage-unavailable-codex-app") {
-		t.Fatal("manual refresh ignored retry time")
+		t.Fatal("reopening ignored retry time")
 	}
 }
 
@@ -691,7 +756,7 @@ func TestUsageOfflineSnapshot(t *testing.T) {
 	}
 	app.Advance(300 * time.Millisecond)
 	app.Screenshot("usage-offline-cached")
-	app.Press("id:usage-refresh")
+	reopenUsage(app)
 	app.Settle()
 	if api.calls.Load() != 0 || !app.Exists("text:90%") {
 		t.Fatal("refresh queried an offline device or discarded its reading")
@@ -703,6 +768,11 @@ func TestUsageOfflineSnapshot(t *testing.T) {
 			s.changed()
 		})
 	})
+	app.Settle()
+	if api.calls.Load() != 0 || app.Exists("id:usage-refreshing") || !app.Exists("text:90%") {
+		t.Fatal("reconnection changed the open panel")
+	}
+	reopenUsage(app)
 	app.WaitFor("id:usage-refreshing", time.Second)
 	app.Find("text:90%")
 	api.result <- quotaSample(12, now.Add(time.Hour).Unix())
@@ -759,7 +829,7 @@ func TestUsagePersistentRefresh(t *testing.T) {
 				t.Fatal("missing cached plan details")
 			}
 			app.Screenshot("usage-limited-" + theme)
-			app.Press("id:usage-refresh")
+			reopenUsage(app)
 			app.Settle()
 			if api.calls.Load() != 1 || app.Exists("id:usage-unavailable-codex-app") {
 				t.Fatal("refresh bypassed backoff")
@@ -780,10 +850,10 @@ func TestUsagePersistentRefresh(t *testing.T) {
 			if app.Exists("id:usage-refreshing") || app.Exists("id:usage-status-codex-app") || api.calls.Load() != 1 {
 				t.Fatal("fresh cache requested again")
 			}
-			app.Press("id:usage-refresh")
+			reopenUsage(app)
 			app.Settle()
 			if app.Exists("id:usage-refreshing") || app.Exists("id:usage-status-codex-app") || api.calls.Load() != 1 {
-				t.Fatal("manual refresh disturbed cache within 30-second cooldown")
+				t.Fatal("reopening disturbed cache within 30-second cooldown")
 			}
 			app.Press("id:usage-close")
 			app.WaitForGone("id:usage-plan-codex-app", time.Second)
@@ -799,13 +869,9 @@ func TestUsagePersistentRefresh(t *testing.T) {
 			app.Settle()
 			activateTestControl(app, "usage")
 			app.WaitFor("id:usage-info-codex-app", time.Second)
-			if app.Exists("id:usage-refreshing") || api.calls.Load() != 1 {
-				t.Fatal("warm cache auto-refreshed before TTL")
-			}
-			app.Press("id:usage-refresh")
 			app.WaitFor("id:usage-refreshing", time.Second)
 			if app.Exists("id:usage-skeleton-codex-app") || !app.Exists("text:46%") {
-				t.Fatal("manual refresh discarded meters")
+				t.Fatal("reopening discarded meters")
 			}
 			api.result <- provider.Usage{Issue: provider.UsageDenied, AccountKey: cached.AccountKey}
 			app.WaitFor("id:usage-status-codex-app", time.Second)
@@ -873,8 +939,48 @@ func TestUsageResetCountdown(t *testing.T) {
 		t.Fatal("usage labels and remaining quota overlap", weekly, reset, left)
 	}
 	app.Screenshot("usage-countdown-en")
+	if nsgotest.Target() == "" {
+		app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", Lifecycle: core.LifecycleActive})
+		app.Hover("text:4d 5h")
+		app.Advance(time.Second)
+		app.WaitFor("text:Reset time "+platformLocalTime(now.Add(101*time.Hour)).Format("2006/01/02 15:04:05"), time.Second)
+	}
 	app.Advance(time.Minute)
 	app.WaitFor("text:4h 44m", time.Second)
 	app.Find("text:Reset due")
 	app.Find("text:0%")
+}
+
+func TestUsageResetTimePhoneLight(t *testing.T) { testUsageResetTimePhone(t, "light") }
+func TestUsageResetTimePhoneDark(t *testing.T)  { testUsageResetTimePhone(t, "dark") }
+
+func testUsageResetTimePhone(t *testing.T, theme string) {
+	zh := theme == "light"
+	now := time.Date(2026, 12, 31, 15, 30, 12, 0, time.UTC)
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := sidebarInteractionFixture(cx)
+		s.setAppearance(theme)
+		s.timezone = controllerTimezone("Asia/Shanghai", 8*3600)
+		s.devices = s.devices[:1]
+		s.workspaces["local"] = workspaceCache{providers: []Object{
+			{"id": "codex-app", "name": "Codex", "state": "ready", "capabilities": Object{"usage": true}},
+		}}
+		u := quotaSample(12, now.Add(90*time.Minute).Unix())
+		u.Plan = "Plus"
+		u.Windows = append(u.Windows, provider.UsageWindow{Minutes: 10080, UsedPercent: 20, ResetsAt: now.Add(48 * time.Hour).Unix()})
+		s.observeUsage(usageRoute{"local", "codex-app"}, u)
+		return core.View{Style: fill.Merge(core.Style{Background: palette(cx).background}), Children: []core.Node{s.directory(cx)}}
+	}, nsgotest.Size(320, 568), nsgotest.WallTime(now), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, Locale: choose(zh, "zh-CN", "en-US")}))
+	activateTestControl(app, "usage")
+	timer := choose(zh, "text:1小时30分", "text:1h 30m")
+	prefix := choose(zh, "text:重置时间 ", "text:Reset time ")
+	first := prefix + "2027/01/01 01:00:12"
+	app.WaitFor(timer, time.Second)
+	app.Press(timer)
+	app.WaitFor(first, time.Second)
+	app.Screenshot("usage-reset-phone-" + theme)
+	app.Press(timer)
+	app.WaitForGone(first, time.Second)
+	app.Press("text:80%")
+	app.WaitFor(prefix+"2027/01/02 23:30:12", time.Second)
 }

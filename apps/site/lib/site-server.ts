@@ -2,6 +2,7 @@ import { nativeCheckoutPage } from "./native-checkout";
 import type { SiteContext } from "./catalog";
 import handler from "@tanstack/react-start/server-entry";
 import { getReleaseCatalog, type ReleaseEnv } from "./release-cache";
+import { mirroredCatalog } from "./update-mirror";
 import type { ExecutionContext } from "@cloudflare/workers-types";
 import type { PricingBinding } from "./pricing";
 import { sitePage } from "./language-routing";
@@ -53,7 +54,11 @@ export async function serveSite(
   return handler.fetch(request, {
     context: {
       ...pricing,
-      loadReleases: () => getReleaseCatalog(env, (task) => ctx.waitUntil(task)),
+      loadReleases: async () =>
+        (await mirroredCatalog(
+          url.searchParams.get("release"),
+          env.RELEASES,
+        )) ?? getReleaseCatalog(env, (task) => ctx.waitUntil(task)),
     } satisfies SiteContext,
   });
 }

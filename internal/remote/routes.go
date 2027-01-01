@@ -112,7 +112,9 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 					if race.Err() != nil {
 						return
 					}
-					if active := pool.Active(); active != nil && (pathIsDirect(active.Path()) || (!directOnly && via == "service" && hasNodes)) {
+					// A settled LAN cancels this race. Otherwise compare direct
+					// paths and enrolled relays before opening fallback signaling.
+					if via == "service" && hasNodes && !directOnly && pool.Active() != nil {
 						return
 					}
 				}
@@ -228,22 +230,31 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 				if wait > 0 {
 					select {
 					case <-race.Done():
-						return
+						if hasNodes || opts.SaveRoutes == nil || pool.Context().Err() != nil {
+							return
+						}
 					case <-time.After(wait):
 					}
 					if c := pool.Active(); c != nil {
-						// Refresh a cached managed relay in the background. A new
-						// product or topology may now allow additional paths.
-						if hasNodes && (assigned[0].ControlURL == "" || pathIsDirect(c.Path())) {
+						if hasNodes && assigned[0].ControlURL == "" {
 							return
 						}
 						if pathIsDirect(c.Path()) {
-							// Direct won before signaling opened; fetch and persist
-							// relay enrollments once for future off-LAN/offline recovery.
-							if fresh, err := opts.FetchRoutes(race); err == nil && race.Err() == nil {
+							// Keep the first enrollment for offline recovery even if
+							// LAN ended the race. Only dial while selection is open.
+							refresh := race
+							if !hasNodes && opts.SaveRoutes != nil {
+								var cancel context.CancelFunc
+								refresh, cancel = context.WithTimeout(pool.Context(), qroute.StageTimeout)
+								defer cancel()
+							}
+							if fresh, err := opts.FetchRoutes(refresh); err == nil && refresh.Err() == nil {
 								source.Store(&fresh)
 								if opts.SaveRoutes != nil {
-									_ = opts.SaveRoutes(race, fresh)
+									_ = opts.SaveRoutes(refresh, fresh)
+								}
+								if race.Err() == nil {
+									addRoutes(fresh)
 								}
 							}
 							return
@@ -264,6 +275,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 	}
 
 	pathOps := qroute.PathOps[*Client]{
+		IsLAN:   func(c *Client, path string) bool { return onLocalNetwork(c.wire.mapping(path)) },
 		Mapping: func(c *Client, path string) qroute.Mapping { return c.wire.mapping(path) },
 		Signal: func(c *Client) string {
 			if c.wire.ws == nil {
@@ -311,8 +323,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 		}
 	}
 	pool = qroute.NewPathPool(ctx, pathOps)
-	life := pool.Context()
-	race, stop := context.WithTimeout(life, qroute.StageTimeout)
+	race, stop := context.WithTimeout(pool.InitialDial(), qroute.StageTimeout)
 
 	var failure error
 	finished := make(chan struct{})

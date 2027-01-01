@@ -104,11 +104,19 @@ func TestSmallOpeningPageContinuesThroughOlderTurns(t *testing.T) {
 			if err != nil || len(head.Turns) != 4 || head.NextCursor == "" {
 				t.Fatalf("opening: %d turns, %v", len(head.Turns), err)
 			}
-			prev, err := p.Transcript(ctx, "s", head.NextCursor)
-			if err != nil || prev.NextCursor != "" || len(prev.Turns) != 26 {
-				t.Fatalf("continuation: %d turns, %v", len(prev.Turns), err)
+			all := head.Turns
+			for cursor := head.NextCursor; cursor != ""; {
+				prev, err := p.Transcript(ctx, "s", cursor)
+				if err != nil || len(prev.Turns) == 0 || len(all)+len(prev.Turns) > len(turns) || source == "app-server" && len(prev.Turns) > 4 {
+					t.Fatalf("continuation: %d turns, %v", len(prev.Turns), err)
+				}
+				all = append(prev.Turns, all...)
+				cursor = prev.NextCursor
 			}
-			for i, turn := range append(prev.Turns, head.Turns...) {
+			if len(all) != len(turns) {
+				t.Fatalf("only received %d turns", len(all))
+			}
+			for i, turn := range all {
 				if turn.ID != fmt.Sprint(i) || len(turn.Items) != 1 || turn.Items[0].Text != fmt.Sprint(i) {
 					t.Fatalf("missing or reordered turn %d", i)
 				}

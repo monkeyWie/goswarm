@@ -4,6 +4,18 @@
 
 ## One-command Docker deployment
 
+Run the published Docker Hub image on a trusted network. Docker picks the Linux CPU architecture automatically. A named volume keeps the database and server identity across container recreation.
+
+```sh
+docker run -d --name goswarm-server --restart unless-stopped -p 26330-26332:26330-26332/tcp -p 26331-26332:26331-26332/udp -v goswarm-data:/data liwei2633/goswarm-server:latest
+```
+
+Visit `http://localhost:26330/chat/` on the Docker host. On the computer running the agent, open **Settings → Connection → Configure service** and enter the reachable service origin, for example `http://192.168.1.10:26330` on a trusted LAN. Pair other devices under **Remote access** using that same origin. [Client setup and verification](https://goswarm.ai/docs/self-hosting/connect).
+
+The command publishes on every interface. For an HTTPS proxy on the host, replace the TCP mapping with `-p 127.0.0.1:26330:26330/tcp -p 26331-26332:26331-26332/tcp`. To use a custom config, insert `-v "$PWD/config.json:/config.json:ro"` before the image name.
+
+### Optional Compose build
+
 From the repository root:
 
 ```sh

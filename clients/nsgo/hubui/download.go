@@ -51,9 +51,12 @@ type downloadManager struct {
 	running         int
 	runningByTarget map[string]int
 	count           *core.Signal[int]
+	unseen          *core.Signal[int]
+	openLists       int
 	target          *core.Ref
 	flights         *core.Signal[[]*downloadFlight]
 	pick            func(*core.Scope, bool, func(downloadFolder, error))
+	publicDir       string
 	folder          *core.Signal[downloadFolder]
 	choosing        *core.Signal[bool]
 	restore         bool
@@ -61,15 +64,18 @@ type downloadManager struct {
 }
 
 func newDownloadManager(cx *core.Scope) downloadManager {
-	d := loadDownloadFolder(cx)
+	publicDir := publicDownloadDirectory(cx)
+	d := loadDownloadFolder(cx, publicDir)
 	return downloadManager{
-		folder:   core.NewSignal(cx, d),
-		choosing: core.NewSignal(cx, false),
-		restore:  d.Token != "",
-		tasks:    core.NewSignalFunc[[]*attachmentDownload](cx, nil, nil),
-		count:    core.NewSignal(cx, 0),
-		flights:  core.NewSignalFunc[[]*downloadFlight](cx, nil, nil),
-		pick:     pickDownloadDirectory,
+		publicDir: publicDir,
+		folder:    core.NewSignal(cx, d),
+		choosing:  core.NewSignal(cx, false),
+		restore:   d.Token != "",
+		tasks:     core.NewSignalFunc[[]*attachmentDownload](cx, nil, nil),
+		count:     core.NewSignal(cx, 0),
+		unseen:    core.NewSignal(cx, 0),
+		flights:   core.NewSignalFunc[[]*downloadFlight](cx, nil, nil),
+		pick:      pickDownloadDirectory,
 	}
 }
 
@@ -319,6 +325,8 @@ func (s *State) finishDownload(task *attachmentDownload, saved savedDownload, er
 				s.releaseDownloadFolder(token)
 			}
 			status.phase = "error"
+		} else if s.downloads.openLists == 0 {
+			s.downloads.unseen.Update(func(n int) int { return n + 1 })
 		}
 		task.status.Set(status)
 		s.downloads.count.Update(func(n int) int { return n - 1 })

@@ -1,41 +1,50 @@
 ---
 title: Quick start
-description: Prepare a host computer and a controller for your first connection.
+description: Open a project, send your first message and decide whether to connect another device.
 ---
 
-## 1. Prepare your computer
+Start with a familiar project and an agent you’ve already signed in to. Local work requires no device pairing or server setup.
 
-Open Goswarm on the computer where Codex is installed. Check [Downloads](/download) for platform availability. Keep the computer powered on and connected; sleep makes it unavailable.
+## 1. Install the desktop app
 
-On macOS, open the DMG and drag Goswarm into Applications. On Windows, run the EXE installer. On Linux, install the DEB or Arch package, or use AppImage; GTK 4 is required. On Android, download and install the APK. The iOS IPA requires your own Apple development signing before installation.
+[Download Goswarm](/download) on the computer that holds your project.
 
-In **Settings → Connection**, check the service URL. Use `https://goswarm.ai` for the official service or your own Worker root URL. You do not need separate STUN, probe or relay settings.
+- **macOS 13 or later** — Open the DMG and drag Goswarm to Applications.
+- **Windows 10 or later** — Run the EXE installer and follow the prompts.
+- **Linux** — Install the DEB or Arch package or use the AppImage. Install GTK 4.14 or later.
 
-## 2. Make the agent ready
+## 2. Check your agent
 
-Open **Settings → Agent Management** and check each agent:
+Open **Settings → Agent Management**. Find your agent and make sure it is enabled. If you see **Install** or **Setup guide**, follow the instructions to install and sign in on this computer.
 
-- **Installed and ready**: open its sessions.
-- **Not installed**: follow **Install**.
-- **Setup required**: follow the displayed guidance. Installed, ready integrations are enabled by default; Codex connects automatically without restarting the App.
+Choose [Codex](/docs/agents/codex), [Claude Code](/docs/agents/claude-code) or [another agent](/docs/agents). You can keep using your existing account or API configuration.
 
-An installed agent or visible history does not mean a running session is writable. Read [Codex](/docs/agents/codex).
+## 3. Send a read-only request
 
-## 3. Pair a controller
+1. Select **New session**, then choose this computer and a project directory.
+2. Pick the agent you enabled and a model below the message box.
+3. Send the message below. On desktop, Enter sends and Shift + Enter starts a new line.
 
-Enter the computer's six-digit device ID on desktop or mobile. Phones can also scan the QR code. In a browser, open the service's `/chat` page and enter the ID.
+> Read the project README and explain how to start the app and run the tests. Only read files. Don’t run commands or edit code yet.
 
-For first access, approve the request on the host or enter its preconfigured access password. **A device ID is a discovery address, not a password.**
+Check that the reply refers to your project. If it has no README, type `@`, select a file and ask what it does.
 
-<Callout title="Official and self-hosted services">
-  The official service requires sign-in and account entitlements; check the
-  account page for availability. Official Free provides direct connections only.
-  Self-hosting needs no account and includes your own relay.
-  [Compare options](/pricing).
-</Callout>
+## 4. Try a real task
 
-## 4. Open a session
+If your project has a sign-in page, type `@` and pick its component from the list. Send this request.
 
-Select a connected computer and a session in its project group, or create a session. Desktop and Web use Enter to send and Shift + Enter for a new line; mobile has a send button.
+> Add a “Forgot password?” link below the password field. Load the reset form only when someone clicks the link. List the files you would change and the tests you would run. Wait for my approval before implementing it.
 
-The connection indicator shows direct or relay transport. If it fails, read [Troubleshooting](/docs/guides/troubleshooting) before changing device IDs.
+Once you approve the plan, keep working with this agent or type `#` to [bring in other agents](/docs/guides/swarm). Open the [terminal](/docs/guides/terminal) to run the tests you found in step 3, or [test on another computer](/docs/guides/device-link).
+
+## 5. Continue from another device (optional)
+
+Open **Remote access** on the computer with your project. Keep it awake, online and running Goswarm.
+
+- **Another computer** — Open **Remote access**, click **+** next to **Controlled devices** and enter the pairing code shown on the project computer.
+- **Phone** — Choose **Pair manually → Scan to connect** and scan the QR code.
+- **Browser** — Open the [web app](/web), choose **Pair manually** and enter the pairing code. If you self-host, open [your own web console](/docs/self-hosting/connect).
+
+Enter the access password if you set one. Otherwise, check the device name and approve the request on the project computer. Select that computer on the paired device, reopen your session and check the latest reply.
+
+[Pair devices and revoke access](/docs/guides/devices) · [Troubleshoot setup](/docs/guides/troubleshooting)

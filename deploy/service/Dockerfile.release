@@ -1,0 +1,21 @@
+# Build from the same Linux archives as the GitHub release. No target CPU emulation.
+FROM scratch AS archive
+ARG VERSION
+ARG TARGETARCH
+ADD goswarm-server-${VERSION}-linux-${TARGETARCH}.tar.gz /
+
+FROM scratch
+ARG VERSION
+ARG TARGETARCH
+LABEL org.opencontainers.image.source="https://github.com/monkeyWie/goswarm" \
+      org.opencontainers.image.version="${VERSION}"
+COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY LICENSE /LICENSE
+COPY --from=archive /goswarm-server-${VERSION}-linux-${TARGETARCH}/goswarm-server /goswarm-server
+COPY --from=archive /goswarm-server-${VERSION}-linux-${TARGETARCH}/config.json /config.json
+COPY --chown=65532:65532 data/ /data/
+USER 65532:65532
+WORKDIR /
+VOLUME /data
+EXPOSE 26330/tcp 26331/tcp 26331/udp 26332/tcp 26332/udp
+ENTRYPOINT ["/goswarm-server"]

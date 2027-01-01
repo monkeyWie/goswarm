@@ -1,0 +1,40 @@
+---
+title: Connect Goswarm to your service
+description: Choose a reachable service URL, pair computers, phones or browsers and verify that they reach the right project.
+---
+
+The service lets devices find one another, exchanges pairing requests and relays encrypted traffic when needed. Run Goswarm and your agent on the computer that holds the project. Keep it awake and online.
+
+## 1. Choose a URL both devices can reach
+
+| Deployment               | Service URL in native apps            | Browser URL                                                                         |
+| ------------------------ | ------------------------------------- | ----------------------------------------------------------------------------------- |
+| Cloudflare Worker        | `https://goswarm.example.workers.dev` | `https://goswarm.example.workers.dev/chat/`                                         |
+| Docker or VPS over HTTPS | `https://go.example.com`              | `https://go.example.com/chat/`                                                      |
+| Trusted LAN test         | `http://192.168.1.10:26330`           | Use `http://localhost:26330/chat/` on the server itself. Other browsers need HTTPS. |
+
+Replace the example hostnames or IP addresses. On both devices, check that `/healthz` succeeds and `/p2p/v1/config` returns JSON under your service URL. Enter only the origin, including the scheme and any custom port, in native apps. On a phone, `localhost` refers to the phone itself.
+
+## 2. Configure the computer running your agent
+
+1. In the desktop app, open **Settings → Connection → Configure service**. Enter the origin in **Service URL** and save.
+2. Open **Remote access** to see the pairing code and QR code for this service. Pair again with the new code whenever you switch services.
+3. When pairing for the first time, check the name of the requesting device on this computer.
+
+## 3. Connect from another device
+
+- **Another computer**. Open **Remote access** and click **+** next to **Controlled devices**. In **Pair manually**, check the service URL and enter the pairing code shown on the project computer.
+- **Phone**. Open **Server settings** on the welcome screen or **Settings → Connection → Configure service**. Save the same origin, select **Pair manually** and scan the QR code or enter the pairing code.
+- **Browser**. Open `/chat/` on your own server. The console uses that origin. Select **Pair manually** and enter the pairing code.
+
+Enter the access password if configured. Otherwise check the requesting device name on the host computer and approve only a device you recognize.
+
+## 4. Verify access
+
+Select the paired computer, open a project and check its most recent message. For a new workspace, start a chat, select a configured agent and ask it to list the project root without changing files. Verify that the response matches that computer.
+
+- If the computer is missing, check the service URL on both devices, the code and the host’s online status. Your service has its own device directory.
+- If the console opens but pairing fails, check that your proxy preserves `/p2p/` paths and WebSocket upgrades. On Workers, check D1 initialization and Durable Object bindings.
+- If pairing works but a direct connection fails, check the advertised addresses, protocols and firewall for [discovery and relay nodes](/docs/self-hosting/probe). WebSocket relay can still provide a fallback.
+
+[Revoke access](/docs/guides/devices) · [Back up and upgrade](/docs/self-hosting/operations)

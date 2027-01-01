@@ -11,6 +11,43 @@ import (
 
 const visualFixture = `<button style="position:fixed;inset:0;width:100%;height:100%" onclick="window.openai.setWidgetState({n:(window.openai.widgetState?.n || 0)+1,w:innerWidth,h:innerHeight})">采一株薄荷</button>`
 
+func TestInlineVisualizationKeepsChatPosition(t *testing.T) {
+	gate := make(chan struct{})
+	f := &downloadFixture{demoAPI: newDemoAPI(), data: []byte(visualFixture), gate: gate}
+	a := f.attachment()
+	a["source"], a["kind"], a["inline"] = "/fixture/chat.html", "visualization", true
+	msg := Message{ID: "visual", Role: "assistant", Text: "Preview\n\nvisualize{\"path\":\"/fixture/chat.html\"}\n\nDone", Attachments: []Object{a}}
+	opts := []nsgotest.Option{nsgotest.Size(393, 800)}
+	if nsgotest.Target() == "" {
+		opts = append(opts, nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}))
+	}
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = workspaceLayoutFixture(cx)
+		s.api = f
+		s.messageRows = []Message{{ID: "history", Role: "assistant", Text: strings.Repeat("History\n\n", 32)}, msg}
+		return s.workspaceView(cx)
+	}, opts...)
+	app.WaitFor("id:visualization-loading", 4*time.Second)
+	app.Settle()
+	loading := app.FindMounted("id:inline-visualization").Bounds()
+	close(gate)
+	app.WaitFor("id:visualization-webview", 4*time.Second)
+	app.Settle()
+	if ready := app.FindMounted("id:inline-visualization").Bounds(); ready != loading {
+		t.Fatalf("loading a prototype moved the chat: %v -> %v", loading, ready)
+	}
+	id := app.FindMounted("id:visualization-webview").ID
+	app.Post(func() {
+		s.messageRows = append([]Message(nil), s.messageRows...)
+		s.changed()
+	})
+	app.Settle()
+	if app.FindMounted("id:visualization-webview").ID != id {
+		t.Fatal("refreshing the chat replaced an unchanged preview")
+	}
+}
+
 func TestMessageVisualizationInNativeWebView(t *testing.T) {
 	f := &downloadFixture{demoAPI: newDemoAPI(), data: []byte(visualFixture)}
 	a := f.attachment()

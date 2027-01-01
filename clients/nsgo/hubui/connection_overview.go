@@ -46,6 +46,7 @@ func (s *State) connectionNotice(l locales.Messages, id string, a *connectAttemp
 	}
 	raw := strings.ToLower(a.err)
 	var n connectionNotice
+	locked := presence == "online" && s.connectionRelayPolicy(id, a) == "locked"
 	switch {
 	case strings.Contains(raw, "device_limit") || strings.Contains(raw, "远程访问受限"):
 		n.title, n.hint = l.HostingLimited(), l.HostingWaiting()
@@ -69,11 +70,14 @@ func (s *State) connectionNotice(l locales.Messages, id string, a *connectAttemp
 		n.title, n.hint = l.ConnErrSignalFailedTitle(), l.ConnErrSignalFailedDesc()
 	case a.mode != nil && a.mode.RelayOnly():
 		n.title, n.hint = l.ConnErrRelayFailedTitle(), l.ConnErrRelayFailedDesc()
+		if locked && a.relayAccess == "locked" {
+			n.hint, n.offer = l.PairedRelayRequired(), true
+		}
 	case a.stage == "verify" || a.stage == "handshake" || strings.Contains(raw, "配对验证失败") || strings.Contains(raw, "握手失败") || strings.Contains(raw, "handshake failed"):
 		n.title, n.hint = l.ConnErrVerifyFailedTitle(), l.ConnErrVerifyFailedDesc()
 	case a.directAttempted && !strings.Contains(raw, "connection lost") && !strings.Contains(raw, "连接已断开") && !strings.Contains(raw, "network is unreachable"):
 		n.title, n.hint = l.ConnErrNoRelayPermTitle(), l.ConnErrNoRelayPermDesc()
-		if id != "" && presence == "online" && s.relayPolicy(id) == "locked" {
+		if locked {
 			n.hint, n.offer = l.RelayBenefit(), true
 		}
 	default:
@@ -84,7 +88,7 @@ func (s *State) connectionNotice(l locales.Messages, id string, a *connectAttemp
 
 func (s *State) connectionHeader(cx *core.Scope, id string, local bool, status func() string, ready func() bool, panelID string, close func()) core.Node {
 	l := locales.For(cx)
-	name := dynamicText(cx, func() string {
+	name := func() string {
 		s.read()
 		if local {
 			return s.localDeviceName(cx)
@@ -93,9 +97,7 @@ func (s *State) connectionHeader(cx *core.Scope, id string, local bool, status f
 			return deviceName(d)
 		}
 		return l.NetworkDevice()
-	}, 17, false)
-	name.TestID, name.Role, name.MaxLines = "connection-device-name", core.RoleHeader, 2
-	name.Style.FontWeight = core.FontWeightSemibold
+	}
 	state := singleLine(cx, status, 13, true)
 	state.TestID, state.Role = "network-state-device", core.RoleStatus
 	dot := core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4}, StyleFunc: func() core.Style {
@@ -117,6 +119,13 @@ func (s *State) connectionHeader(cx *core.Scope, id string, local bool, status f
 	target := choose(local, "local", id)
 	icon := s.hostGlyph(cx, target, 22)
 	icon.TestID = "connection-device-icon"
+	return deviceDialogHeader(cx, panelID, icon, name, details, close)
+}
+
+func deviceDialogHeader(cx *core.Scope, panelID string, icon core.Node, deviceName func() string, details core.Node, close func()) core.Node {
+	name := dynamicText(cx, deviceName, 17, false)
+	name.TestID, name.Role, name.MaxLines = panelID+"-device-name", core.RoleHeader, 2
+	name.Style.FontWeight = core.FontWeightSemibold
 	nodes := []core.Node{
 		core.View{Style: core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 13, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.Shrink(0)}, StyleFunc: func() core.Style { return core.Style{Background: palette(cx).muted} }, Children: []core.Node{icon}},
 		core.View{Style: fill, Children: []core.Node{name, details}},
@@ -124,7 +133,7 @@ func (s *State) connectionHeader(cx *core.Scope, id string, local bool, status f
 	if !ui.Touch(cx) {
 		nodes = append(nodes, dialogCloseButton(cx, panelID+"-close", close))
 	}
-	return core.View{TestID: "connection-device-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexShrink: core.Shrink(0)}, Children: nodes}
+	return core.View{TestID: panelID + "-close-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexShrink: core.Shrink(0)}, Children: nodes}
 }
 
 func connectionMessage(cx *core.Scope, loading bool, notice func() connectionNotice) core.Node {

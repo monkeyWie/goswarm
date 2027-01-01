@@ -11,37 +11,11 @@
 .console-loading[hidden] {
   display: none;
 }
-.console-loading-content {
-  text-align: center;
-}
-#boot-phase {
-  margin: 0;
-  line-height: 1.5;
-  padding-inline: 16px;
-}
 #boot-progress {
   --fraction: 0;
 }
 #boot-progress.indeterminate {
   --fraction: 0.5;
-}
-#boot.retrying #boot-phase {
-  opacity: 1;
-}
-#boot-phase {
-  position: absolute;
-  top: calc(50% + var(--mark-size) / 2 + 12px);
-  inset-inline: 0;
-  font-size: 14px;
-  opacity: 0;
-}
-#boot.preparing #boot-phase {
-  animation: show-phase 0.15s 0.5s forwards;
-}
-@keyframes show-phase {
-  to {
-    opacity: 1;
-  }
 }
 #boot.preparing .loading-mark {
   background: currentColor;

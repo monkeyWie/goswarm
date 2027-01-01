@@ -27,6 +27,9 @@ import (
 )
 
 func (s *State) dialogView(cx *core.Scope, kind string) core.Node {
+	if kind == "app-update" {
+		return s.updateDialog(cx)
+	}
 	if kind == featureTourID {
 		return s.featureTour(cx)
 	}
@@ -36,9 +39,23 @@ func (s *State) dialogView(cx *core.Scope, kind string) core.Node {
 	if panel, ok := strings.CutPrefix(kind, "hosting-plans:"); ok {
 		return s.subscriptionsDialog(cx, func() { s.replaceDialog(panel) })
 	}
-	if kind == "connection-plans" {
-		// Keep the device list as the connection panel's own return destination.
-		return s.subscriptionsDialog(cx, func() { s.replaceDialog("connection-status") })
+	if kind == "connection-plans" || kind == "pairing-plans" {
+		initial := kind == "pairing-plans"
+		back := func() { s.replaceDialog(choose(initial, "connecting", "connection-status")) }
+		// Keep the pairing attempt, manual grants and original return layer
+		// intact. All login methods publish linked before dismissing the form.
+		return core.Show{When: func() bool {
+			s.read()
+			return flag(s.accountStatus, "linked")
+		}, Then: func(cx *core.Scope) core.Node {
+			return s.subscriptionPanel(cx, back, initial || s.accountComputer(s.connectionDetailTarget) == nil)
+		}, Else: func(cx *core.Scope) core.Node {
+			return s.accountDialog(cx, func() {
+				if !flag(s.accountStatus, "linked") {
+					back()
+				}
+			})
+		}}
 	}
 	if kind == "queue-edit" && s.queueEditor != nil {
 		return s.queuedEditDialog(cx, s.queueEditor)
@@ -50,7 +67,7 @@ func (s *State) dialogView(cx *core.Scope, kind string) core.Node {
 		return s.profileCreationDialog(cx)
 	}
 	if kind == "account" {
-		return s.accountDialog(cx)
+		return s.accountDialog(cx, s.closeDialog)
 	}
 	if kind == "ports" {
 		return s.portsDialog(cx)
@@ -197,11 +214,11 @@ func (s *State) dialogView(cx *core.Scope, kind string) core.Node {
 		if help.Title == "" {
 			return nil
 		}
-		title = l.CodexConnectGuideTitle()
+		title = l.SessionAccessGuideTitle()
 		for i, step := range help.Steps {
 			children = append(children, label(cx, fmt.Sprintf("%d. %s", i+1, step), 13, false))
 		}
-		children = append(children, label(cx, l.CodexConnectGuideHint(), 12, true))
+		children = append(children, label(cx, l.SessionAccessGuideHint(), 12, true))
 		footer = []core.Node{button(cx, "session-help-done", l.DialogGotIt(), nil, "primary", close)}
 	case kind == "connect":
 		return s.pairingDialog(cx, d, close)
@@ -653,12 +670,18 @@ func (s *State) hostAuthorizationDialog(cx *core.Scope, id string, close func())
 		l := locales.For(cx)
 		terminal := ended.Get()
 		title := choose(terminal, l.HostRequestExpiredTitle(), l.HostRequestAllowTitle())
-		children := []core.Node{controllerIdentity(cx, func() Object { return request })}
+		name := strings.TrimSpace(str(request, "name"))
+		if name == "" {
+			name = l.UnnamedDevice()
+		}
+		header := deviceDialogHeader(cx, "dialog-authorize", identityGlyph(cx, controllerIconKey(request), 22),
+			func() string { return name }, label(cx, title, 13, true), close)
+		var body core.Text
 		var footer []core.Node
 		if terminal {
-			children = append(children, label(cx, l.HostRequestExpiredHint(), 13, true))
+			body = label(cx, l.HostRequestExpiredHint(), 14, true)
 		} else {
-			access := dynamicText(cx, func() string {
+			body = dynamicText(cx, func() string {
 				s.read()
 				l := locales.For(cx)
 				switch {
@@ -669,8 +692,7 @@ func (s *State) hostAuthorizationDialog(cx *core.Scope, id string, close func())
 				default:
 					return l.PairingAgent()
 				}
-			}, 13, false)
-			children = append(children, access, label(cx, l.DeviceFingerprint(str(request, "fingerprint")), 11, true), label(cx, l.HostGrantContinuousHint(), 12, true))
+			}, 14, false)
 			pending := func() bool { return s.actionPending("host-respond:" + id) }
 			respond := func(allow bool) {
 				s.runAction("host-respond:"+id, func(ctx context.Context) (any, error) {
@@ -691,27 +713,33 @@ func (s *State) hostAuthorizationDialog(cx *core.Scope, id string, close func())
 					s.pollLocal()
 				})
 			}
-			footer = append(footer, busyButton(cx, "deny-host-request", l.DialogDeny(), nil, "outline", pending, func() { respond(false) }), busyButton(cx, "approve-host-request", l.DialogAllowConnect(), nil, "primary", pending, func() { respond(true) }))
+			footer = append(footer, busyButton(cx, "deny-host-request", l.DialogDeny(), nil, "outline", pending, func() { respond(false) }), busyButton(cx, "approve-host-request", l.DialogAllow(), nil, "primary", pending, func() { respond(true) }))
 		}
-		return modalDialog(cx, ui.Dialog{TestID: "dialog-authorize", Title: title, Open: func() bool { return true }, OnOpenChange: func(open bool, _ base.Reason) {
+		return modalWithHeader(cx, ui.Dialog{TestID: "dialog-authorize", Label: title, Open: func() bool { return true }, OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				close()
 			}
-		}, Style: core.Style{Width: core.Pt(448), MaxWidth: core.Pct(96)}, Children: children, Footer: footer}, close)
+		}, Style: core.Style{Width: core.Pt(400), MaxWidth: core.Pct(96)}, Children: []core.Node{body}, Footer: footer}, header)
 	})
 }
 func (s *State) imagePreview(cx *core.Scope, close func()) core.Node {
 	count := len(s.preview)
 	index := core.NewMemo(cx, func() int { return s.previewIndex.Get() })
-	move := func(delta int) {
-		s.previewIndex.Set((index.Get() + delta + count) % count)
+	var move func(int)
+	if count > 1 {
+		move = func(delta int) {
+			s.previewIndex.Set((s.previewIndex.GetUntracked() + delta + count) % count)
+		}
 	}
 	full := core.NewSignal(cx, false)
 	touch := s.mobileClient || cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet
 	edgeToEdge := func() bool { return touch && full.Get() }
 	toolsShown := core.NewSignal(cx, false)
 	showTools := func() bool { return !edgeToEdge() || toolsShown.Get() }
-	toggleTools := func() { toolsShown.Set(!toolsShown.GetUntracked()) }
+	var toggleTools func()
+	if touch {
+		toggleTools = func() { toolsShown.Set(!toolsShown.GetUntracked()) }
+	}
 	var currentCamera *camera.State
 	toggleFull := func() {
 		if currentCamera != nil {
@@ -945,8 +973,8 @@ func (s *State) imagePreview(cx *core.Scope, close func()) core.Node {
 		})
 		imageStyle := fill.Merge(core.Style{AlignSelf: core.AlignStretch})
 		var imageView core.Node
-		if touch {
-			imageView = touchPhotoView(cx, img, pixels.Get, full.Get, toggleTools)
+		if touch || count > 1 {
+			imageView = galleryPhotoView(cx, img, pixels.Get, full.Get, toggleTools, move)
 		} else {
 			zoom := &camera.State{}
 			currentCamera = zoom
@@ -955,15 +983,15 @@ func (s *State) imagePreview(cx *core.Scope, close func()) core.Node {
 			}, Content: galleryPhoto(cx, img), MinZoom: .0001, MaxZoom: 16, FitMargin: 1, Style: imageStyle}
 			surface := core.View{Style: imageStyle, OnLayout: func(b core.Bounds) { viewport.Set(b.Size) }, Children: []core.Node{plane}}
 			imageView = surface
-			if cx.Env().Desktop() && !s.mobileClient {
-				copyError := core.NewSignal(cx, "")
-				copyItem := copyImageMenuItem(func() { s.copyImage(a, original.GetUntracked(), copyError) })
-				items := s.attachmentMenuActions(cx, copyItem, canReveal, func() { s.revealAttachment(a) },
-					func() { s.download(a, downloadOrigin(ref)) },
-					func() { s.startDownload(a, downloadOrigin(ref), true) })
-				imageView = ui.ContextMenu{TestID: "preview-image-menu", Style: imageStyle,
-					Trigger: core.View{Style: imageStyle, Children: []core.Node{surface, imageCopyErrorIndicator(cx, copyError)}}, Children: items}
-			}
+		}
+		if !touch && cx.Env().Desktop() {
+			copyError := core.NewSignal(cx, "")
+			copyItem := copyImageMenuItem(func() { s.copyImage(a, original.GetUntracked(), copyError) })
+			items := s.attachmentMenuActions(cx, copyItem, canReveal, func() { s.revealAttachment(a) },
+				func() { s.download(a, downloadOrigin(ref)) },
+				func() { s.startDownload(a, downloadOrigin(ref), true) })
+			imageView = ui.ContextMenu{TestID: "preview-image-menu", Style: imageStyle,
+				Trigger: core.View{Style: imageStyle, Children: []core.Node{imageView, imageCopyErrorIndicator(cx, copyError)}}, Children: items}
 		}
 		return core.View{Style: imageStyle, Children: []core.Node{imageView, status}}
 	})
@@ -992,7 +1020,7 @@ func (s *State) imagePreview(cx *core.Scope, close func()) core.Node {
 					Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Edges{Left: inset.Left + 6, Right: inset.Right + 6}}
 			}, Children: []core.Node{arrow(cx, -1, true), arrow(cx, 1, true)}}
 		}}
-		gallery = core.View{Style: fill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}),
+		gallery = core.View{TestID: "preview-gallery", Style: fill.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), OnWheel: galleryWheel(cx, move),
 			Children: []core.Node{inlineArrow(-1), content, inlineArrow(1), navigation}}
 	}
 	var hint core.Node

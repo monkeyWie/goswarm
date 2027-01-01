@@ -385,12 +385,17 @@ func TestManageCacheScopes(t *testing.T) {
 	app.Back()
 	app.Post(func() { s.cx.Post(func() { s.openSettings("general") }) })
 	app.WaitFor("id:settings-clear-cache", time.Second)
+	app.WaitFor("text:12.5 MB", time.Second)
 	app.Press("id:settings-clear-cache")
 	app.Find("text:清除所有设备的缓存？")
 	app.Press("id:confirm-clear-cache")
 	// The settings row remains mounted underneath the asynchronous confirmation.
 	app.WaitForGone("id:confirm-clear-cache", time.Second)
 	app.WaitFor("id:settings-clear-cache", time.Second)
+	app.WaitFor("text:暂无缓存", time.Second)
+	if !app.Find("id:settings-clear-cache").Props.Disabled {
+		t.Fatal("Clear still enabled for empty cache")
+	}
 	if len(api.cleared) != 1 || <-api.cleared != "" {
 		t.Fatal("global cache management did not clear all partitions")
 	}

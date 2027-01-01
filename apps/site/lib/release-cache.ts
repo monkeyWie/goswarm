@@ -1,12 +1,14 @@
+import { handleUpdateMirror, publicDownloads } from "./update-mirror";
 import type { D1Database, ExecutionContext } from "@cloudflare/workers-types";
 import {
   parseReleases,
   releaseRepository,
+  serverPlatforms,
   type ReleaseCatalog,
   type ReleaseVersion,
 } from "./releases";
 
-const key = "github-releases-with-hosting:" + releaseRepository;
+const key = "github-release-packages:" + releaseRepository;
 const refreshSeconds = 60 * 60;
 export interface ReleaseRow {
   body: string | null;
@@ -186,10 +188,17 @@ export class ReleaseService {
     return this.catalog(row, now);
   }
   private catalog(row: ReleaseRow, now: number): ReleaseCatalog {
+    const release: ReleaseVersion | null = row.body
+      ? JSON.parse(row.body)
+      : null;
+    // Persisted snapshots can outlive the set of supported downloads.
+    if (release) {
+      release.hostingAssets = release.hostingAssets.filter((asset) =>
+        serverPlatforms.includes(asset.platform),
+      );
+    }
     return {
-      release: row.body
-        ? (JSON.parse(row.body) as ReleaseVersion | null)
-        : null,
+      release,
       checkedAt: row.checked_at
         ? new Date(row.checked_at * 1000).toISOString()
         : null,
@@ -201,6 +210,7 @@ export class ReleaseService {
 export interface ReleaseEnv {
   DB: D1Database;
   GITHUB_RELEASE_TOKEN?: string;
+  RELEASES?: R2Bucket;
 }
 // DB bindings may have a new wrapper per request. One fixed catalogue per Worker
 // isolate, plus the D1 lease, coalesces requests within and across data centres.
@@ -215,17 +225,22 @@ export function getReleaseCatalog(
     undefined,
     env.GITHUB_RELEASE_TOKEN,
   );
-  return service.get(waitUntil);
+  const downloads = (catalog: ReleaseCatalog) =>
+    publicDownloads(catalog, env.RELEASES);
+  return service.get((task) => waitUntil(task.then(downloads))).then(downloads);
 }
 export async function handleReleaseCatalog(
   request: Request,
   env: ReleaseEnv,
   ctx: ExecutionContext,
 ): Promise<Response | null> {
-  if (new URL(request.url).pathname !== "/api/releases") return null;
+  if (new URL(request.url).pathname !== "/api/releases")
+    return handleUpdateMirror(request, env.RELEASES, ctx);
   if (request.method !== "GET" && request.method !== "HEAD")
     return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-  const cacheKey = new Request(new URL("/api/releases", request.url));
+  const cacheURL = new URL("/api/releases", request.url);
+  cacheURL.searchParams.set("catalog", key + ":clients-and-servers");
+  const cacheKey = new Request(cacheURL);
   const edge =
     typeof caches !== "undefined"
       ? (caches as CacheStorage & { default?: Cache }).default

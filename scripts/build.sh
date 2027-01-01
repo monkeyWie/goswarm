@@ -11,9 +11,27 @@ build_goswarm_client() {
   fi
   hubui=github.com/monkeyWie/goswarm/clients/nsgo/hubui
   flags="-X=$hubui.socialLoginProviders=$nsgo_social"
+  if [ "${GOSWARM_UPDATE_PREVIEW:-}" = true ]; then
+    flags="$flags -X=$hubui.updatePreviewBuild=true"
+  fi
   if [ "${GOSWARM_SITE_CONSOLE:-}" = true ]; then
     flags="$flags -X=$hubui.siteConsole=true"
   fi
+  # NSGo 0.8 leaves the Mac app unsigned by default. Preserve ad hoc signing
+  # for our DMG without overriding an explicit identity or mobile profile.
+  case "${exec_target:-macos}" in
+    *macos*)
+      ad_hoc=true
+      for argument in "$@"; do
+        case "$argument" in
+          -sign|-sign=*|--sign|--sign=*|-profile|-profile=*|--profile|--profile=*) ad_hoc=false ;;
+        esac
+      done
+      if [ "$ad_hoc" = true ]; then
+        set -- "$@" -sign -
+      fi
+      ;;
+  esac
   go tool nsgo build "$@" -ldflags "$flags"
 }
 

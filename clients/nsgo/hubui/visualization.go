@@ -111,6 +111,7 @@ func (s *State) inlineVisualization(cx *core.Scope, get func() Message, path, ti
 				failed := core.NewSignal(cx, false)
 				desktop := core.NewSignal(s.cx, !isMobile(cx) && cx.Env().Desktop() && wide())
 				load := func() {
+					preview.Set(nil)
 					failed.Set(false)
 					go func() {
 						b, e := s.attachmentBytes(ctx, target, providerID, session, Object{"id": a.id, "sha256": a.digest, "size": a.size, "state": a.state, "kind": "visualization"}, false)
@@ -127,7 +128,20 @@ func (s *State) inlineVisualization(cx *core.Scope, get func() Message, path, ti
 					}()
 				}
 				load()
-				return core.Dynamic(func(cx *core.Scope) core.Node {
+				// The end-aligned list measures the row before the attachment arrives.
+				// Reserve the same toolbar and viewport through loading and retries.
+				ref := &core.Ref{}
+				actions := core.Dynamic(func(cx *core.Scope) core.Node {
+					v := preview.Get()
+					if failed.Get() || v == nil {
+						return nil
+					}
+					open := func() { s.displayPreview(servicePreview{visual: v}) }
+					return core.Group{v.layoutControl(cx, "switch-visualization-layout"), s.previewSnapshotButton(cx, "snapshot-visualization", ref, true, nil), visualAction(cx, "expand-visualization", msg.ExpandVisualization(), lucide.Maximize2, open)}
+				})
+				header := row(glyph(cx, lucide.PanelsTopLeft, 14), singleLine(cx, func() string { return title }, 12, true), spacer(), actions).(core.View)
+				header.Style.MinHeight = core.Pt(choose(cx.Env().Desktop(), core.Points(30), core.Points(44)))
+				content := core.Dynamic(func(cx *core.Scope) core.Node {
 					if failed.Get() {
 						return row(label(cx, msg.VisualizationUnavailable(), 13, true), button(cx, "retry-visualization", msg.PreviewRetry(), lucide.RotateCcw, "ghost", load))
 					}
@@ -135,17 +149,17 @@ func (s *State) inlineVisualization(cx *core.Scope, get func() Message, path, ti
 					if v == nil {
 						return actionSpinner(cx, "visualization-loading", msg.PreviewLoading(), false, 16)
 					}
-					open := func() { s.displayPreview(servicePreview{visual: v}) }
-					ref := &core.Ref{}
-					header := row(glyph(cx, lucide.PanelsTopLeft, 14), singleLine(cx, func() string { return title }, 12, true), spacer(),
-						v.layoutControl(cx, "switch-visualization-layout"), s.previewSnapshotButton(cx, "snapshot-visualization", ref, true, nil), visualAction(cx, "expand-visualization", msg.ExpandVisualization(), lucide.Maximize2, open))
-					return core.View{Style: core.Style{Width: core.Pct(100), MinWidth: core.Pt(0), AlignSelf: core.AlignCenter, Gap: 4}, StyleFunc: func() core.Style {
-						if !v.desktop.Get() {
-							return core.Style{MaxWidth: core.Pt(360)}
-						}
-						return core.Style{}
-					}, Children: []core.Node{header, v.webView(cx, ref, false, nil, func(error) { failed.Set(true) })}}
+					return v.webView(cx, ref, false, inlinePreviewLoaded(cx), func(error) { failed.Set(true) })
 				})
+				viewport := core.View{Style: core.Style{Width: core.Pct(100), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: func() core.Style {
+					return core.Style{AspectRatio: choose(desktop.Get(), float32(1024.0/640.0), float32(360.0/640.0))}
+				}, Children: []core.Node{content}}
+				return core.View{Style: core.Style{Width: core.Pct(100), MinWidth: core.Pt(0), AlignSelf: core.AlignCenter, Gap: 4}, StyleFunc: func() core.Style {
+					if !desktop.Get() {
+						return core.Style{MaxWidth: core.Pt(360)}
+					}
+					return core.Style{}
+				}, Children: []core.Node{header, viewport}}
 			})
 		}),
 	}}
@@ -186,12 +200,7 @@ func (v *visualizationPreview) webView(cx *core.Scope, ref *core.Ref, expanded b
 		syncLayout := func() { ref.PostMessage(choose(v.desktop.Get(), "viewport:desktop", "viewport:phone")) }
 		cx.Effect(syncLayout)
 		return core.WebView{Ref: ref, TestID: choose(expanded, "expanded-visualization-webview", "visualization-webview"), Label: v.title, Incognito: true, Source: core.WebHTML(v.page, ""),
-			StyleFunc: func() core.Style {
-				if expanded {
-					return fill
-				}
-				return core.Style{Width: core.Pct(100), AspectRatio: choose(v.desktop.Get(), float32(1024.0/640.0), float32(360.0/640.0))}
-			},
+			Style: fill.Merge(core.Style{Width: core.Pct(100)}),
 			OnLoad: func(core.WebNavigation) {
 				if onLoad != nil {
 					onLoad()

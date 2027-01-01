@@ -393,7 +393,7 @@ func (s *Server) startChild(ctx context.Context, opts delegation.RunOptions, opt
 	}
 	var t task
 	if id == "" {
-		if !s.canReserveLocked(map[string]int{target: 1}) {
+		if !s.canReserveLocked(1) {
 			s.mu.Unlock()
 			return response{Error: "Agent Swarm task limit reached."}
 		}

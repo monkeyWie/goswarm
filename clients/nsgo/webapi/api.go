@@ -91,6 +91,7 @@ func (a *API) list() (any, error) {
 			r["path"] = c.Path()
 			r["connected"] = c.Connected()
 			features := c.HostFeatures()
+			r["tokenUsage"] = features.TokenUsage
 			r["terminal"], r["terminalProfiles"], r["delegationEnabled"] = features.Terminal, features.TerminalProfiles, features.Delegation
 			r["network"] = c.Metrics()
 		}

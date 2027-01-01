@@ -99,12 +99,17 @@ func TestAllEnvironmentsLoadWithoutSelectionAndKeepRoutes(t *testing.T) {
 	f.remoteOffline.Store(false)
 	app.WaitUntil(4*time.Second, func() bool { return app.Find("id:connection-status-remote").Props.Label == "连接正常" })
 	app.Press("id:new-session")
+	app.WaitFor("id:home-input", time.Second)
+	app.Type("id:home-input", "first local message")
+	openHomeProjectPicker(t, app)
 	app.Press("id:" + (deviceProjectKey{"local", sessionProjectKey(Object{"projectKey": "git:fixture:."})}).rowID())
 	app.WaitUntil(time.Second, func() bool { return !app.Exists("id:dialog-create") && !app.Find("id:chat-input").Props.Disabled })
 	if len(f.routes) > 0 {
 		t.Fatal("opened native session before first send")
 	}
-	app.Type("id:chat-input", "first local message")
+	if app.Find("id:chat-input").Text != "first local message" {
+		t.Fatal("selecting a project lost the home prompt")
+	}
 	app.Press("id:send-message")
 	app.WaitUntil(time.Second, func() bool { return len(f.routes) > 0 })
 	if got := <-f.routes; got != "local/codex-app" {

@@ -76,6 +76,23 @@ type QuotaJob struct {
 	recheck        bool
 }
 
+const (
+	quotaRetryInterval = 60 // Unix seconds
+	quotaRetries       = 10
+)
+
+func (j QuotaJob) deadline() int64 { return j.ResetsAt + quotaRetries*quotaRetryInterval }
+
+// Anchor retries to the reset, skipping missed slots instead of replaying
+// a burst after sleep or adding the duration of each provider call.
+func (j QuotaJob) nextRetry(now int64) (int64, bool) {
+	if j.Attempts >= quotaRetries || now >= j.deadline() {
+		return 0, false
+	}
+	slot := max(int64(j.Attempts)+1, (now-j.ResetsAt)/quotaRetryInterval+1)
+	return j.ResetsAt + slot*quotaRetryInterval, true
+}
+
 type QuotaDue struct {
 	Command, Provider, Session string
 	Next                       int64
@@ -334,6 +351,8 @@ func (d *Dispatcher) RunQuota(ctx context.Context) {
 	}
 	active := map[mutationKey]bool{}
 	done := make(chan mutationKey, 4)
+	var observers sync.WaitGroup
+	defer observers.Wait()
 	defer func() {
 		for len(active) > 0 {
 			delete(active, <-done)
@@ -362,7 +381,7 @@ func (d *Dispatcher) RunQuota(ctx context.Context) {
 					}
 					active[key] = true
 					go func() {
-						if err := d.runScheduledSend(ctx, row.Command); err != nil {
+						if err := d.runScheduledSend(ctx, row.Command, &observers); err != nil {
 							// Avoid a hot loop if local storage is unavailable.
 							select {
 							case <-ctx.Done():
@@ -428,9 +447,8 @@ func quotaSessionIdle(ctx context.Context, p provider.Provider, history provider
 	return ok && len(history.Turns) > 0 && checker.ScheduledSessionReady(ctx, history)
 }
 
-// The waiting -> sending transition is the durable no-replay boundary. It
-// happens after acquiring the session queue, so cancellation can still win
-// while a quota check or a previous session mutation is in flight.
+// Claim only after acquiring the session queue. Cancellation can still win
+// during account discovery or a previous session mutation.
 func (d *Dispatcher) beginScheduledSend(ctx context.Context, job *QuotaJob) error {
 	if err := d.checkQuotaGrant(ctx, job); err != nil {
 		return err
@@ -453,7 +471,7 @@ func (d *Dispatcher) beginScheduledSend(ctx context.Context, job *QuotaJob) erro
 	return nil
 }
 
-func (d *Dispatcher) runScheduledSend(life context.Context, command string) error {
+func (d *Dispatcher) runScheduledSend(life context.Context, command string, observers *sync.WaitGroup) error {
 	store := d.quota.store
 	job, err := store.LoadQuota(life, command)
 	if err != nil {
@@ -465,16 +483,23 @@ func (d *Dispatcher) runScheduledSend(life context.Context, command string) erro
 			from = "sending"
 		}
 		err := store.UpdateQuota(life, command, from, to, next)
-		if err == nil && to != "waiting" {
+		if err == nil && from != to {
 			d.quota.changed(job.Provider, job.Session)
+			if to == "waiting" {
+				d.quota.notify()
+			}
 		}
 		return err
 	}
 	retry := func() error {
-		if job.Attempts >= 5 {
+		next, ok := job.nextRetry(time.Now().Unix())
+		if !ok {
 			return update("failed", 0)
 		}
-		return update("waiting", time.Now().Unix()+60)
+		return update("waiting", next)
+	}
+	if time.Now().Unix() > job.deadline() {
+		return update("failed", 0)
 	}
 	p := d.Providers[job.Provider]
 	if p == nil || d.ProviderEnabled != nil && !d.ProviderEnabled(job.Provider) {
@@ -508,20 +533,22 @@ func (d *Dispatcher) runScheduledSend(life context.Context, command string) erro
 	if !status.Capabilities.Send || !status.Capabilities.Usage {
 		return update("failed", 0)
 	}
-	usage, err := reader.Usage(read, provider.UsageRequest{ForSend: true})
+	// The vendor's usage meter can lag the actual reset. Verify only that
+	// the reservation still belongs to the current billing identity.
+	usage, err := reader.Usage(read, provider.UsageRequest{Identify: true, VerifyAccount: true})
 	if err != nil || read.Err() != nil {
 		return retry()
 	}
-	quota := usage.Quota(job.Send.Model)
-	if quota.AccountKey != "" && quota.AccountKey != job.AccountKey {
-		return update("failed", 0)
-	}
-	if !quota.Known || quota.AccountKey == "" || quota.Exhausted {
+	if usage.AccountKey == "" || usage.Issue != "" {
 		return retry()
+	}
+	if _, ok := usage.SubscriptionModel(job.Send.Model); !ok || usage.AccountKey != job.AccountKey {
+		return update("failed", 0)
 	}
 	r := job.Send
 	r.scheduled = &job
-	send, stop := context.WithTimeout(ctx, sessionActionTimeout)
+	var submission provider.ScheduledSubmission
+	send, stop := context.WithTimeout(provider.WithScheduledSubmission(ctx, &submission), sessionActionTimeout)
 	defer stop()
 	result := d.HandleRequest(send, r)
 	switch {
@@ -530,10 +557,90 @@ func (d *Dispatcher) runScheduledSend(life context.Context, command string) erro
 	case !job.started:
 		return update("failed", 0)
 	case result.Error == "":
+		if submission.Log != nil && (submission.TurnID != "" || submission.ClientID != "") {
+			// One observer per claimed row, bounded by the reservation limit.
+			// Release the mutation queue and scheduler slot while the agent starts.
+			observers.Go(func() {
+				observe, cancel := context.WithDeadline(ctx, time.Unix(job.deadline(), 0).Add(sessionActionTimeout))
+				defer cancel()
+				if scheduledRefusal(observe, p, job.Session, submission) {
+					_ = retry()
+				} else {
+					_ = update("", 0)
+				}
+			})
+			return nil
+		}
 		return update("", 0)
 	case result.Code == WriteOutcomeUnknown || strings.HasPrefix(result.Error, "outcomeUnknown:") || send.Err() != nil:
 		return update("uncertain", 0)
+	case quotaRefusal(result.Code):
+		return retry()
 	default:
 		return update("failed", 0)
 	}
+}
+
+func quotaRefusal(code string) bool {
+	return code == provider.UsageLimitExceeded || code == provider.RateLimitExceeded
+}
+
+// Some executors acknowledge turn creation before the model accepts input.
+// Observe startup outside the session lock. A missed event, normal progress
+// or an unrelated turn cannot authorize a second submission.
+func scheduledRefusal(ctx context.Context, p provider.Provider, session string, s provider.ScheduledSubmission) bool {
+	for ctx.Err() == nil {
+		batch, err := s.Log.Watch(ctx, session, s.Epoch, s.After)
+		if err != nil || batch.Reset {
+			return false
+		}
+		s.After = batch.Cursor
+		for _, e := range batch.Events {
+			if e.TurnID == "" || s.TurnID != "" && e.TurnID != s.TurnID {
+				continue
+			}
+			switch e.Kind {
+			case "approval", "text", "reasoning":
+				return false
+			case "item":
+				if e.Item != nil && e.Item.Role != "user" && e.Item.Type != "error" {
+					return false
+				}
+			case "turn":
+				if e.Status == "inProgress" {
+					continue
+				}
+				if e.Status != "failed" || !quotaRefusal(e.FailureCode) {
+					return false
+				}
+				return confirmedQuotaRefusal(ctx, p, session, s.ClientID, e)
+			}
+		}
+	}
+	return false
+}
+
+// Require the complete failed turn and its original user input. Never infer
+// ownership from matching text or event timing.
+func confirmedQuotaRefusal(ctx context.Context, p provider.Provider, session, clientID string, event provider.StreamEvent) bool {
+	read, cancel := context.WithTimeout(ctx, sessionActionTimeout)
+	defer cancel()
+	h, err := p.Transcript(provider.WithHistoryItems(provider.WithRecentTurns(read, 1), 3), session, "")
+	if err != nil || h.Session.ID != session || h.PartialTurn != "" || len(h.Turns) == 0 {
+		return false
+	}
+	t := h.Turns[len(h.Turns)-1]
+	if t.ID != event.TurnID || t.Status != "failed" || t.FailureCode != event.FailureCode || len(t.Items) == 0 {
+		return false
+	}
+	input := t.Items[0]
+	if input.Role != "user" || input.Type != "userMessage" || clientID != "" && input.ClientMessageID != clientID {
+		return false
+	}
+	for _, item := range t.Items[1:] {
+		if item.Role != "system" || item.Type != "error" {
+			return false
+		}
+	}
+	return true
 }

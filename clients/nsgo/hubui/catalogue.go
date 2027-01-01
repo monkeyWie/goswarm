@@ -95,6 +95,7 @@ func (s *State) reconcileEnvironments() {
 		if !known[id] {
 			s.cancelTargetCatalogue(id)
 			delete(s.catalogues, id)
+			s.cx.Storage().RemoveItem(tokenStoreKey(id))
 			delete(s.workspaces, id)
 			s.draftModels.forget(id)
 		}

@@ -27,23 +27,21 @@ func (a *zcodeDesktopAuth) authorized() bool {
 	ctx := context.Background()
 	for _, family := range []string{"zai", "bigmodel"} {
 		token, err := a.token.loginToken(ctx, family)
-		if err != nil || token == "" {
+		if err != nil || token == "" || zcodeLoginExpired(token) {
 			continue
 		}
-		if !zcodeLoginExpired(token) {
+		a.token.mu.Lock()
+		session := a.token.sessions[family]
+		rejected := session != nil && session.loginRejected && session.login == zcodeFingerprint(token)
+		a.token.mu.Unlock()
+		if !rejected {
 			return true
-		}
-		if family == "zai" {
-			login, err := a.token.savedBusiness(ctx, token)
-			if err == nil && login.Token != "" {
-				return true
-			}
 		}
 	}
 	return false
 }
 
-// An expiry claim can rule out a stale grant. Opaque tokens are checked by the service.
+// An expiry claim can rule out a stale login. Opaque tokens are checked by the service.
 func zcodeLoginExpired(token string) bool {
 	token = strings.TrimSpace(token)
 	if len(token) >= 7 && strings.EqualFold(token[:7], "bearer ") {
@@ -102,7 +100,7 @@ func (p *Provider) runLogin(attempt *zcodeLoginAttempt) {
 	ctx, cancel := context.WithTimeout(p.life, 5*time.Minute)
 	defer cancel()
 	store := p.zcodeLogin.store
-	priorGrant, _ := p.zcodeLogin.token.loginToken(ctx, "zai")
+	priorLogin, _ := p.zcodeLogin.token.loginToken(ctx, "zai")
 	dir := filepath.Dir(store.path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return
@@ -153,10 +151,11 @@ func (p *Provider) runLogin(attempt *zcodeLoginAttempt) {
 		cancel()
 	}
 	exitErr := cmd.Wait()
-	grant, grantErr := p.zcodeLogin.token.loginToken(ctx, "zai")
-	// The CLI commits the login before patching its default model. An error in
-	// that later step must not discard a newly granted, usable login.
-	if exitErr != nil && (grantErr != nil || grant == "" || grant == priorGrant || zcodeLoginExpired(grant)) {
+	// The CLI exchanges the browser grant, verifies the plan, and saves the
+	// business token before patching the default model. Exchanging that token
+	// again as a browser grant fails even after a successful login.
+	login, loginErr := p.zcodeLogin.token.loginToken(ctx, "zai")
+	if exitErr != nil && (loginErr != nil || login == "" || login == priorLogin || zcodeLoginExpired(login)) {
 		outcome = zcodeLoginFailureState(diagnostic, ctx.Err())
 		return
 	}
@@ -167,14 +166,7 @@ func (p *Provider) runLogin(attempt *zcodeLoginAttempt) {
 	p.loginState = "saving"
 	p.mu.Unlock()
 	outcome = "storageFailed"
-	if grantErr != nil || grant == "" || zcodeLoginExpired(grant) {
-		return
-	}
-	if _, err := p.zcodeLogin.token.businessLogin(ctx, grant); err != nil {
-		var credentialErr *zcodeAuthError
-		if !errors.As(err, &credentialErr) {
-			outcome = "planFailed"
-		}
+	if loginErr != nil || login == "" || zcodeLoginExpired(login) {
 		return
 	}
 	outcome = ""

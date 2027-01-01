@@ -118,10 +118,10 @@ func (c *Client) verifyCandidate(ctx context.Context, opts Options, allowRelay b
 		return nil, fmt.Errorf("配对握手失败: %w", err)
 	}
 	qroute.Note(ctx, "handshake", "handshake", "端到端加密握手完成", "已验证设备配对密钥", "success")
-	message := "正在尝试 P2P 直连；暂无可用的备用中继通道"
+	message := "正在验证 P2P 直连"
 	hasRelay := allowRelay
 	if hasRelay {
-		message = "优先尝试 P2P 直连，必要时自动使用中继"
+		message = "正在验证可用连接"
 	}
 	if opts.RelayOnly {
 		if !hasRelay {

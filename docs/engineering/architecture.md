@@ -65,8 +65,10 @@ a draft on visibility changes. Existing bounded read/retry policies still apply
 in the background. Quitting the application cancels its owned work; visibility
 does not keep the screen awake or override OS background limits.
 
-The controller serves requests on the first verified path and compares alternatives
-for 30 seconds from that first selection. It then keeps the selected path and
+The controller serves requests on the first verified path. A confirmed LAN
+path ends selection immediately. Otherwise the controller compares end-to-end
+latency across authorized paths for up to 30 seconds using the
+[transport selection rules](../platform/protocol.md). It then keeps the selected path and
 closes other verified peers once their outstanding requests finish. Active use,
 local network-interface changes or a connectivity hint checks the selected peer.
 Two consecutive unanswered checks withdraw it. In automatic mode, a controller
@@ -159,9 +161,9 @@ Each native data directory has one private `goswarm.db`. The embedded host, cont
 
 The [Goswarm Qent storage adapter](../../internal/qentstore/store.go) implements the SDK's [opaque record contract](../../sdk/qent/storage/store.go). It borrows an application database handle. The application schema defines `qent_state`. The native controller keeps up to eight authenticated endpoints per network for the last three networks in a device scope bound to its pairing. Forgetting a device deletes its hints in the same transaction as the device record. Each scope has an independent revision. Conditional inserts and updates detect concurrent writes without replaying them. Qent owns record encoding and identity validation. Goswarm owns the database, table and driver.
 
-Sidebar [message search](../../pkg/appdb/prompt_search.go) runs entirely on the controller. The [controller worker](../../clients/nsgo/hubui/prompt_index.go) receives user row IDs from opened transcript windows and newly committed user rows. It resolves those IDs against local user anchors and indexes them in small batches. Managed history shares the host database on desktop, but unopened pages remain outside the search index. Agent replies, drafts and pending deliveries are excluded. Deleting an anchor removes its document. A changed prompt becomes eligible for indexing when loaded or committed again.
+[Message search](../../pkg/appdb/prompt_search.go) combines host indexes with private controller caches. Managed Providers index committed user rows in the history transaction. The [Codex adapter](../../internal/codex/prompt_index.go) queues confirmed user items from live events and normal transcript reads in a separate host projection. An opened page can repopulate missing documents. Deleting an anchor removes its document. Text edits invalidate the previous document. No startup scan or migration is required. Drafts, pending deliveries, queued inputs and Agent replies stay out of the index.
 
-Search reads only the existing projection within the current device, Agent and project filters. It never requests history, connects to a Provider or triggers a background scan. Each controller can search previously loaded messages from offline devices while their cache remains available. Search pages count matching sessions. The controller reads only the newest matching excerpt and total per session until expansion requests the other matches from SQLite. Order excerpts by turn and item position. Hits use existing navigation landmarks. Contentless FTS5 stores one positional token per lowercased Unicode character with normalized whitespace. Quoted phrases match punctuation and one- or two-character Chinese substrings.
+The [controller](../../clients/nsgo/hubui/prompt_sources.go) scopes requests by device, enabled Agent and filtered session IDs. Connected hosts search their own managed and observed rows. They never forward queries to other devices or return their controller caches. Local SQLite reads run in parallel with bounded encrypted reads. Deduplicate by device, Agent and session, preferring the host's count and latest excerpt. The controller indexes the user messages it loads for offline use. A search reads the index without starting an Agent or fetching history. Selecting a remote match can load a detached history window by provider cursor and stable row ID. It must preserve the local live checkpoint. Contentless FTS5 indexes one positional token per lowercased Unicode character with normalized whitespace, including punctuation and short Chinese phrases.
 
 A controller session is keyed by environment, Provider and source session ID. Turns and individual messages have independent keys and ordinals. Managed Providers own the local canonical rows. Native controllers read those rows and persist their outgoing overlay independently. External Provider and remote histories are projections. Forgetting a device fences its storage scope, and a later explicit pairing gets a new scope. Command receipts bind a request digest to its authenticated owner.
 
@@ -187,6 +189,29 @@ explicit running turn event for the same ID. Reconcile snapshot boundaries and
 replay newer events before merging, so delayed history cannot undo a completion.
 Late item/text deltas alone cannot reopen a terminal turn. Directory activity is
 separate metadata and is not proof that the selected transcript is synchronized.
+
+## Agent token usage
+
+Each execution host runs one cancellable [usage index](../../internal/tokens/index.go).
+It reads metering fields from Codex, Claude Code, Pi and Muse Code JSONL
+histories and the read-only OpenCode database. This includes local work
+started outside Goswarm. Missing usage fields cannot be inferred from text.
+Codex cache hits are separated from input, and reasoning already included
+in output contributes only once.
+
+The host stores accounting events and source checkpoints in its application
+SQLite database. Checkpoint and event writes commit together. An incomplete
+line waits for the next scan. Stable event keys deduplicate copies and
+allow a later cumulative update to replace an earlier observation. Cleanup
+removes old events in bounded batches beyond the 52-week window and a
+two-day timezone margin. Indexing runs independently of Agent execution.
+
+The [controller](../../clients/nsgo/hubui/token_sync.go) supplies local
+calendar boundaries and combines reports from distinct execution databases.
+It replaces changed daily totals and retains the last successful snapshot
+for an offline device. Access denial and device removal discard that
+device's cache. A change of calendar or source epoch starts a new snapshot.
+The same account on two computers can consume tokens on both.
 
 ## Sending after a quota reset
 
@@ -217,8 +242,9 @@ are session-scoped commands on the existing controller connection. The host and
 every currently authorized paired controller can view, edit and cancel waiting
 reservations for that session. Reject unauthenticated or revoked controllers. Each
 remote reservation still records its originating peer and grant, and the
-scheduler checks that original grant, account, model quota and session
-availability before dispatch. An edit atomically replaces the waiting payload,
+scheduler checks that original grant, current account, model billing scope and
+session availability before dispatch. Once the reset arrives, submit directly
+even when utilization is stale, exhausted or unavailable. An edit atomically replaces the waiting payload,
 preview and internal send command only if the previous command still matches.
 This prevents a preflight with the old text from claiming the edited reservation.
 The reservation ID, reset time, retry state and original authorization remain
@@ -231,9 +257,17 @@ an additional resting state only after the scheduler verifies a terminal
 latest turn, no active or delegated work, no write restriction and a clear
 input queue. [Codex](../../internal/codex/README.md#state-and-history-diagnosis)
 also checks the writer before recovering an unloaded or failed thread.
-Waiting work survives
-restart. Transient preflight failures allow five one-minute retries. A durable
-claim precedes the normal send. An ambiguous result is never replayed.
+Waiting work survives restart. Start at the reset, with up to ten retries
+on the following minute boundaries. Skip missed slots and expire waiting work
+after the tenth minute. Retry transient readiness failures and explicit usage
+or rate-limit refusals. Each submitted attempt has a durable claim and its own
+command receipt. Rotate the command atomically on a confirmed refusal.
+
+For executors that acknowledge a turn before model admission, observe the
+local event log outside the session mutation queue. Only retry a failed turn
+with the exact submitted turn ID or echoed client message ID, a complete
+matching history and no execution or reply. Stop on progress or success.
+Never replay ambiguous writes, including a host interruption after acceptance.
 
 ## Provider boundary and session metadata
 
@@ -539,7 +573,7 @@ unique bare IDs resolve across connected devices from the controller cache and
 bounded live probes). Calls from a verified active parent reject self-control,
 delegated-child callers, read-only targets, pending approvals, and permission
 escalation above the caller's live permission ceiling; `session steer` sets
-`strict: true` so Codex IPC refuses to convert an ended turn into a new turn;
+`strict: true` so both Codex execution routes refuse to convert an ended turn into a new turn.
 `session wait` supports `--turn` and `--after` for successor turns; CLI never
 exposes `decide`.
 Run forms with a profile require a verified parent and exact device and Agent
@@ -630,16 +664,18 @@ input digest. Recheck the predecessor at the host on delegated sends carrying
 a turn ID. Unknown submission outcomes permit observation only.
 Handles last 24 hours from submission across restarts. Disabling Agent Swarm
 clears them. Forgetting a device removes its records. The host retains accepted
-sessions. Up to 12 tasks per target can run simultaneously and the listener
-retains up to 256 handles.
+sessions. A controller reserves up to 256 active tasks across all targets, including
+queued work and setup. All 256 may use the same target. A finished task releases
+its execution slot. The listener retains up to 4096 unexpired handles across
+restarts, including completed tasks. Reject new work before evicting live handles.
 
 ### Multi-Agent plans
 
 The parent Agent infers subtasks, their destinations and explicit dependencies.
-Submit `agent plan --child` with 2–12 literal triples in node order, using
+Submit `agent plan --child` with 2–256 literal triples in node order, using
 `DEVICE AGENT WORKSPACE` or `--profile PROFILE_REF WORKSPACE`. The
 [plan parser](../../internal/agentcli/plan.go) accepts a UTF-8 JSON object
-with a required `title` and a `nodes` array on stdin. Limit it to 64 KiB.
+with a required `title` and a `nodes` array on stdin. Limit the plan to 1 MiB and each task to 64 KiB.
 The parent supplies a public, single-line summary of the whole goal in the
 user’s language, up to 60 characters. Preserve this title with the graph
 through restarts and continuations. Each entry needs
@@ -667,7 +703,7 @@ transcripts automatically. Combined task, role and inputs must fit 64 KiB.
 Continuation after the plan settles preserves its node and cannot release
 blocked descendants.
 
-`agent wait --any TASK TASK ...` uses one listener slot for 2–32 distinct
+`agent wait --any TASK TASK ...` uses one listener slot for 2–256 distinct
 handles. Subscribe to lifecycle changes and verify up to four ready
 candidates concurrently. Return a terminal result or approval request
 without stopping sibling tasks. Wait on the remaining handles separately.

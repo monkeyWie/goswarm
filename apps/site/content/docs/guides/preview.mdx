@@ -1,0 +1,22 @@
+---
+title: Web preview and port forwarding
+description: Preview a development site from another computer or phone without exposing its port to the internet.
+---
+
+## Open a development page
+
+1. Start your development server and verify the page on the project computer. For example, open `http://localhost:5173/login`.
+2. Open the project session in the Goswarm app on a [paired phone or another computer](/docs/guides/devices).
+3. Tap the local URL in a message. With automatic forwarding enabled, Goswarm forwards the port and opens a preview. If prompted, verify the host and port before continuing.
+
+Change the sign-in button text on the computer and refresh the preview on your phone. Use a desktop or mobile app for forwarding. The browser console cannot establish this connection.
+
+## Add a port manually
+
+If the chat has no link, open **Port forwarding** and add a port. Enter the development server’s listening port, such as `5173`, as the remote port. Leave the local port blank or choose an unused one.
+
+When finished, stop forwarding in the port list. Closing the page leaves the development server running.
+
+## If the page fails to load
+
+Open the same path on the project computer to check that the server is running. Confirm the selected device and remote port. If the local port is busy, stop the previous forward and choose another local port. For an offline device, [restore the connection](/docs/guides/troubleshooting) first.

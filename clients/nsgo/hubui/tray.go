@@ -86,10 +86,15 @@ func (s *State) trayMenu(show func()) []desktop.MenuItem {
 	}
 	return []desktop.MenuItem{
 		{Label: l.TrayShow(), OnSelect: show},
+		{Label: l.NewSession(), OnSelect: open(func() {
+			s.dialogReturn = ""
+			s.dialog.Set("")
+			s.openNewSession()
+		})},
 		{Separator: true},
-		{Label: l.TrayConnectDevice(), OnSelect: open(func() { s.scanned = nil; s.dialog.Set("connect") })},
-		{Label: l.TrayAgentManagement(), OnSelect: open(func() { s.openSettings("agents") })},
-		{Label: l.TraySettings(), OnSelect: open(func() { s.openSettings("general") })},
+		{Label: l.SettingsConnectDevice(), OnSelect: open(func() { s.scanned = nil; s.dialog.Set("connect") })},
+		{Label: l.SettingsAgentManagement(), OnSelect: open(func() { s.openSettings("agents") })},
+		{Label: l.CommandSettings(), OnSelect: open(func() { s.openSettings("general") })},
 		{Separator: true},
 		{Label: l.TrayQuit(), OnSelect: s.cx.RequestQuit},
 	}

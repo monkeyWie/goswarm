@@ -216,8 +216,109 @@ func TestDevicePanelTracksLocalPairing(t *testing.T) {
 	}
 	app.Post(func() { s.host["connectionId"] = ""; s.changed() })
 	app.WaitUntil(time.Second, func() bool {
-		return !app.Exists("id:pairing-qr") && app.Find("id:panel-copy-device-code").Props.Disabled
+		return app.Exists("id:connection-code-loading") && !app.Exists("id:pairing-qr") && app.Find("id:panel-copy-device-code").Props.Disabled
 	})
+}
+
+func TestDevicePanelFirstRegistration(t *testing.T) {
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = workspaceLayoutFixture(cx)
+		s.host = Object{"network": Object{"state": "disabled"}}
+		s.devices = nil
+		s.setAppearance("dark")
+		s.dialog.Set("devices")
+		return s.workspaceView(cx)
+	}, nsgotest.Size(980, 740), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "zh-CN", Dark: true}))
+	app.WaitFor("id:connection-code-loading", time.Second)
+	app.Find("text:连接码")
+	app.Find("id:connection-code-skeleton")
+	app.Find("id:pairing-qr-skeleton >> id:connection-code-loading")
+	if app.Exists("id:panel-device-code") || app.Exists("id:pairing-qr") || app.Exists("text:二维码暂不可用") {
+		t.Fatal("placeholder exposed premature pairing data")
+	}
+	for _, id := range []string{"panel-copy-device-code", "sidebar-show-qr"} {
+		if !app.Find("id:" + id).Props.Disabled {
+			t.Fatal("premature pairing action", id)
+		}
+	}
+	app.Settle()
+	app.Advance(450 * time.Millisecond)
+	app.Screenshot("connection-code-loading")
+	app.Press("id:device-local")
+	app.WaitFor("id:local-dashboard >> id:connection-code-loading", time.Second)
+	if app.Exists("id:show-qr") || app.Exists("id:copy-device-id") {
+		t.Fatal("management offers an unissued code")
+	}
+	app.Press("id:dialog-local-close")
+	app.WaitFor("id:device-pairing-section", time.Second)
+	list := app.Find("id:device-control-list")
+	top := globalBounds(list).Origin.Y
+	qr := app.Find("id:sidebar-show-qr")
+	box := globalBounds(qr)
+	app.Post(func() { s.host["network"] = Object{"state": "error"}; s.changed() })
+	app.WaitFor("id:connection-code-retrying", time.Second)
+	if app.Exists("id:connection-code-loading") || app.Exists("id:panel-copy-device-code") || app.Find("id:sidebar-show-qr").Props.Busy {
+		t.Fatal("initial progress or copy action left visible between attempts")
+	}
+	app.Post(func() { s.setAppearance("light") })
+	app.Settle()
+	app.Advance(450 * time.Millisecond)
+	app.Screenshot("connection-code-retrying")
+	app.Post(func() { s.host["network"] = Object{"state": "disabled"}; s.changed() })
+	app.WaitFor("id:connection-code-loading", time.Second)
+	app.Post(func() {
+		s.host["connectionId"] = "123456"
+		s.host["qr"] = Object{"connectionId": "123456", "public": "fixture-public", "service": "https://fixture.invalid", "version": 2}
+		s.changed()
+	})
+	app.WaitFor("id:pairing-qr", time.Second)
+	if app.Exists("id:connection-code-loading") || app.Exists("id:connection-code-retrying") || app.Find("id:panel-copy-device-code").Props.Disabled {
+		t.Fatal("code did not replace loading state")
+	}
+	if next := app.Find("id:device-control-list"); next.ID != list.ID || globalBounds(next).Origin.Y != top {
+		t.Fatal("registration moved the control list")
+	}
+	if next := app.Find("id:sidebar-show-qr"); next.ID != qr.ID || globalBounds(next) != box || next.Props.Disabled || app.Exists("id:connection-code-skeleton") || app.Exists("id:pairing-qr-skeleton") {
+		t.Fatal("QR layout or availability changed unexpectedly")
+	}
+	app.Screenshot("connection-code-ready")
+	app.Post(func() { s.host["network"] = Object{"state": "error"}; s.changed() })
+	app.Settle()
+	app.Find("id:pairing-qr")
+}
+
+func TestDevicePanelPendingAtNarrowWidth(t *testing.T) {
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = workspaceLayoutFixture(cx)
+		s.host = Object{"name": "Workstation"}
+		s.devices = nil
+		s.setAppearance("light")
+		s.dialog.Set("devices")
+		return s.workspaceView(cx)
+	}, nsgotest.Size(320, 680), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US"}))
+	app.WaitFor("id:connection-code-loading", time.Second)
+	app.Settle()
+	app.Advance(450 * time.Millisecond)
+	app.Screenshot("connection-code-narrow")
+	qr := app.Find("id:sidebar-show-qr")
+	box := globalBounds(qr)
+	copyBox := globalBounds(app.Find("id:panel-copy-device-code"))
+	if !qr.Props.Busy || copyBox.Origin.X+copyBox.Size.Width > box.Origin.X || box.Origin.X+box.Size.Width > 320 {
+		t.Fatal("pending controls overlap or overflow", copyBox, box)
+	}
+	// Polling must not reset the animation or expose another code's stale QR.
+	ring := app.Find("id:connection-code-loading").ID
+	app.Post(func() {
+		s.host["connectionId"] = "123456"
+		s.host["qr"] = Object{"connectionId": "987654", "public": "fixture-public", "service": "https://fixture.invalid", "version": 2}
+		s.changed()
+	})
+	app.WaitFor("id:panel-device-code", time.Second)
+	if app.Find("id:connection-code-loading").ID != ring || app.Exists("id:pairing-qr") || !app.Find("id:sidebar-show-qr").Props.Disabled || app.Find("id:panel-copy-device-code").Props.Disabled {
+		t.Fatal("code and QR readiness should be independent")
+	}
 }
 
 type homeWorkspaceFixture struct {
@@ -315,6 +416,72 @@ func TestComposerActionAcrossSessions(t *testing.T) {
 		t.Fatal("returning home changed the draft or the action material")
 	}
 	app.Screenshot("composer-action-home-dark")
+}
+
+func TestNewSessionOpensHomeDraftDesktop(t *testing.T) { testNewSessionOpensHomeDraft(t, false) }
+func TestNewSessionOpensHomeDraftPhone(t *testing.T)   { testNewSessionOpensHomeDraft(t, true) }
+
+func testNewSessionOpensHomeDraft(t *testing.T, phone bool) {
+	t.Helper()
+	var s *State
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s = workspaceLayoutFixture(cx)
+		s.api = &draftCatalogueAPI{API: s.api, workspace: "/Users/demo/Projects"}
+		s.setAppearance(choose(phone, "dark", "light"))
+		s.navigation.record(s.selected)
+		return s.workspaceView(cx)
+	}, nsgotest.Size(choose(phone, core.Points(360), 1080), 740), nsgotest.Environment(core.Environment{
+		OS: choose(phone, core.OSAndroid, core.OSMacOS), Idiom: choose(phone, core.IdiomPhone, core.IdiomDesktop), Locale: "zh-CN",
+	}))
+	open := func() {
+		t.Helper()
+		if phone {
+			app.Press("id:mobile-menu")
+			app.WaitFor("id:new-session", time.Second)
+		}
+		app.Press("id:new-session")
+		app.WaitForGone("id:mobile-sidebar", time.Second)
+		app.WaitFor("id:home-input", time.Second)
+		app.Find("id:draft-device")
+		app.Find("id:draft-folder")
+		if app.Exists("id:dialog-create") || app.Exists("id:project-search") || len(s.projectDrafts) != 0 {
+			t.Fatal("global creation opened a picker or allocated a project draft")
+		}
+		if !phone {
+			app.WaitUntil(time.Second, func() bool { return app.Find("id:home-input").Focused })
+		}
+	}
+	app.Type("id:chat-input", "原会话的草稿")
+	open()
+	if app.Find("id:home-input").Text != "" {
+		t.Fatal("new session inherited the previous conversation's text")
+	}
+	app.Type("id:home-input", "先写消息，再选项目")
+	open()
+	app.Advance(350 * time.Millisecond)
+	app.Screenshot("new-session-home-" + choose(phone, "phone-dark", "desktop-light"))
+	if phone {
+		pressWorkspaceBack(t, app)
+	} else {
+		app.Press("id:navigate-back")
+	}
+	app.WaitUntil(2*time.Second, func() bool {
+		return app.Exists("id:chat-input") && app.Find("id:chat-input").Text == "原会话的草稿"
+	})
+	if phone {
+		open()
+	} else {
+		app.Key("mod+alt+n")
+		app.WaitFor("id:home-input", time.Second)
+		app.Key("mod+k")
+		app.WaitFor("id:command-palette", time.Second)
+		app.Type("id:command-palette >> role:textbox", "新建会话")
+		app.Key("enter")
+		app.WaitForGone("id:command-palette", time.Second)
+	}
+	if app.Exists("id:project-search") || app.Find("id:home-input").Text != "先写消息，再选项目" {
+		t.Fatal("revisiting New session lost the independent home draft")
+	}
 }
 
 func TestHomePromptUsesHostWorkspace(t *testing.T) {

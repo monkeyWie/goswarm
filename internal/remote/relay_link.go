@@ -63,8 +63,8 @@ func (l *relayLink) run(ctx context.Context, p Pairing, role, peer string, statu
 				if ctx.Err() != nil {
 					return
 				}
-				qroute.Note(ctx, "relay-ready", "relay", "备用中继通道已就绪", "直连优先，备用通道独立维护", "success")
-				status.set("connected", "信令与备用中继已连接，直连优先")
+				qroute.Note(ctx, "relay-ready", "relay", "备用中继通道已就绪", "加密中继已就绪，可以进行延迟测试。", "success")
+				status.set("connected", "信令与中继已连接")
 				break
 			}
 			qroute.Note(ctx, "relay-ready", "relay", "备用中继暂不可用，继续尝试直连", err.Error(), "warning")

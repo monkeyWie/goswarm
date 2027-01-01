@@ -26,6 +26,7 @@ type Config struct {
 	RemotePreviewEnabled  *bool            `json:"remotePreviewEnabled,omitempty"`
 	DeviceLinkEnabled     bool             `json:"deviceLinkEnabled"`
 	RemoteTerminalEnabled bool             `json:"remoteTerminalEnabled"`
+	PairedTokenUsage      bool             `json:"pairedTokenUsage"`
 	DesktopListen         string           `json:"desktopListen"`
 	CodexCLI              string           `json:"codexCli"`
 	CodexApp              string           `json:"codexApp"`

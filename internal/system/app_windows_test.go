@@ -95,3 +95,35 @@ func TestInstalledCodexReadOnly(t *testing.T) {
 	}
 	t.Logf("App: %s; executable: %s; CLI: %s; instances: %+v", app, AppExecutable(app), cli, instances)
 }
+
+func TestWindowsStandaloneCLI(t *testing.T) {
+	local, shims, bin := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("PATH", shims)
+	t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+	t.Setenv("NoDefaultCurrentDirectoryInExePath", "1")
+	if err := os.WriteFile(filepath.Join(shims, "codex.cmd"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := FindCLI("", ""); got != "" {
+		t.Fatalf("selected a shell launcher: %q", got)
+	}
+	standalone := filepath.Join(local, "Programs", "OpenAI", "Codex", "bin", "codex.exe")
+	if err := os.MkdirAll(filepath.Dir(standalone), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(standalone, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := FindCLI("", ""); got != standalone {
+		t.Fatalf("standalone CLI: %q", got)
+	}
+	native := filepath.Join(bin, "codex.exe")
+	if err := os.WriteFile(native, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shims+";"+bin)
+	if got := FindCLI("", ""); got != native {
+		t.Fatalf("PATH CLI: %q", got)
+	}
+}

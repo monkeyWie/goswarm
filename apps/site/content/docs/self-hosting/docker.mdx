@@ -1,0 +1,74 @@
+---
+title: Run Docker in one command
+description: Start the Goswarm server, configure network ports and HTTPS, then pair computers, phones and browsers. Compose is optional.
+---
+
+The image includes the browser console, pairing, signaling, encrypted relay and SQLite. Your agents and projects stay on your computer. Docker selects amd64, arm64, 386 or ARMv7 on a host running Linux containers.
+
+## 1. Start the server
+
+This command publishes ports on all host interfaces. Use it on a trusted LAN. On a public host, restrict HTTP access as shown in step 3 before starting.
+
+```sh
+docker run -d --name goswarm-server --restart unless-stopped -p 26330-26332:26330-26332/tcp -p 26331-26332:26331-26332/udp -v goswarm-data:/data liwei2633/goswarm-server:latest
+```
+
+The `latest` tag tracks stable releases. To pin a version, use a published Docker Hub tag such as `vX.Y.Z`. If the image has yet to be published, run `docker build -f deploy/service/Dockerfile -t goswarm-server:local .` from the root of a full checkout. Replace the image at the end of the command with `goswarm-server:local`. To start an existing container, run `docker start goswarm-server`.
+
+## 2. Verify startup
+
+```sh
+docker ps --filter name=goswarm-server
+curl -fsS http://127.0.0.1:26330/healthz
+curl -fsS http://127.0.0.1:26330/p2p/v1/config
+```
+
+Both requests should succeed. The second returns JSON. Opening `http://localhost:26330/` on the host should take you to `/chat/`. If startup fails, run `docker logs --tail 50 goswarm-server` and check for port conflicts and volume permissions.
+
+## 3. Choose which ports to expose
+
+| Port | Purpose | How to expose it |
+| --- | --- | --- |
+| 26330/TCP | Web console, pairing, signaling and WebSocket relay | Direct on a trusted LAN for testing, HTTPS and WSS proxy for public access |
+| 26331/UDP and TCP | STUN address discovery | Forward both protocols directly for built-in discovery |
+| 26332/UDP and TCP | Native QUIC and TLS/TCP relay | Forward both protocols directly for native relay |
+
+For a reverse proxy on the same host, replace the TCP mapping with `-p 127.0.0.1:26330:26330/tcp -p 26331-26332:26331-26332/tcp`. Point your domain at the host and use the following Caddy configuration to proxy all paths, including WebSocket upgrades. Allow 443/TCP and 80/TCP when required for certificate validation.
+
+```text
+go.example.com {
+    reverse_proxy 127.0.0.1:26330
+}
+```
+
+For public discovery and native relay, point a DNS-only hostname at the host. Allow ports 26331 and 26332 in the firewall and cloud security group. These protocols bypass the HTTP proxy. Behind NAT or with custom port mappings, create a `config.json` with the actual reachable endpoints.
+
+```json
+{
+  "services": {
+    "control": { "enable": true },
+    "stun": { "publicAddress": "node.example.com:26331" },
+    "relay": { "native": { "publicAddress": "node.example.com:26332" } }
+  }
+}
+```
+
+Insert `-v "$PWD/config.json:/config.json:ro"` before the image name. For an existing container, [back up](/docs/self-hosting/operations), stop and remove the container, then recreate it with the new options and the original `goswarm-data` volume. UID 65532 needs read access to the config and write access to `/data`.
+
+## 4. Connect Goswarm
+
+On the computer running the agent, open **Settings → Connection → Configure service** and save `https://go.example.com`. For native apps on a trusted LAN, try the Docker host’s address, such as `http://192.168.1.10:26330`. Open **Remote access**. Set the same origin on the other computer or phone, scan the QR code or enter the pairing code and approve the request. For a browser, visit `https://go.example.com/chat/`.
+
+[Configure each device, pair and verify a session](/docs/self-hosting/connect)
+
+## Optional Docker Compose setup
+
+To manage the build, ports and configuration together, run these commands from the repository root. Compose builds from source, mounts `deploy/service/config.json` and uses its own `device-data` volume. When switching from a standalone container, back up first and explicitly reuse the original volume to retain your database.
+
+```sh
+docker compose -f deploy/service/compose.yaml config -q
+docker compose -f deploy/service/compose.yaml up -d --build
+docker compose -f deploy/service/compose.yaml ps
+```
+
+Set the published ports with `GOSWARM_HTTP_PORT`, `GOSWARM_TCP_PORT`, `GOSWARM_UDP_PORT` and `GOSWARM_NATIVE_PORT`. Update the advertised addresses, proxy and firewall together. [Keep the volume and service identity on upgrades](/docs/self-hosting/operations).

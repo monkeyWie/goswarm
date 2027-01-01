@@ -24,7 +24,7 @@ func (r composerReference) icon(cx *core.Scope, s *State, size core.Points) core
 		}
 		icon = lucide.Bot
 	case "profile":
-		icon = lucide.UsersRound
+		icon = swarmIcon
 	case "profile-create":
 		icon = lucide.Plus
 	case "device":

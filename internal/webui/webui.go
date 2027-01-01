@@ -15,6 +15,8 @@ import (
 //go:embed all:assets
 var assets embed.FS
 var immutable = regexp.MustCompile(`\.[0-9a-f]{10}\.`)
+var startupAsset = regexp.MustCompile(`^((app|boot-[0-9]+)\.[0-9a-f]{10}\.wasm|data-[0-9]+\.[0-9a-f]{10}\.nsgd)\.gzip$`)
+var resumeRange = regexp.MustCompile(`^bytes=[0-9]{1,10}-$`)
 
 func Handler() http.Handler {
 	root, err := fs.Sub(assets, "assets")
@@ -67,6 +69,21 @@ func consoleHandler(root fs.FS) http.Handler {
 		switch {
 		case r.URL.Path == "/chat/":
 			req.URL.Path = "/"
+		case strings.HasPrefix(r.URL.Path, "/assets/chat/resume/"):
+			name := strings.TrimPrefix(r.URL.Path, "/assets/chat/resume/")
+			if !startupAsset.MatchString(name) {
+				http.NotFound(w, r)
+				return
+			}
+			if !resumeRange.MatchString(r.Header.Get("Range")) {
+				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/gzip")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			http.ServeFileFS(w, r, root, name)
+			return
 		case strings.HasPrefix(r.URL.Path, "/assets/chat/"):
 			req.URL.Path = strings.TrimPrefix(r.URL.Path, "/assets/chat")
 		default:

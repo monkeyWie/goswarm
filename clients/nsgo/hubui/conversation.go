@@ -265,7 +265,7 @@ func (s *State) conversation(cx *core.Scope, narrow bool) core.Node {
 						return
 					}
 				}
-				s.openLandmark(hit.Landmark, jump)
+				s.openPromptHit(*hit, jump)
 			})
 		})
 	})

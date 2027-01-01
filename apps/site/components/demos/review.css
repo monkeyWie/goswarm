@@ -1,0 +1,548 @@
+.cinema .demo-review {
+  --green: #7ed49c;
+  --red: #ff9298;
+  --up: #5ecc71;
+  --down: #ff6762;
+  --tint: 20%;
+  --keyword: #ff858d;
+  --call: #d2a8ff;
+  --symbol: #89c7ff;
+  --literal: #a5d6ff;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+  --pad: clamp(12px, 3cqi, 24px);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  isolation: isolate;
+}
+.light .cinema .demo-review {
+  --green: #207244;
+  --red: #b13848;
+  --up: #0dbe4e;
+  --down: #ff2e3f;
+  --tint: 12%;
+  --keyword: #b92235;
+  --call: #6639ba;
+  --symbol: #0759a8;
+  --literal: #0a476e;
+}
+.cinema .demo-review * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.cinema .demo-review svg {
+  width: 16px;
+  height: 16px;
+}
+.cinema .demo-review button {
+  border-radius: 8px;
+  font-size: 13px;
+  transition: background-color 0.15s;
+}
+.cinema .demo-review button:hover:enabled {
+  background-color: var(--hover);
+  color: var(--fg);
+}
+.cinema .demo-review button:active:enabled {
+  filter: brightness(0.84);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.cinema .demo-review button:disabled {
+  cursor: default;
+  color: var(--muted);
+}
+.cinema .demo-review button:focus-visible {
+  outline-offset: -2px;
+}
+.cinema .demo-review .conversation {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100%, 820px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: var(--pad);
+}
+.cinema .demo-review :is(.history, .excerpt, .hunk) {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.cinema .demo-review .turn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-evenly;
+  gap: 12px;
+  min-height: 100%;
+  padding: var(--pad) var(--pad) 8px;
+  color: color-mix(in srgb, var(--fg) 83%, var(--muted));
+  overflow-wrap: anywhere;
+}
+.cinema .demo-review .request {
+  align-self: flex-end;
+  background: color-mix(in srgb, var(--fg) 9%, var(--surface));
+  border-radius: 16px;
+  padding: 11px 16px;
+  max-width: 90%;
+  margin-bottom: clamp(4px, 1.6cqi, 22px);
+}
+.cinema .demo-review .duration {
+  color: var(--fg);
+  font-weight: 550;
+  min-height: 26px;
+}
+.cinema .demo-review .duration svg {
+  width: 13px;
+}
+.cinema .demo-review .work {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: clamp(12px, 2.8cqi, 36px);
+  margin-bottom: clamp(6px, 1.5cqi, 18px);
+}
+.cinema .demo-review .work button,
+.cinema .demo-review .thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  min-height: 24px;
+}
+.cinema .demo-review .changes {
+  align-self: center;
+  flex: none;
+  min-height: 36px;
+  padding: 5px 14px;
+  border-radius: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 16px #0001;
+}
+.cinema .demo-review .added {
+  color: var(--green);
+  --ink: var(--up);
+}
+.cinema .demo-review .deleted {
+  color: var(--red);
+  --ink: var(--down);
+}
+.cinema .demo-review .composer {
+  flex: none;
+  margin-inline: var(--pad);
+  display: grid;
+  align-items: center;
+  grid-template-columns: 36px 1fr 36px;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.cinema .demo-review .composer:focus-within {
+  border-color: var(--muted);
+}
+.cinema .demo-review .entry {
+  grid-column: 1/-1;
+  grid-row: 2;
+  position: relative;
+  line-height: 24px;
+  margin: 6px;
+  overflow: hidden;
+}
+.cinema .demo-review .entry input {
+  display: block;
+  width: 100%;
+  font: inherit;
+  background: none;
+  color: inherit;
+  padding: 0;
+  border: none;
+  outline: none;
+}
+.cinema .demo-review .entry input::placeholder {
+  color: var(--muted);
+}
+.cinema .demo-review .entry .reveal {
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.cinema .demo-review .composer :is(.send, .add) {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  grid-row: 3;
+}
+.cinema .demo-review .composer .add svg {
+  width: 20px;
+  height: 20px;
+}
+.cinema .demo-review .composer .send {
+  grid-column: 3;
+  border: 1px solid var(--border);
+}
+.cinema
+  .demo-review
+  :is(
+    .send:enabled,
+    .ask-row button,
+    .send:enabled:hover,
+    .ask-row button:hover
+  ) {
+  background: var(--fg);
+  color: var(--bg);
+}
+.cinema
+  .demo-review
+  :is(.attachment, .reference, .ask-row, .file-row, .review-title) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.cinema .demo-review .attachment {
+  grid-column: 1/-1;
+  background: var(--hover);
+  border-radius: 10px;
+  padding: 2px 4px 2px 9px;
+  width: fit-content;
+  max-width: 100%;
+}
+.cinema .demo-review .attachment button:last-child {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.cinema .demo-review .reference {
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cinema .demo-review .reference code {
+  font: 12px/20px var(--mono);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--fg);
+}
+.cinema .demo-review .followup {
+  margin: 10px 0 0;
+}
+.cinema .demo-review .followup .reference {
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.cinema .demo-review .scrim {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  background: #0006;
+}
+.cinema .demo-review .review-panel {
+  width: min(960px, 100% - 32px);
+  height: 88%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow:
+    0 12px 40px #0003,
+    0 0 0 1px var(--border);
+}
+.cinema .demo-review .review-title {
+  padding: 8px 14px;
+  justify-content: space-between;
+  flex: none;
+  font-size: 17px;
+  font-weight: 600;
+}
+.cinema .demo-review :is(.review-title, .file-row) button {
+  min-height: 32px;
+  min-width: 32px;
+}
+.cinema .demo-review .file-row {
+  flex: none;
+  min-height: 40px;
+  background: var(--surface);
+  border-block: 1px solid var(--border);
+  padding-right: 6px;
+  gap: 4px;
+}
+.cinema .demo-review .file-row > span,
+.cinema .demo-review .file-path > span:first-of-type {
+  flex: 1;
+  text-align: left;
+  font-size: 13px;
+}
+.cinema .demo-review .file-path > span:first-of-type {
+  font-weight: 600;
+}
+.cinema .demo-review .file-row .file-path {
+  flex: 1;
+  height: 40px;
+  padding: 0 12px;
+  gap: 6px;
+}
+.cinema .demo-review .file-path svg {
+  width: 14px;
+}
+.cinema .demo-review .file-row [aria-pressed] {
+  padding-inline: 6px;
+  font-size: 12px;
+}
+.cinema .demo-review .file-row [aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.cinema .demo-review .excerpt {
+  padding: 12px;
+  color: var(--muted);
+}
+.cinema .demo-review .excerpt pre {
+  font: 13px/1.6 var(--mono);
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.cinema .demo-review .hunk-title {
+  background: var(--hover);
+  font: 11px/32px var(--mono);
+  color: var(--muted);
+  margin: 4px;
+  padding-inline: 12px;
+  border-radius: 6px;
+}
+.cinema .demo-review .code-line {
+  display: grid;
+  grid-template-columns: 4ch 4ch 3ch minmax(0, 1fr);
+  width: 100%;
+  gap: 0;
+  align-items: start;
+  font: 13px/20px var(--mono);
+  padding: 1px 8px 1px 0;
+  text-align: right;
+  color: var(--muted);
+  border-radius: 0;
+}
+.cinema .demo-review button.code-line {
+  color: color-mix(in srgb, var(--ink) 65%, var(--fg));
+  background: color-mix(in srgb, var(--ink) var(--tint), transparent);
+}
+.cinema .demo-review button.code-line:hover:enabled {
+  background: color-mix(in srgb, var(--ink) 26%, transparent);
+}
+.cinema .demo-review .code-line[aria-pressed="true"] {
+  box-shadow:
+    inset 3px 0 var(--accent),
+    inset 0 0 0 100px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.cinema .demo-review .code-line > span {
+  user-select: none;
+}
+.cinema .demo-review .code-line > span:nth-child(3) {
+  text-align: center;
+}
+.cinema .demo-review .code-line code {
+  font: inherit;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  user-select: text;
+}
+.cinema .demo-review .keyword {
+  color: var(--keyword);
+}
+.cinema .demo-review .call {
+  color: var(--call);
+}
+.cinema .demo-review .literal {
+  color: var(--literal);
+}
+.cinema .demo-review .symbol {
+  color: var(--symbol);
+}
+.cinema .demo-review .ask-row {
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  flex: none;
+}
+.cinema .demo-review .ask-row button {
+  padding: 7px 10px;
+  gap: 6px;
+  font-weight: 550;
+}
+@container (max-width:649px) {
+  .cinema .demo-review .changes {
+    min-height: 28px;
+    font-size: 12px;
+    gap: 6px;
+    padding: 3px 11px;
+    box-shadow: none;
+    background: var(--hover);
+    border-color: color-mix(in srgb, var(--border) 42%, transparent);
+  }
+  .cinema .demo-review .composer {
+    padding: 7px;
+    border-radius: 26px;
+    gap: 4px;
+  }
+  .cinema .demo-review .composer :is(.entry, .add, .send) {
+    grid-row: 2;
+  }
+  .cinema .demo-review .composer .entry {
+    grid-column: 2;
+    margin: 0;
+    font-size: 13px;
+  }
+  .cinema .demo-review .composer .attachment {
+    margin: 3px 4px 0;
+  }
+}
+@container (max-width:445px) {
+  .cinema .demo-review .conversation {
+    gap: 14px;
+  }
+  .cinema .demo-review .work {
+    gap: 24px;
+  }
+  .cinema .demo-review .review-panel {
+    align-self: end;
+    width: 100%;
+    height: 93%;
+    border-radius: 20px 20px 0 0;
+  }
+  .cinema .demo-review .review-title {
+    justify-content: center;
+    position: relative;
+    padding: 19px 0 10px;
+    font-size: 16px;
+  }
+  .cinema .demo-review .review-title:before {
+    content: "";
+    position: absolute;
+    top: 7px;
+    width: 36px;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--border);
+  }
+  .cinema .demo-review .review-title button {
+    position: absolute;
+    right: 10px;
+  }
+  .cinema .demo-review .code-line {
+    grid-template-columns: 3ch 3ch 2ch minmax(0, 1fr);
+    padding-block: 4px;
+  }
+  .cinema .demo-review .ask-row {
+    padding-bottom: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cinema .demo-review :is(.work, .attachment, .ask-row, .followup, .hunk) {
+    animation: review-rise 200ms ease-out;
+  }
+  .cinema .demo-review .scrim {
+    animation: review-fade 180ms ease-out;
+  }
+  .cinema .demo-review .review-panel {
+    animation: review-open 280ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .cinema .demo-review .thinking svg {
+    animation: review-spin 0.9s linear infinite;
+  }
+  .cinema .demo-review .reveal > span {
+    animation: review-fade 65ms linear backwards;
+  }
+  @container (max-width:445px) {
+    .cinema .demo-review .review-panel {
+      animation-name: review-sheet;
+    }
+  }
+}
+@keyframes review-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes review-rise {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+@keyframes review-open {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+}
+@keyframes review-sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes review-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.cinema .demo-review .model {
+  position: relative;
+  grid-area: 3 / 2;
+  justify-self: end;
+}
+.cinema .demo-review .model button {
+  padding: 7px 10px;
+  font-weight: 550;
+  font-size: 12px;
+}
+.cinema .demo-review .model svg:last-child {
+  width: 12px;
+}
+.cinema .demo-review .models {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  right: 0;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px #0002;
+  width: max-content;
+  display: grid;
+}
+.cinema .demo-review .models button {
+  justify-content: start;
+}
+.cinema .demo-review .models [aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--accent);
+}
+@container (max-width:649px) {
+  .cinema .demo-review .model {
+    display: none;
+  }
+}

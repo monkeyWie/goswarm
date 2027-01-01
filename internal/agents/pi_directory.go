@@ -16,7 +16,7 @@ import (
 
 // Pi RPC opens an existing file, but has no command to enumerate files.
 // The default store partitions by cwd. A custom session-dir is flat.
-func piSessionDirectory(def config.Agent) (root string, flat bool, err error) {
+func PiSessionDirectory(def config.Agent) (root string, flat bool, err error) {
 	env := func(key string) string {
 		if v, ok := def.Env[key]; ok {
 			return v
@@ -92,7 +92,7 @@ type piDirectoryEntry struct {
 }
 
 func (r *piRuntime) Discover(ctx context.Context) ([]nativeSession, error) {
-	root, flat, err := piSessionDirectory(r.host.def)
+	root, flat, err := PiSessionDirectory(r.host.def)
 	if err != nil {
 		return nil, err
 	}

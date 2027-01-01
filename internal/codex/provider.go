@@ -32,6 +32,7 @@ type pending struct {
 	hidden           bool
 }
 type Provider struct {
+	prompts          chan observedPrompts
 	usageCache       provider.UsageCache
 	composerSettings map[string]codexSettings
 	assets           *assets.Store
@@ -40,6 +41,7 @@ type Provider struct {
 	mu               sync.Mutex
 	endpoint         string
 	loaded           map[string]*rpc.Client
+	recovering       map[string]int // previously owned thread -> disconnected private socket slot
 	runtimes         map[*rpc.Client]privateExecutor
 	reconnect        bool
 	client           *rpc.Client
@@ -67,7 +69,7 @@ func New(c config.Config, _ string, b *events.Broker, stores ...*assets.Store) *
 	if len(stores) > 0 {
 		store = stores[0]
 	}
-	return &Provider{cfg: c, broker: b, pending: make(map[string]pending), assets: store}
+	return &Provider{prompts: make(chan observedPrompts, 128), cfg: c, broker: b, pending: make(map[string]pending), assets: store}
 }
 func (p *Provider) Start(ctx context.Context) error {
 	if !localSupported {
@@ -86,6 +88,7 @@ func (p *Provider) Close() error {
 	p.notifyReadyWaitersLocked()
 	p.ipc = nil
 	p.created, p.loaded = nil, nil
+	p.recovering = nil
 	p.composerSettings = nil
 	p.pending = map[string]pending{}
 	p.mu.Unlock()
@@ -282,6 +285,9 @@ func (p *Provider) TurnStatus(ctx context.Context, session, turn string) (provid
 func (p *Provider) Transcript(ctx context.Context, id, cursor string) (provider.Transcript, error) {
 	result, err := p.transcript(ctx, id, cursor)
 	if err == nil {
+		if result.Session.ID == id {
+			p.observePrompts(id, cursor, result.Turns)
+		}
 		if check := delegation.CheckFor(ctx); check != nil && check.Session == id && cursor == "" && result.Session.ID == id && len(result.Turns) > 0 {
 			p.stream().verifyCommand(ctx, check, result.Turns[len(result.Turns)-1])
 		}
@@ -332,10 +338,7 @@ func (p *Provider) transcript(ctx context.Context, id, cursor string) (provider.
 	if err := p.call(ctx, "thread/read", map[string]any{"threadId": id}, &metadata); err != nil {
 		return provider.Transcript{}, err
 	}
-	pageSize := provider.RecentTurns(ctx)
-	if provider.HistoryItems(ctx) > 0 {
-		pageSize = min(4, pageSize)
-	}
+	pageSize := min(fullTurnPageSize, provider.RecentTurns(ctx))
 	params := map[string]any{"threadId": id, "limit": pageSize, "sortDirection": "desc", "itemsView": "full", "itemSnapshot": "latest"}
 	if cursor != "" {
 		params["cursor"] = cursor
@@ -344,7 +347,7 @@ func (p *Provider) transcript(ctx context.Context, id, cursor string) (provider.
 		Data       []json.RawMessage
 		NextCursor string
 	}
-	if err := p.call(ctx, "thread/turns/list", params, &turns); err != nil {
+	if err := p.readTurnPage(ctx, nil, params, &turns); err != nil {
 		// Codex does not materialize a new thread's history until its first
 		// user message. Metadata remains readable in the creating connection.
 		if cursor != "" || anchor != nil || !p.emptyThreadHistory(metadata.Thread, id, err) {
@@ -371,7 +374,7 @@ func (p *Provider) transcript(ctx context.Context, id, cursor string) (provider.
 		cursor = turns.NextCursor
 		params["cursor"] = cursor
 		turns.Data, turns.NextCursor = nil, ""
-		if err = p.call(ctx, "thread/turns/list", params, &turns); err != nil {
+		if err = p.readTurnPage(ctx, nil, params, &turns); err != nil {
 			return provider.Transcript{}, err
 		}
 		out.NextCursor = turns.NextCursor
@@ -387,17 +390,31 @@ func (p *Provider) transcript(ctx context.Context, id, cursor string) (provider.
 	// A staged message can already have a receipt in the original 30-turn
 	// reconciliation horizon. Only fetch those older items when an apparently
 	// pending queue needs verification. They stay on the host.
-	if cursor == "" && pageSize < 30 && turns.NextCursor != "" && out.Queue != nil && len(out.Queue.Messages) != 0 {
-		params["cursor"], params["limit"] = turns.NextCursor, 30-pageSize
-		var older struct{ Data []json.RawMessage }
-		if err := p.call(ctx, "thread/turns/list", params, &older); err != nil {
-			out.Queue = &provider.MessageQueue{State: "unknown"}
-		} else {
+	if cursor == "" && turns.NextCursor != "" && out.Queue != nil && len(out.Queue.Messages) != 0 {
+		receiptCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		seen := map[string]bool{}
+		next := turns.NextCursor
+		for left := 30 - len(turns.Data); left > 0 && next != ""; {
+			params["cursor"], params["limit"] = next, min(left, fullTurnPageSize)
+			var older struct {
+				Data       []json.RawMessage
+				NextCursor string
+			}
+			if seen[next] || p.readTurnPage(receiptCtx, nil, params, &older) != nil || len(older.Data) == 0 {
+				out.Queue = &provider.MessageQueue{State: "unknown"}
+				break
+			}
+			seen[next] = true
 			for _, raw := range older.Data {
 				for receipt := range acceptedQueueMessages([]map[string]any{decodeObject(raw)}) {
 					accepted[receipt] = true
 				}
 			}
+			left -= len(older.Data)
+			next = older.NextCursor
+		}
+		if out.Queue.State != "unknown" {
 			out.Queue = p.messageQueue(ctx, id, cursor, accepted)
 		}
 	}
@@ -486,6 +503,7 @@ func normalizeTurn(raw json.RawMessage) provider.Turn {
 	out.RecencyAt = recordedTurnRecency(t.Status, t.StartedAt, t.CompletedAt, t.StartedAtMS, t.CompletedAtMS, t.DurationMS)
 	for _, raw := range t.Items {
 		var i struct {
+			ClientID                      string
 			ID, Type, Text, Phase, Status string
 			DurationMS                    *int64
 			StartedAtMS, CompletedAtMS    *int64
@@ -501,6 +519,7 @@ func normalizeTurn(raw json.RawMessage) provider.Turn {
 		switch i.Type {
 		case "userMessage", "steeringUserMessage":
 			item.Role = "user"
+			item.ClientMessageID = i.ClientID
 			if i.Type == "steeringUserMessage" {
 				i.Content = i.Input
 				item.Status = i.Status
@@ -821,6 +840,7 @@ func (p *Provider) registerSubscription(c *rpc.Client, id string, resumed json.R
 		p.created = map[string]*rpc.Client{}
 	}
 	p.created[id] = c
+	delete(p.recovering, id)
 	delete(p.loaded, id)
 	p.mu.Unlock()
 	if gotSettings {

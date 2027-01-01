@@ -368,22 +368,8 @@ func (s *State) sessionWorking(ss Object) bool {
 	return !s.directoryWaiting(ss) && s.sessionActive(ss)
 }
 
-// Linked children stay accessible from the parent without occupying rows
-// in the default list. Explicit pins, search and filters can reveal them.
-func (s *State) sidebarSessions() []Object {
-	sessions := s.filteredSessions()
-	children := s.delegatedChildren()
-	if children == nil {
-		return sessions
-	}
-	return slices.DeleteFunc(sessions, func(ss Object) bool {
-		key := sessionIdentity(ss)
-		return s.pinned[key] == 0 && (flag(ss, "delegated") || children[key] || zcodeScratchSession(ss))
-	})
-}
-
 func (s *State) sidebarProjectSessions() []Object {
-	return slices.DeleteFunc(s.sidebarSessions(), func(ss Object) bool {
+	return slices.DeleteFunc(s.filteredSessions(), func(ss Object) bool {
 		return s.pinned[sessionIdentity(ss)] != 0
 	})
 }
@@ -405,7 +391,7 @@ func (s *State) directoryRows() sidebarRows {
 
 func (s *State) catalogueRows() sidebarRows {
 	s.read()
-	sessions := s.sidebarSessions()
+	sessions := s.filteredSessions()
 	var result sidebarRows
 	if len(sessions) == 0 {
 		if strings.TrimSpace(s.sessionSearch) != "" {

@@ -50,8 +50,8 @@ func contextMenuHighlight(cx *core.Scope) core.Style {
 func (item contextMenuItem) face(cx *core.Scope) core.Group {
 	ink := func() core.Color { return palette(cx).readingText }
 	return core.Group{
-		core.Icon{SVG: item.Icon(), Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.Shrink(0)}, StyleFunc: ui.Colored(ink)},
-		core.Text{Content: item.Text, MaxLines: 1, Style: core.Style{FontSize: 13.5, LineHeight: 19, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(ink)},
+		core.Icon{SVG: item.Icon(), Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.Shrink(0)}, StyleFunc: func() core.Style { return core.Style{Color: ink()} }},
+		core.Text{Content: item.Text, MaxLines: 1, Style: core.Style{FontSize: 13.5, LineHeight: 19, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style { return core.Style{Color: ink()} }},
 	}
 }
 

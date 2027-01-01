@@ -48,7 +48,7 @@ func StartWithDelegation(parent context.Context, hub Controller, db *sql.DB, del
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &Server{db: db, life: ctx, changed: make(chan struct{}), revision: "start", waiters: make(chan struct{}, 32), fetching: make(chan struct{}, 2), hub: hub, listener: l, cancel: cancel, tasks: map[string]task{}, operations: map[string]*operation{}}
+	s := &Server{db: db, life: ctx, changed: make(chan struct{}), revision: "start", waiters: make(chan struct{}, maxActiveTasks), fetching: make(chan struct{}, 2), hub: hub, listener: l, cancel: cancel, tasks: map[string]task{}, operations: map[string]*operation{}}
 	if err := s.restoreOperations(); err != nil {
 		s.Close()
 		return nil, err
@@ -81,7 +81,7 @@ func (s *Server) SetDelegation(enabled bool) {
 func (s *Server) Close() { s.cancel(); _ = s.listener.Close() }
 
 func (s *Server) serve(ctx context.Context) {
-	slots := make(chan struct{}, 12)
+	slots := make(chan struct{}, maxActiveTasks)
 	for {
 		conn, err := s.listener.Accept()
 		if err != nil {

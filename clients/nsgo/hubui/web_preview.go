@@ -62,7 +62,7 @@ func (s *State) forgetPreviews(device string) {
 	if profile := devicePreviewStore(s.cx, device); profile != "" {
 		// Allow native child windows to release their profile before deletion.
 		s.cx.RequestAnimationFrame(func(time.Time) {
-			s.cx.DeleteWebsiteDataStore(profile, func(err error) {
+			deletePreviewStore(s.cx, profile, func(err error) {
 				if err != nil {
 					s.showNotice(s.messages().PreviewClearFailed())
 				}

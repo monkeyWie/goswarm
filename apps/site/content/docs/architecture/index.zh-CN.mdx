@@ -15,17 +15,20 @@ Goswarm 将使用界面、连接协调和 Agent 执行分开：你从任意设�
 
 桌面应用同时承担控制端和被控端：既能连接其他电脑，也能向已授权设备开放本机 Agent。移动端作为控制端。
 
-## Web 与连接服务
+## 浏览器与连接服务
 
-浏览器控制台通过 NSGo WebAssembly + DOM 复用原生客户端的 Go UI。TanStack Start 和 Fumadocs 提供官网与文档，Cloudflare Vite 插件 将站点、NSGo 静态资源以及设备发现、配对信令和加密中继服务部署到同一个 Cloudflare Worker。
+浏览器通过 WebAssembly 和 DOM 运行 NSGo 控制台。连接服务负责配对、设备发现和信令。设备之间的会话与附件经过端到端加密，中继只转发密文。
 
-- **Durable Objects**：管理设备房间、在线连接与 WebSocket 信令。
-- **D1**：保存设备身份、配对关系和服务元数据。
-- **端到端加密**：会话与附件在设备上解密，中继转发密文。
+- **Cloudflare Worker** 使用 D1 存储设备身份和配对记录，Durable Objects 协调在线连接。
+- **Docker 或 VPS** 运行独立 Go 服务，通过 SQLite 保存设备目录和配对记录，内置 Web 控制台。
 
-## 直连优先
+## Agent 如何分工
 
-客户端收集局域网、IPv6 与 STUN 候选地址。原生端探索 UDP 和 TCP 路径，浏览器使用 WebRTC。直连成功后，业务数据直接在设备间流动；直连不可用时，可使用服务提供的加密中继。
+[Agent 协同](/docs/guides/swarm)把子任务交给指定成员，结果回到主会话。[设备互联](/docs/guides/device-link)让 Agent 在已授权的电脑上运行命令和收发文件，目标电脑无需启动另一个 Agent。
+
+## 自动选择连接线路
+
+客户端收集局域网、IPv6 与 STUN 候选地址。原生端探索 UDP 和 TCP 路径，浏览器使用 WebRTC。确认局域网直连可用后，Goswarm 就会使用它。其他情况下，Goswarm 比较直连和已授权中继到被控电脑的往返延迟，优先选择更快的线路。
 
 可选 Go 探测器在公网同一端口提供 TCP／UDP 探测，入口由服务统一下发。[了解连接策略](/docs/guides/connections)。
 
@@ -35,4 +38,4 @@ Provider 将各 Agent 的原生接口转换为统一的会话、消息、模型�
 
 ## 选择部署方式
 
-使用官方服务可集中管理账号与设备；也可以部署自己的 Worker，使用相同的客户端、连接协议和加密能力。[部署自己的服务](/docs/self-hosting)。
+使用官方服务可以同步账号下的设备。也可以[自托管连接服务](/docs/self-hosting)，继续使用相同的客户端和加密协议。

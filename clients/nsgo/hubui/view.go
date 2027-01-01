@@ -77,6 +77,11 @@ func glyph(cx *core.Scope, icon func() *core.SVG, size core.Points) core.Node {
 	return core.Icon{SVG: icon(), Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FontSize: size, FlexShrink: core.Shrink(0)}, StyleFunc: func() core.Style { return core.Style{Color: palette(cx).foreground} }}
 }
 
+func tintedGlyph(icon func() *core.SVG, size core.Points, ink func() core.Color) core.Icon {
+	return core.Icon{SVG: icon(), Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)},
+		StyleFunc: func() core.Style { return core.Style{Color: ink()} }}
+}
+
 const buttonHorizontalPadding core.Points = 12
 
 func buttonIconStyle() core.Style {
@@ -201,6 +206,7 @@ func Root(cx *core.Scope) core.Node {
 		return RootWithAPI(cx, newDemoAPI(), true)
 	}
 	s := prepareWorkspace(cx, platformAPI(cx), true)
+	s.updates.observe(cx)
 	s.offerFeatureTour()
 	return s.workspaceView(cx)
 }

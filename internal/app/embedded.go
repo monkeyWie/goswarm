@@ -22,6 +22,7 @@ import (
 	"github.com/monkeyWie/goswarm/internal/store"
 	"github.com/monkeyWie/goswarm/internal/syncstate"
 	"github.com/monkeyWie/goswarm/internal/terminal"
+	"github.com/monkeyWie/goswarm/internal/tokens"
 	"github.com/monkeyWie/goswarm/internal/webpreview"
 )
 
@@ -96,13 +97,15 @@ func startEmbeddedWithTerminals(ctx context.Context, c config.Config, providers 
 	if len(stores) > 0 {
 		attachments = stores[0]
 	}
-	d := &control.Dispatcher{Providers: providers, Execute: db.Execute, Assets: attachments, Preview: webpreview.NewHost(life)}
+	d := &control.Dispatcher{Prompts: db, Providers: providers, Execute: db.Execute, Assets: attachments, Preview: webpreview.NewHost(life)}
 	index := &syncstate.Index{DB: db, Epoch: device.Random()[:16]}
 	d.Directory = index
 	d.Sync = func(ctx context.Context, p provider.Provider, req control.Request) (any, error) {
 		return index.Sync(ctx, p, req.Provider, req.Epoch, req.After)
 	}
 	manager := host.New(c, d, ICE)
+	usage := tokens.New(db.DB, tokenSources(c, providers))
+	d.ReadTokens = tokenReader(usage, providers)
 	d.SetQuotaStore(db)
 	d.Local = manager.Local
 	d.Network = manager.Network
@@ -114,7 +117,11 @@ func startEmbeddedWithTerminals(ctx context.Context, c config.Config, providers 
 	go func() {
 		defer close(r.done)
 		var workers sync.WaitGroup
+		workers.Go(func() { usage.Run(life) })
 		workers.Go(func() { d.RunQuota(life) })
+		if backend, ok := providers["codex-app"].(*codex.Provider); ok {
+			workers.Go(func() { backend.RunPromptIndex(life, db.Handle) })
+		}
 		manager.Run(life)
 		workers.Wait()
 	}()

@@ -1,19 +1,22 @@
-// Only metadata crosses the Worker: binaries download directly from GitHub.
+// The Worker serves metadata. Packages download directly from GitHub or the public mirror.
 export const releaseRepository = "monkeyWie/goswarm";
 export const releasesURL = `https://github.com/${releaseRepository}/releases`;
 export type Platform = "macos" | "windows" | "linux" | "android" | "ios";
-export interface ReleaseAsset {
+interface DownloadFile {
   name: string;
   url: string;
   size: number;
+}
+export interface ReleaseAsset extends DownloadFile {
   platform: Platform;
   architecture: string;
   format: "dmg" | "exe" | "deb" | "arch" | "appimage" | "apk" | "ipa";
 }
-export interface HostingAsset {
-  name: string;
-  url: string;
-  label: string;
+export const serverPlatforms = ["linux", "windows", "macos"] as const;
+export interface HostingAsset extends DownloadFile {
+  platform: (typeof serverPlatforms)[number];
+  architecture: "amd64" | "arm64";
+  format: "tar.gz" | "zip";
 }
 export interface ReleaseVersion {
   version: string;
@@ -49,23 +52,6 @@ function record(value: unknown): Record<string, unknown> | null {
     ? (value as Record<string, unknown>)
     : null;
 }
-// Reject arbitrary redirect destinations supplied by malformed upstream data.
-function assetURL(value: unknown, tag: string): string | null {
-  if (typeof value !== "string") return null;
-  try {
-    const url = new URL(value);
-    return url.origin === "https://github.com" &&
-      !url.search &&
-      !url.hash &&
-      url.pathname.startsWith(
-        `/${releaseRepository}/releases/download/${encodeURIComponent(tag)}/`,
-      )
-      ? url.href
-      : null;
-  } catch {
-    return null;
-  }
-}
 export function parseReleases(value: unknown): ReleaseVersion | null {
   if (!Array.isArray(value)) throw new Error("Invalid GitHub release response");
   const candidates = value
@@ -94,13 +80,20 @@ export function parseReleases(value: unknown): ReleaseVersion | null {
     for (const item of release.assets as unknown[]) {
       const a = record(item);
       if (!a || typeof a.name !== "string") continue;
-      const url = assetURL(a.browser_download_url, tag);
-      if (!url) continue;
+      // The label and the target must refer to the same file in this release.
+      const url = `${releasesURL}/download/${tag}/${a.name}`;
+      if (a.browser_download_url !== url) continue;
       if (a.name === "SHA256SUMS") {
         checksumsURL = url;
         continue;
       }
-      if (typeof a.size !== "number" || a.size <= 0) continue;
+      if (
+        typeof a.size !== "number" ||
+        !Number.isSafeInteger(a.size) ||
+        a.size <= 0
+      )
+        continue;
+      const file = { name: a.name, url, size: a.size };
       const serverPrefix = `goswarm-server-${version}-`;
       if (a.name.startsWith(serverPrefix)) {
         const server =
@@ -108,13 +101,16 @@ export function parseReleases(value: unknown): ReleaseVersion | null {
             a.name.slice(serverPrefix.length),
           );
         if (server && (server[1] === "windows") === (server[3] === ".zip")) {
-          const os = { darwin: "macOS", linux: "Linux", windows: "Windows" }[
-            server[1]
-          ];
           hostingAssets.push({
-            name: a.name,
-            url,
-            label: `${os} · ${server[2]}`,
+            ...file,
+            platform:
+              server[1] === "darwin"
+                ? "macos"
+                : server[1] === "windows"
+                  ? "windows"
+                  : "linux",
+            architecture: server[2] === "arm64" ? "arm64" : "amd64",
+            format: server[3] === ".zip" ? "zip" : "tar.gz",
           });
         }
         continue;
@@ -158,9 +154,7 @@ export function parseReleases(value: unknown): ReleaseVersion | null {
         continue;
       }
       assets.push({
-        name: a.name,
-        url,
-        size: a.size,
+        ...file,
         platform,
         architecture,
         format,

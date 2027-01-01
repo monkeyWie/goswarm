@@ -3,17 +3,16 @@ package agents
 import (
 	"errors"
 	"os/exec"
-	"path/filepath"
-	"strings"
 
 	"github.com/monkeyWie/goswarm/internal/system"
 )
 
 func isolateProcess(cmd *exec.Cmd) { system.HideConsole(cmd) }
 
-func validateExecutable(path string) error {
-	if strings.EqualFold(filepath.Ext(path), ".cmd") || strings.EqualFold(filepath.Ext(path), ".bat") {
-		return errors.New("请配置 Agent 的 .exe 或使用 node.exe 加脚本路径启动，避免通过 shell 解释参数")
+func lookupExecutable(command string) (string, error) {
+	path, err := system.LookNativePath(command)
+	if errors.Is(err, system.ErrScriptLauncher) {
+		return "", errors.New("请配置 Agent 的 .exe 或使用 node.exe 加脚本路径启动，避免通过 shell 解释参数")
 	}
-	return nil
+	return path, err
 }

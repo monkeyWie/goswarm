@@ -3,7 +3,7 @@ title: Data, security and privacy
 description: Who holds the keys, what the cloud stores and how to revoke access.
 ---
 
-## End-to-end encryption
+## Who can read my conversations?
 
 Pairing uses X25519, HKDF and AES-GCM to establish key material. Application traffic uses fresh, directional AEAD keys with replay protection. Pairing private keys remain on your devices.
 
@@ -20,6 +20,8 @@ Self-hosted operators manage this metadata. Limit administrative access and keep
 Native clients store SQLite data and local attachments; Web uses IndexedDB. A previously authorized device can read its cached content. Revocation does not remotely erase those files.
 
 After using a shared computer, clear site data and revoke the controller on the host. Revoke lost or replaced phones rather than only signing out of the cloud account.
+
+[See how to revoke access](/docs/guides/devices).
 
 ## Reporting security issues
 

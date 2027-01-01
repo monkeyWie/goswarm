@@ -1,0 +1,32 @@
+---
+title: Device Link
+description: Develop on your Mac and run acceptance tests on Windows and Linux from one chat.
+---
+
+With **Device Link**, the agent on your Mac can use the operating system and tools on other computers. In this example, you’ll test startup, import and export on Windows and Linux before releasing a cross-platform app called Atlas. Neither test machine needs an agent.
+
+## Connect your Mac to both test machines
+
+1. Open Goswarm on all three computers. Display the pairing codes on Windows and Linux. From your Mac, [connect to each computer](/docs/guides/devices) and approve the request on each test machine after checking the device name.
+2. On both test machines, check that **Settings → Connection → Device Link** is enabled. Authorized devices can run commands and transfer files. Only approve devices you trust.
+3. Keep both machines online. Check that each can run its build and has the test tools it needs.
+
+## Test both builds in one chat
+
+Suppose you built `dist/windows/atlas.exe` and `dist/linux/atlas` on your Mac. Atlas includes a `--self-test` command. Substitute your own project’s paths and test commands.
+
+In the project chat on your Mac, type `#` to select the Windows device, then type `#` again to select the Linux device. Send this request to your agent.
+
+> Send each build to a new temporary directory on the matching test machine. Run `atlas.exe --self-test` on Windows. On Linux, make the uploaded file executable and run `./atlas --self-test`. Tell me whether each build passed and name any failed checks. Ask before overwriting any files.
+
+Your agent reports back in the same chat. For example, “All three tests passed on both Windows and Linux.” If a test fails, the reply names the platform and the failed check.
+
+To invite other agents to work on the task, see [Agent Swarm](/docs/guides/swarm).
+
+## Common issues
+
+- **Missing computer** — Check that the connection is active and Device Link is enabled on the destination.
+- **File not found** — Confirm where the upload landed. The command uses the destination computer’s OS account and paths.
+- **Unconfirmed outcome** — Inspect the destination files or processes before retrying. The operation may have completed before the connection dropped.
+
+To type commands yourself, [open a remote terminal](/docs/guides/terminal). Remote terminals and Device Link have separate permissions.

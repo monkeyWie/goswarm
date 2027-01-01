@@ -189,6 +189,134 @@ func TestGalleryWheelZoom(t *testing.T) {
 	app.WaitUntil(time.Second, func() bool { return zoom() < larger })
 }
 
+func threePhotoGallery(t *testing.T, phone bool) *nsgotest.App {
+	t.Helper()
+	env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Dark: true}
+	size := nsgotest.Size(820, 620)
+	if phone {
+		env = core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}
+		size = nsgotest.Size(320, 600)
+	}
+	images := []Object{
+		{"name": "first.png", "localData": gridPhotoPNG(t, 480, 320)},
+		{"name": "second.png", "localData": gridPhotoPNG(t, 300, 520)},
+		{"name": "third.png", "localData": gridPhotoPNG(t, 800, 600)},
+	}
+	app := startRenderedView(t, func(cx *core.Scope) core.Node {
+		s := newState(cx, newDemoAPI())
+		s.applyColors()
+		s.preview = images
+		s.dialog.Set("preview")
+		return core.Dynamic(func(cx *core.Scope) core.Node { return s.dialogView(cx, s.dialog.Get()) })
+	}, size, nsgotest.Environment(env))
+	app.WaitFor("id:preview-image", time.Second)
+	return app
+}
+
+func TestGalleryWheelNavigation(t *testing.T) {
+	if nsgotest.Target() == "android" || nsgotest.Target() == "ios_simulator" {
+		t.Skip("desktop mouse")
+	}
+	app := threePhotoGallery(t, false)
+	const pointer = "id:preview-zoom-pointer"
+	turn := func(dy core.Points, name string) {
+		t.Helper()
+		app.Wheel(pointer, core.Point{Y: dy}, core.Modifiers{})
+		app.WaitFor("text:"+name, 2*time.Second)
+	}
+	turn(-120, "second.png")
+	app.Screenshot("gallery-wheel-normal")
+	turn(120, "first.png")
+	app.Press("id:preview-fullscreen")
+	turn(120, "third.png")
+	app.Screenshot("gallery-wheel-full")
+	turn(-120, "first.png")
+	if app.Exists("id:preview-shortcuts") && !app.Exists("id:preview-hint-arrows") {
+		t.Fatal("wheel navigation learned the arrow shortcut")
+	}
+	before := app.Find("id:preview-zoom").Props.Label
+	app.Wheel(pointer, core.Point{Y: 120}, core.Modifiers{Control: true})
+	app.WaitUntil(2*time.Second, func() bool {
+		label := app.Find("id:preview-zoom").Props.Label
+		return strings.HasPrefix(label, "first.png") && label != before
+	})
+	turn(-120, "second.png")
+	app.Key("escape")
+	app.WaitFor("text:second.png", time.Second)
+}
+
+func TestGalleryTouchpadMomentum(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("injects individual touchpad phases")
+	}
+	app := threePhotoGallery(t, false)
+	id := app.Find("id:preview-gallery").ID
+	scroll := func(phase core.GesturePhase, dx, dy core.Points, want string) {
+		t.Helper()
+		app.Report(nsgotest.Event{ID: id, Kind: nsgotest.EventWheel, Precise: true, Phase: phase, Delta: core.Point{X: dx, Y: dy}})
+		app.Settle()
+		if !app.Exists("text:" + want) {
+			t.Fatalf("wanted %s after %v, got %s", want, phase, app.Find("id:preview-zoom").Props.Label)
+		}
+	}
+	scroll(core.GestureBegan, -14, 2, "first.png")
+	scroll(core.GestureChanged, -29, 3, "second.png")
+	scroll(core.GestureChanged, -90, 2, "second.png")
+	scroll(core.GestureEnded, 0, 0, "second.png")
+	scroll(core.GestureChanged, -60, 2, "second.png")
+	scroll(core.GestureBegan, 0, 50, "first.png")
+	app.Advance(250 * time.Millisecond)
+	scroll(core.GestureChanged, 0, -60, "second.png")
+}
+
+func TestGallerySwipeNavigation(t *testing.T) {
+	app := threePhotoGallery(t, true)
+	const pointer = "id:preview-zoom-pointer"
+	swipe := func(dx, dy core.Points, name string) {
+		t.Helper()
+		app.Pan(pointer, core.Point{}, core.Point{X: dx / 2, Y: dy / 2}, core.Point{X: dx, Y: dy})
+		app.WaitUntil(2*time.Second, func() bool {
+			return strings.HasPrefix(app.Find("id:preview-zoom").Props.Label, name+" · ")
+		})
+	}
+	swipe(-16, 2, "first.png")
+	swipe(-52, 80, "first.png")
+	swipe(-78, 4, "second.png")
+	app.Screenshot("gallery-swipe-normal")
+	swipe(78, 0, "first.png")
+	app.Press("id:preview-fullscreen")
+	swipe(80, 2, "third.png")
+	swipe(-80, 0, "first.png")
+	if target := nsgotest.Target(); target == "" || target == "android" || target == "ios_simulator" {
+		app.Advance(400 * time.Millisecond)
+		if app.Exists("id:preview-toolbar") {
+			t.Fatal("swiping revealed the immersive toolbar")
+		}
+	}
+	// The target renderer owns the animated transform. The fixture's red
+	// gradient increases left to right, so dragging left raises center red.
+	panPosition := func() int {
+		if nsgotest.Target() == "" {
+			return -int(app.Find("id:preview-image").WindowFrame().Origin.X)
+		}
+		frame := app.Capture()
+		r, _, _, _ := frame.At(frame.Bounds().Dx()/2, frame.Bounds().Dy()/2).RGBA()
+		return int(r >> 8)
+	}
+	fitted := app.Find("id:preview-zoom").Props.Label
+	app.Pinch(pointer, 1, 1.5, 2)
+	app.WaitUntil(time.Second, func() bool { return app.Find("id:preview-zoom").Props.Label != fitted })
+	before := panPosition()
+	app.Screenshot("gallery-swipe-zoom")
+	swipe(-80, 0, "first.png")
+	app.Screenshot("gallery-swipe-panned")
+	if after := panPosition(); after <= before {
+		t.Fatalf("zoomed drag did not pan: %v -> %v", before, after)
+	}
+	app.Pinch(pointer, 1, .5, .25)
+	swipe(-80, 0, "second.png")
+}
+
 func TestGalleryPinchZoom(t *testing.T) {
 	app := galleryFixture(t)
 	app.WaitFor("id:preview-zoom", time.Second)

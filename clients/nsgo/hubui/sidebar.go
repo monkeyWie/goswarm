@@ -41,7 +41,7 @@ func (s *State) manageDevice(id string) {
 func (s *State) sidebarHeading(cx *core.Scope) core.Node {
 	return core.Show{When: s.narrowLayout, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Padding: core.Symmetric(4, sidebarActionInset)}, Children: []core.Node{row(s.sidebarBrand(cx), spacer(), core.Show{When: func() bool { return !s.mobileClient && s.narrowLayout() }, Then: func(cx *core.Scope) core.Node {
-			v := labelledIconButton(cx, "close-mobile-sidebar", locales.For(cx).HideSidebar(), lucide.PanelLeftClose, s.closeMobileSidebar).(core.View)
+			v := labelledIconButton(cx, "close-mobile-sidebar", locales.For(cx).HideSidebar(), func() *core.SVG { return sidebarExpandedIcon }, s.closeMobileSidebar).(core.View)
 			v.Style.Width, v.Style.Height, v.Style.MinHeight = core.Pt(44), core.Pt(44), core.Pt(44)
 			return v
 		}})}}
@@ -125,7 +125,7 @@ func (s *State) directory(cx *core.Scope) core.Node {
 					TestID: "session-search", Label: locales.For(cx).SearchSessions(), Ref: search,
 					Value: func() string { s.read(); return s.sessionSearch }, OnChange: changeSearch,
 				}},
-				sidebarIconButton(cx, "new-session", locales.For(cx).NewSession(), lucide.SquarePen, func() { s.openSessionCreation(nil) }),
+				sidebarIconButton(cx, "new-session", locales.For(cx).NewSession(), lucide.SquarePen, s.openNewSession),
 				s.sessionFiltersButton(cx),
 			}},
 			core.View{TestID: "sidebar-session-area", OnLayout: func(b core.Bounds) { areaHeight.Set(b.Size.Height) }, Style: fill.Merge(core.Style{FlexBasis: core.Pt(0), Overflow: core.Hidden}), Children: []core.Node{
@@ -153,7 +153,7 @@ func (s *State) directory(cx *core.Scope) core.Node {
 				s.workingSection(cx, working, areaHeight.Get, func() []directoryRow { return rows.Get().working }),
 			}},
 			core.View{TestID: "sidebar-footer", Style: core.Style{Padding: core.Symmetric(8, 12)}, Children: []core.Node{row(
-				s.sidebarMenu(cx), spacer(), s.usageButton(cx),
+				s.sidebarMenu(cx), spacer(), s.sidebarUpdate(cx), s.usageButton(cx),
 				sidebarIconButton(cx, "remote-devices", locales.For(cx).RemoteAccess(), lucide.MonitorSmartphone, func() { s.dialog.Set("devices") }),
 			)}},
 		}}
@@ -409,7 +409,7 @@ func (s *State) treeHeader(cx *core.Scope, item func() directoryRow, brake *list
 	var row core.Node = header
 	if data.Kind == "project" {
 		children := []core.Node{header, status}
-		create := func() { project := item(); s.openSessionCreation(&project) }
+		create := func() { project := item(); s.openProjectPicker(&project) }
 		menu = append(menu, contextMenuItem{TestID: "project-create-action", Text: locales.For(cx).NewSession(), Icon: lucide.SquarePen, OnSelect: create})
 		children = append(children, core.Show{When: func() bool { return cx.Env().Desktop() }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "actions-" + data.ID, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(sidebarRowActionRight), JustifyContent: core.JustifyCenter},

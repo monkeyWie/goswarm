@@ -29,7 +29,9 @@ type usageLimits struct {
 }
 
 func (p *Provider) Usage(ctx context.Context, r provider.UsageRequest) (provider.Usage, error) {
-	return p.usageCache.Read(ctx, r, p.readUsage)
+	return p.usageCache.Read(ctx, r, func(ctx context.Context, identify bool) (provider.Usage, error) {
+		return p.readUsage(ctx, identify, r.VerifyAccount)
+	})
 }
 
 func usageError(err error) error {
@@ -60,7 +62,7 @@ func (a usageAccount) identity(id string) provider.Usage {
 	return provider.UsageIdentity("codex", id, a.Email, "")
 }
 
-func (p *Provider) readUsage(ctx context.Context, identify bool) (provider.Usage, error) {
+func (p *Provider) readUsage(ctx context.Context, identify, verify bool) (provider.Usage, error) {
 	p.mu.Lock()
 	c := p.client
 	p.mu.Unlock()
@@ -79,7 +81,9 @@ func (p *Provider) readUsage(ctx context.Context, identify bool) (provider.Usage
 	if a.Type != "chatgpt" {
 		return provider.Usage{}, nil
 	}
-	if identify {
+	// An unnamed organizational workspace needs the billing ID from the
+	// limits endpoint. Its utilization never decides a scheduled send.
+	if identify && (!verify || a.identity("").AccountKey != "" || a.Email == "") {
 		return a.identity(""), nil
 	}
 	var limits usageLimits
@@ -90,6 +94,9 @@ func (p *Provider) readUsage(ctx context.Context, identify bool) (provider.Usage
 	if current, err := read(); err != nil || current != a {
 		p.usageCache.Invalidate()
 		return provider.Usage{}, provider.ErrUnavailable
+	}
+	if verify {
+		return a.identity(limits.AccountID), nil
 	}
 	return limits.snapshot(a), nil
 }

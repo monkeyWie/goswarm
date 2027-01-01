@@ -10,7 +10,7 @@
 - `hubui/`：统一设备与会话侧栏、本机 Agent 面板、可配置项目树、聊天、模型选择、授权、图片附件及响应式布局。
 - `hubui/api_native.go`：在同一个应用进程内直接调用已有 `internal/bridge`，无需 FFI、CLI 包装器或独立 Hub 后台进程。
 - `webapi/`：迁移原浏览器前端负责的配对、保存设备、离线快照、目录增量同步及 IndexedDB 附件缓存。
-- `browserclient/`：与已有 Go 主机兼容的加密协议和浏览器 RTCPeerConnection；优先尝试直连，无法直连时走现有中继。无 TURN、DERP、Tailcat。
+- `browserclient/`：与已有 Go 主机兼容的加密协议和浏览器 RTCPeerConnection；自动比较直连和可用中继的端到端延迟。无 TURN、DERP、Tailcat。
 - `testsupport/fixture/`：仅限本机的隔离网络测试主机，不访问真实 Agent。
 - 根目录 `scripts/build.sh`、`scripts/go-toolexec.sh`、`scripts/build-android-host.py`：统一构建入口、链接参数与 Android 宿主打包。
 - `cmd/android-package/`：Android manifest 与 APK 的 Go 打包工具，使用本模块的 NSGo 依赖。
@@ -78,7 +78,9 @@ Android 构建中，现有 Pion 依赖 `anet` 引用 Go 私有 zone cache，需�
 
 Android 通过 NSGo 的公开 Host API 调用 `ConnectionService`。有连接或用户发起的连接尝试时启用 `connectedDevice` 前台服务，通知栏显示连接状态；没有连接时停止服务。所有端切后台后都继续同步，前台服务启动失败或停止也不会主动取消 Go 订阅和网络连接。系统实际挂起进程或中断连接后，恢复运行时自动补同步；回到前台不会重建仍健康的连接，也不会重发消息。
 
-实时观察到的任务按设备、Provider、会话和 turn 隔离通知；运行中显示进度，完成、失败或停止会更新通知。切到其他会话后，独立的 watch 继续跟踪已观察到的运行任务；历史缓存不会触发通知。点击任务通知重新打开对应会话。活动任务在线时持有带超时、定期续期的 partial WakeLock，结束、离线或服务停止时释放。
+连接状态和任务通知归入同一个 Android 通知组，由系统控制折叠和展开。每台设备上各 Provider 的每个会话保留一条任务通知，运行中显示进度，完成、失败或停止时更新，点击可重新打开对应会话。新一轮任务会替换上一轮结果，旧任务的延迟回调不会覆盖新任务。断开连接后，已显示的任务结果仍会保留。
+
+切到其他会话后，独立的 watch 继续跟踪已观察到的运行任务；历史缓存不会触发通知。活动任务在线时持有带超时、定期续期的 partial WakeLock，结束、离线或服务停止时释放。
 
 构建原生 Host 需要 Android SDK 的 `aapt2`、`d8`、`zipalign`、`apksigner` 和 OpenSSL；manifest 交给 SDK 编译，保留服务类型及权限。CI 仍使用已有签名身份。服务不会在用户移除应用任务后自行复活。Android 厂商省电和强制停止仍可能结束进程，iOS 和浏览器不采用 Android 的常驻服务方案。
 

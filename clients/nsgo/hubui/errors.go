@@ -115,6 +115,8 @@ func codeErrorText(l locales.Messages, code, action string) string {
 		return l.ErrFeatureUnsupported()
 	case control.WriteOutcomeUnknown:
 		return l.OperationTimeoutHint()
+	case control.TurnChanged:
+		return l.OperationTurnChanged()
 	case control.SessionReadOnly:
 		return l.LockedChat()
 	}
@@ -294,8 +296,8 @@ func operationErrorWithCode(l locales.Messages, raw, code string, failure *sessi
 
 // Keep the failed operation's context: the user can switch sessions while RPC runs.
 type sessionOperationError struct {
-	cause                                             error
-	target, device, provider, session, source, method string
+	cause                                                        error
+	target, device, provider, agentName, session, source, method string
 }
 
 func (e *sessionOperationError) Error() string { return e.cause.Error() }
@@ -306,21 +308,27 @@ type accessHelp struct {
 	Steps              []string
 }
 
+func lockedHost(l locales.Messages, target, device string) string {
+	if target == control.LocalTarget {
+		return l.LockedHostLocal()
+	}
+	device = strings.TrimSpace(device)
+	if device == "" || device == "Goswarm" {
+		return l.LockedHostDefault()
+	}
+	return l.LockedHostNamed(device)
+}
+
 func sessionAccessHelp(l locales.Messages, raw string, failure *sessionOperationError) accessHelp {
 	if failure == nil || failure.Error() != raw || failure.method != "send" && failure.method != "steer" || control.ErrorCode(failure) != provider.WriterConflict {
 		return accessHelp{}
 	}
-	h := accessHelp{Title: l.CodexLockedTitle(), Description: l.CodexLockedDescription()}
-	where := l.CodexLockedHostDefault()
-	if failure.device != "" {
-		where = l.CodexLockedHostNamed(failure.device)
+	host := lockedHost(l, failure.target, failure.device)
+	return accessHelp{
+		Title:       l.LockedElsewhere(),
+		Description: l.LockedElsewhereHint(failure.agentName, host),
+		Steps:       []string{l.LockedStep1(failure.agentName, host), l.LockedStep2(), l.LockedStep3()},
 	}
-	h.Steps = []string{
-		l.CodexLockedStep1(where),
-		l.CodexLockedStep2(),
-		l.CodexLockedStep3(),
-	}
-	return h
 }
 
 // Hiding a composer (e.g. under a dialog) must not promote its error to a

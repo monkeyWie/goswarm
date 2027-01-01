@@ -33,7 +33,7 @@ func TestSessionErrorClassification(t *testing.T) {
 		{"interrupt", writerConflict, "codex-app", "app", "interrupt", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &sessionOperationError{cause: errors.New(tc.raw), target: "remote", device: "工作电脑", provider: tc.provider, source: tc.source, method: tc.method}
+			f := &sessionOperationError{cause: errors.New(tc.raw), target: "remote", device: "工作电脑", provider: tc.provider, agentName: "Codex", source: tc.source, method: tc.method}
 			if tc.provider == "codex-app" && tc.raw == writerConflict {
 				f.cause = &provider.Failure{Code: provider.WriterConflict, Cause: f.cause}
 			}
@@ -41,10 +41,26 @@ func TestSessionErrorClassification(t *testing.T) {
 			if (h.Title != "") != tc.guided {
 				t.Fatalf("unexpected guidance: %#v", h)
 			}
-			if tc.guided && (!strings.Contains(h.Steps[0], "工作电脑") || len(h.Steps) != 3) {
+			if tc.guided && (len(h.Steps) != 3 || !strings.Contains(h.Steps[0], "工作电脑") || !strings.Contains(h.Description, "Codex") || !strings.Contains(h.Description, "工作电脑")) {
 				t.Fatalf("wrong device or source guidance: %#v", h)
 			}
 		})
+	}
+}
+
+func TestSessionAccessHelpUsesOperationNames(t *testing.T) {
+	f := &sessionOperationError{
+		cause:  &provider.Failure{Code: provider.WriterConflict, Cause: errors.New(writerConflict)},
+		target: control.LocalTarget, device: "Studio", agentName: "Example Agent", method: "steer",
+	}
+	h := sessionAccessHelp(locales.In("zh-Hans"), writerConflict, f)
+	if h.Title != "已在另一个应用中打开" || h.Description != "请先在本机的 Example Agent 中关闭此会话，才能在这里继续。" {
+		t.Fatalf("incorrect local guidance: %#v", h)
+	}
+	f.target = "remote"
+	h = sessionAccessHelp(locales.In("en"), writerConflict, f)
+	if h.Description != "Close this chat in Example Agent on “Studio” to continue here." {
+		t.Fatalf("incorrect remote guidance: %#v", h)
 	}
 }
 
@@ -139,6 +155,12 @@ func TestUserAndAccountErrorFormatting(t *testing.T) {
 					err:       errors.New(`Post "https://goswarm.ai/api/account/device-email/send": tls: failed to verify certificate: x509: certificate has expired`),
 					want:      l.ErrSecureConnection(),
 					forbidden: []string{"x509", "tls:", "https://"},
+				},
+				{
+					name:      "late follow-up localized",
+					err:       &control.ResponseError{Code: control.TurnChanged, Message: "no active turn to steer (RPC -32600)"},
+					want:      l.OperationTurnChanged(),
+					forbidden: []string{"RPC", "steer"},
 				},
 				{
 					name:      "structured invalid code localized",

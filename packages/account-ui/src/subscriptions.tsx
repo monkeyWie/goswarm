@@ -253,8 +253,8 @@ export function PlanDetails({
         )}
       </div>
       <ul>
-        {(plan.termFeatures?.[cycle] ?? plan.features).map((f, i) => (
-          <li key={i}>
+        {(plan.termFeatures?.[cycle] ?? plan.features).map((f) => (
+          <li key={f.id}>
             <Check size={16} aria-hidden />
             {english ? f.en : f.zh}
           </li>

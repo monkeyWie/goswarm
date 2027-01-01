@@ -22,7 +22,7 @@ export function DocsShell({
         nav={{
           title: (
             <span className="brand">
-              <BrandMark /> goswarm{" "}
+              <BrandMark /> Goswarm{" "}
               <span className="docs-wordmark">/ {t("文档")}</span>
             </span>
           ),
@@ -30,10 +30,11 @@ export function DocsShell({
         }}
         githubUrl="https://github.com/monkeyWie/goswarm"
         links={[
-          { text: t("特性"), url: localizeHref("/", lang) + "#tools" },
+          { text: t("特性"), url: localizeHref("/", lang) + "#swarm" },
           { text: t("技术栈"), url: localizeHref("/technology", lang) },
           { text: t("价格"), url: localizeHref("/pricing", lang) },
-          { text: t("打开控制台 ↗"), url: "/web" },
+          { text: t("下载"), url: localizeHref("/download", lang) },
+          { text: t("打开网页版"), url: "/web" },
         ]}
       >
         {children}

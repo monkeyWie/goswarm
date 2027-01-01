@@ -70,6 +70,34 @@ func TestQuotaWireScope(t *testing.T) {
 	}
 }
 
+func TestScheduledIdentityIgnoresStaleUsage(t *testing.T) {
+	p := &Provider{broker: events.New()}
+	var reads, meters atomic.Int32
+	backendFixture(t, p, func(m rpc.Message) (any, *rpc.Error) {
+		switch m.Method {
+		case "account/read":
+			email := "first@example.org"
+			if reads.Add(1) > 2 {
+				email = "second@example.org"
+			}
+			return map[string]any{"account": usageAccount{Type: "chatgpt", Email: email, PlanType: "pro"}}, nil
+		case "account/rateLimits/read":
+			meters.Add(1)
+			return json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":100}}}`), nil
+		}
+		t.Error("unexpected request", m.Method)
+		return nil, nil
+	})
+	before, err := p.Usage(t.Context(), provider.UsageRequest{})
+	if err != nil || before.AccountKey == "" {
+		t.Fatal("failed to populate meter", err)
+	}
+	current, err := p.Usage(t.Context(), provider.UsageRequest{Identify: true, VerifyAccount: true})
+	if err != nil || current.AccountKey == "" || current.AccountKey == before.AccountKey || len(current.Windows) != 0 || meters.Load() != 1 {
+		t.Fatal("schedule used a cached account or fetched limits", err)
+	}
+}
+
 func TestUsageAccountSwitch(t *testing.T) {
 	p := &Provider{broker: events.New()}
 	var reads atomic.Int32

@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/monkeyWie/goswarm/internal/control"
+	"github.com/monkeyWie/goswarm/internal/device"
 	"github.com/monkeyWie/goswarm/internal/provider"
 )
 
@@ -158,6 +159,16 @@ func (d *DB) UpdateQuota(ctx context.Context, command, from, to string, next int
 	case "waiting":
 		stmt = "UPDATE quota_sends SET status='waiting',attempts=attempts+1,next_at=? WHERE command=? AND status=?"
 		args = []any{next, command, from}
+		if from == "sending" {
+			// A definitive refusal has a durable receipt. Keep it immutable and
+			// atomically give the next attempt its own command and payload ID.
+			id := "quota/" + device.Random()
+			stmt = `UPDATE quota_sends SET status='waiting', attempts=attempts+1, next_at=?,
+				command=?, payload=CAST(json_set(CAST(payload AS TEXT),'$.id',?) AS BLOB)
+				WHERE command=? AND status='sending'
+				AND NOT EXISTS(SELECT 1 FROM removed_sessions r WHERE r.provider=quota_sends.provider AND r.session=quota_sends.session)`
+			args = []any{next, id, id, command}
+		}
 	case "sending":
 		stmt += " AND NOT EXISTS(SELECT 1 FROM removed_sessions r WHERE r.provider=quota_sends.provider AND r.session=quota_sends.session)"
 	}

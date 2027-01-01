@@ -1,10 +1,23 @@
 ---
 title: Remote terminal
-description: Open a shell in the project directory from a conversation.
+description: Open a shell in a project and run commands on the selected computer.
 ---
 
-Open a conversation and select the terminal icon in the upper right. On a phone, open the **More** menu to find the terminal. On desktop you can also press **Control + backtick**. The shell opens in the project directory on the selected computer. In a new conversation you can open it before sending a message, and keep using it when you choose an agent.
+## Open the terminal
 
-Paired devices can use the terminal by default and run commands as the current system user. To turn this off, open **Connection settings** on the computer hosting the terminal and disable **Allow remote terminals**.
+- **Desktop or Web** — Select the terminal icon at the top right of the chat. On desktop you can also press Control and the backtick key.
+- **Phone** — Connect to the computer, open the conversation and choose **More → Terminal**.
 
-Use the plus button to open another tab. Each tab owns a shell. Hiding the panel, switching conversations or temporarily disconnecting leaves the shell running on the host. Closing the tab or ending the terminal stops its process. The macOS, Windows and Linux apps can host shells. The web, iOS and Android apps connect to shells on a paired desktop. The Android terminal requires an arm64 device running Android 10 or later.
+You can open a terminal before choosing an agent in a new session. Check the working directory with `pwd` on macOS, Linux or PowerShell, or `cd` in Windows Command Prompt.
+
+## Manage multiple processes
+
+Select the plus button to open an independent tab. For example, start a development server in one tab and run tests in another. Tap the local URL in a chat on your phone to [preview the page](/docs/guides/preview).
+
+Hiding the panel, switching chats or briefly disconnecting leaves the process running on the computer. Reopen the terminal to check output. To stop a program, end the command in its tab and close the tab.
+
+## Control access
+
+By default, paired devices can operate the terminal as the current system user. To disable it, turn off **Allow remote terminals** in **Settings → Connection** on the host. Review [Device Link](/docs/guides/device-link) access separately.
+
+macOS, Windows and Linux computers can host shells. Browsers and phones can connect to paired computers. Android terminal support requires an arm64 device with Android 10 or newer.

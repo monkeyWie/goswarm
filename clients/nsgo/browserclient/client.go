@@ -40,6 +40,7 @@ type Pairing struct {
 	SaveRoutes              func(context.Context, relay.Routes) error `json:"-"`
 }
 type frame struct {
+	Channel    string        `json:"channel,omitempty"`
 	RoutePlan  *relay.Routes `json:"routePlan,omitempty"`
 	Protocol   int           `json:"protocol"`
 	Probe      bool          `json:"probe,omitempty"`
@@ -86,6 +87,8 @@ type Client struct {
 	ctx          context.Context
 	cancel       context.CancelFunc
 	ws           *websocket.Conn
+	sharedSignal bool
+	channel      string
 	dataWS       atomic.Pointer[websocket.Conn]
 	p            Pairing
 	id, nonce    string
@@ -121,11 +124,11 @@ func id() string {
 }
 func Connect(ctx context.Context, p Pairing) (*Client, error) {
 	return connectivity.RetrySetup(ctx, func(setup context.Context) (*Client, error) {
-		return connectOnce(setup, p)
+		return connectOnce(setup, p, nil)
 	})
 }
 
-func connectOnce(ctx context.Context, p Pairing) (*Client, error) {
+func connectOnce(ctx context.Context, p Pairing, raceRelay func(*Client, string)) (*Client, error) {
 	l := locales.Current()
 	u, e := url.Parse(p.Relay)
 	rawKey, ke := hex.DecodeString(p.Key)
@@ -143,6 +146,7 @@ func connectOnce(ctx context.Context, p Pairing) (*Client, error) {
 		return nil, wrapError(l.BcSignalFailed(e.Error()), e)
 	}
 	qroute.Note(ctx, "signal", "signal", l.BcSignalConnected(), u.Host, "success")
+	connectivity.ReportRelayAccess(ctx, welcome.AllowRelay)
 	// Connection lifetime outlives pairing and all ordinary business requests.
 	c, e := newClient(ctx, p, ws, welcome.Peer)
 	p.credentials.Push(welcome.RoutePlan)
@@ -155,6 +159,30 @@ func connectOnce(ctx context.Context, p Pairing) (*Client, error) {
 		q.Set("peer", c.id)
 		u.RawQuery = q.Encode()
 		qroute.Note(ctx, "relay-endpoint", "relay", l.BcRelayEndpoint(), u.Scheme+"://"+u.Host+u.Path, "info")
+		if raceRelay != nil && !p.RelayOnly {
+			// Use the existing WebRTC signal channel for a second peer with
+			// its own handshake, inbox and probes, sharing one service socket.
+			direct := p
+			direct.directOnly = true
+			rtc, err := newClient(ctx, direct, ws, welcome.Peer+"/"+packet.WebRTC)
+			if err != nil {
+				c.Close()
+				return nil, err
+			}
+			rtc.channel = packet.WebRTC
+			c.p.RelayOnly = true
+			c.sharedSignal, rtc.sharedSignal = true, true
+			life, cancel := context.WithCancel(context.Background())
+			go func() {
+				defer cancel()
+				<-c.ctx.Done()
+				<-rtc.ctx.Done()
+			}()
+			go c.readLoop(life, rtc)
+			go c.keepAlive(life)
+			raceRelay(c, u.String())
+			return rtc.verify(ctx)
+		}
 		if p.RelayOnly {
 			relayCtx, stop := context.WithTimeout(ctx, qroute.StageTimeout)
 			data, err := c.openRelay(relayCtx, u.String())
@@ -180,8 +208,8 @@ func connectOnce(ctx context.Context, p Pairing) (*Client, error) {
 			c.runRelay(u.String())
 		}()
 	}
-	go c.readLoop()
-	go c.keepAlive()
+	go c.readLoop(c.ctx, nil)
+	go c.keepAlive(c.ctx)
 	if p.RelayOnly && c.dataWS.Load() == nil {
 		c.Close()
 		return nil, errors.New(l.BcNoRelayPermission())
@@ -287,6 +315,7 @@ func (c *Client) verify(ctx context.Context) (*Client, error) {
 		return nil, wrapError(l.BcVerifyFailed(e.Error()), e)
 	}
 	if status, ok := network.(Object); ok {
+		c.hostFeatures.TokenUsage, _ = status["tokenUsage"].(bool)
 		c.hostFeatures.Platform, _ = status["platform"].(string)
 		c.hostFeatures.Terminal, _ = status["terminal"].(bool)
 		c.hostFeatures.TerminalProfiles, _ = status["terminalProfiles"].(bool)
@@ -492,13 +521,13 @@ func (c *Client) watchPaths() {
 	}
 }
 
-func (c *Client) keepAlive() {
+func (c *Client) keepAlive(life context.Context) {
 	tick := time.NewTicker(25 * time.Second)
 	defer tick.Stop()
 	lastTick := time.Now()
 	for {
 		select {
-		case <-c.ctx.Done():
+		case <-life.Done():
 			return
 		case <-tick.C:
 			if time.Since(lastTick) > 45*time.Second {
@@ -512,7 +541,7 @@ func (c *Client) keepAlive() {
 				_ = closeSocket(c.ws)
 				return
 			}
-			ctx, stop := context.WithTimeout(c.ctx, 10*time.Second)
+			ctx, stop := context.WithTimeout(life, 10*time.Second)
 			confirmed, err := pingSocket(ctx, c.ws)
 			if confirmed {
 				c.heartbeat.Store(time.Now().UnixNano())
@@ -545,7 +574,11 @@ func (c *Client) relayFrame(kind string, b []byte, probe bool) error {
 	if e != nil {
 		return e
 	}
-	raw, _ := json.Marshal(frame{Peer: c.id, Kind: kind, Body: packet, Probe: probe})
+	peerID := c.id
+	if c.channel != "" {
+		peerID = strings.TrimSuffix(peerID, "/"+c.channel)
+	}
+	raw, _ := json.Marshal(frame{Peer: peerID, Channel: c.channel, Kind: kind, Body: packet, Probe: probe})
 	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 	defer cancel()
 	if c.node != nil {
@@ -567,13 +600,16 @@ func (c *Client) relayFrame(kind string, b []byte, probe bool) error {
 	}
 	return socket.Write(ctx, websocket.MessageText, raw)
 }
-func (c *Client) readLoop() {
+func (c *Client) readLoop(life context.Context, rtc *Client) {
 	defer closeSocket(c.ws)
 	for {
-		_, raw, e := c.ws.Read(c.ctx)
+		_, raw, e := c.ws.Read(life)
 		if e != nil {
 			l := locales.Current()
 			c.signalLost.Store(true)
+			if rtc != nil {
+				rtc.signalLost.Store(true)
+			}
 			c.note("signal-lost", "signal", l.BcSignalLost(), e.Error(), "warning")
 			if strings.HasPrefix(c.Path(), "P2P") {
 				c.note("signal-independent", "signal", l.BcSignalIndependent(), l.BcSignalIndependentDetail(), "info")
@@ -588,7 +624,13 @@ func (c *Client) readLoop() {
 		if json.Unmarshal(raw, &f) != nil || f.Peer != c.id {
 			continue
 		}
-		c.handleFrame(f)
+		if f.Channel == "" {
+			if c.ctx.Err() == nil {
+				c.handleFrame(f)
+			}
+		} else if rtc != nil && f.Channel == rtc.channel && rtc.ctx.Err() == nil {
+			rtc.handleFrame(f)
+		}
 	}
 }
 func (c *Client) handleFrame(f frame) {
@@ -1068,7 +1110,7 @@ func (c *Client) Close() {
 		if c.node != nil {
 			c.node.Close()
 		}
-		if c.ws != nil {
+		if c.ws != nil && !c.sharedSignal {
 			closeSocket(c.ws)
 		}
 		if socket := c.dataWS.Swap(nil); socket != nil {

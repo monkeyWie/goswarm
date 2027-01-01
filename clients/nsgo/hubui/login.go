@@ -78,7 +78,6 @@ func (s *State) signInForm(cx *core.Scope, close func(), challenge *core.Signal[
 	generation := s.accountGeneration
 	msg := locales.For(cx)
 	email, code := core.NewSignal(cx, ""), core.NewSignal(cx, "")
-	bindLoginInput(cx, email.GetUntracked)
 	failure := core.NewSignal(cx, "")
 	errorMessage := loginFailure(cx, failure)
 	ref := new(base.OtpInputRef)
@@ -185,6 +184,7 @@ func (s *State) signInForm(cx *core.Scope, close func(), challenge *core.Signal[
 				errorMessage, actions,
 			}}
 		}
+		bindLoginInput(cx, email.GetUntracked)
 		emailLabel := label(cx, msg.LoginEmail(), 13, true)
 		emailLabel.Style.FlexGrow = 1
 		existing := button(cx, "account-have-code", msg.HaveLoginCode(), nil, "ghost", showCode).(core.View)

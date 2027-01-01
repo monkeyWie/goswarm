@@ -17,6 +17,8 @@ var brandLogos = func() map[string]*core.SVG {
 	return logos
 }()
 
+func swarmIcon() *core.SVG { return brandLogos["swarm"] }
+
 var tierLogos = func() map[int64]*core.SVG {
 	logos := map[int64]*core.SVG{}
 	for level, path := range brandicons.TierPaths() {

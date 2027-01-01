@@ -24,10 +24,13 @@ const (
 // UsageRequest separates account discovery from a quota read. Fresh on the
 // outer RPC only controls offline controller storage.
 type UsageRequest struct {
-	CachedOnly bool `json:"cachedOnly,omitempty"`
-	Identify   bool `json:"identify,omitempty"`
-	Manual     bool `json:"manual,omitempty"`
-	ForSend    bool `json:"forSend,omitempty"`
+	// Only the execution host may require current identity for a reservation.
+	// This check must never inherit a stale account from the meter cache.
+	VerifyAccount bool `json:"-"`
+	CachedOnly    bool `json:"cachedOnly,omitempty"`
+	Identify      bool `json:"identify,omitempty"`
+	Manual        bool `json:"manual,omitempty"`
+	ForSend       bool `json:"forSend,omitempty"`
 }
 
 // UsageCache lives on the execution host, shared by all connected controllers.
@@ -163,7 +166,7 @@ func (c *UsageCache) Read(ctx context.Context, r UsageRequest, read func(context
 			}
 		}
 		now := time.Now()
-		if u, ok := c.cached(now, r); ok {
+		if u, ok := c.cached(now, r); ok && !r.VerifyAccount {
 			c.mu.Unlock()
 			return u, nil
 		}
@@ -179,6 +182,12 @@ func (c *UsageCache) Read(ctx context.Context, r UsageRequest, read func(context
 		defer c.mu.Unlock()
 		if epoch != c.epoch {
 			return Usage{}, ErrUnavailable
+		}
+		if r.VerifyAccount {
+			if u.AccountKey != "" && c.value.AccountKey != u.AccountKey {
+				c.value, c.last, c.failures = u, time.Time{}, 0
+			}
+			return u, err
 		}
 		now = time.Now()
 		var failure *UsageError

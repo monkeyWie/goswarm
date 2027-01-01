@@ -1,9 +1,6 @@
 package system
 
-import (
-	"os"
-	"os/exec"
-)
+import "os"
 
 func FindCLI(configured, app string) string {
 	paths := append([]string{configured}, bundledCLIPaths(app)...)
@@ -15,6 +12,5 @@ func FindCLI(configured, app string) string {
 			return p
 		}
 	}
-	p, _ := exec.LookPath("codex")
-	return p
+	return standaloneCLI()
 }

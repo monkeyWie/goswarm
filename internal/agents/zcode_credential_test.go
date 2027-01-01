@@ -98,17 +98,6 @@ func newZCodeFakeAPI(t *testing.T) *zcodeFakeAPI {
 
 func (a *zcodeFakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
-	if r.URL.Path == "/api/auth/z/login" {
-		var input struct {
-			Token string `json:"token"`
-		}
-		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "" || json.Unmarshal(body, &input) != nil || input.Token == "" {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"code": 200, "data": map[string]string{"access_token": "business-" + input.Token}})
-		return
-	}
 	a.mu.Lock()
 	a.requests = append(a.requests, strings.Join([]string{r.Method + " " + r.URL.Path, r.Header.Get("Authorization"), string(body)}, " | "))
 	answer, n, before := a.answer, a.issued, a.before
@@ -171,9 +160,9 @@ func TestZCodeProjectTokenExchange(t *testing.T) {
 		t.Fatalf("cached answer: %+v %v requests=%v", material, err, api.sent())
 	}
 	want := []string{
-		"GET /api/biz/customer/getCustomerInfo | business-login-1 | ",
-		"GET /api/biz/v1/organization/org-1/projects/proj-1/api_keys | Bearer business-login-1 | ",
-		`POST /api/biz/v1/organization/org-1/projects/proj-1/api_keys/key-1.abc/access_tokens | Bearer business-login-1 | {"clientType":"zcode","clientVersion":"4.1.2"}`,
+		"GET /api/biz/customer/getCustomerInfo | login-1 | ",
+		"GET /api/biz/v1/organization/org-1/projects/proj-1/api_keys | Bearer login-1 | ",
+		`POST /api/biz/v1/organization/org-1/projects/proj-1/api_keys/key-1.abc/access_tokens | Bearer login-1 | {"clientType":"zcode","clientVersion":"4.1.2"}`,
 	}
 	if sent := api.sent(); len(sent) != len(want) {
 		t.Fatalf("requests %v", sent)
@@ -524,35 +513,34 @@ func zcodeDesktopFixture(t *testing.T, entries map[string]string, selection stri
 	return auth, api, v2
 }
 
-func TestZCodeSavedBusinessLoginSurvivesGrantExpiryAndRestart(t *testing.T) {
-	ctx := context.Background()
-	const expiredGrant = "header.eyJleHAiOjF9.sig"
-	a, api, dir := zcodeDesktopFixture(t, map[string]string{"oauth:zai:access_token": expiredGrant}, zcodePlanIndividual)
-	// Simulate a completed browser login before the OAuth grant's expiry.
-	if err := a.token.saveBusiness(ctx, zcodeBusinessLogin{Grant: zcodeFingerprint(expiredGrant), Token: "platform-session", Expires: time.Now().Add(time.Hour).Unix()}); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(a.token.businessPath())
-	if err != nil || strings.Contains(string(data), "platform-session") {
-		t.Fatal("platform login was not sealed")
-	}
-	a.token = zcodeFixtureSource(api, newZCodeCredentialStore(dir))
-	ask := zcodeRuntimeHeadersAsk{ProviderID: "account:zai-individual-coding-plan"}
-	if !a.authorized() {
-		t.Fatal("restart lost the platform login")
-	}
-	material, err := a.requestAuth(ctx, ask)
-	if err != nil || material.APIKey == "" {
-		t.Fatalf("using platform login: %v", err)
-	}
-	if requests := api.sent(); len(requests) != 3 || !strings.Contains(requests[0], " | platform-session | ") {
-		t.Fatal("project lookup did not use the preserved login")
-	}
-	api.answer = func(w http.ResponseWriter, _ int) { w.WriteHeader(http.StatusUnauthorized) }
-	a.token = zcodeFixtureSource(api, a.store)
-	_, err = a.requestAuth(ctx, ask)
-	if zcodeAuthFailure(err) != errZCodeLoginExpired || a.authorized() {
-		t.Fatal("revoked platform session did not expose authorization")
+func TestZCodeRejectedLoginOffersAuthorizationAndRecovers(t *testing.T) {
+	for _, refusal := range []string{`{"code":401,"success":false,"data":null}`, `{"code":"401","data":null}`} {
+		a, api, dir := zcodeDesktopFixture(t, map[string]string{"oauth:zai:access_token": "platform-login"}, zcodePlanIndividual)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/biz/customer/getCustomerInfo" && r.Header.Get("Authorization") == "platform-login" {
+				_, _ = io.WriteString(w, refusal)
+				return
+			}
+			api.ServeHTTP(w, r)
+		}))
+		t.Cleanup(server.Close)
+		a.token.origin = func(string) string { return server.URL }
+		ask := zcodeRuntimeHeadersAsk{ProviderID: "account:zai-individual-coding-plan"}
+		if !a.authorized() {
+			t.Fatal("valid CLI login was ignored")
+		}
+		_, err := a.requestAuth(t.Context(), ask)
+		if zcodeAuthFailure(err) != errZCodeLoginExpired || a.authorized() || len(api.sent()) != 0 {
+			t.Fatal("plan rejection did not expose authorization")
+		}
+		zcodeWriteStore(t, dir, map[string]string{"oauth:zai:access_token": "fresh-login"})
+		if !a.authorized() {
+			t.Fatal("old rejection hid the replacement login")
+		}
+		material, err := a.requestAuth(t.Context(), ask)
+		if err != nil || material.APIKey == "" || len(api.sent()) != 3 {
+			t.Fatalf("new login: %v", err)
+		}
 	}
 }
 

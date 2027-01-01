@@ -41,8 +41,7 @@ func (s *State) home(cx *core.Scope) core.Node {
 			stopDiscovery()
 		}
 	})
-	// A cached list is usable at once; a stale one refreshes on its own and
-	// arrives through the catalogue revision below. Only a manual refresh waits.
+	// Keep a cached list usable while opening the picker requests fresh models.
 	discover := func(r composerDestination, refresh bool) {
 		if stopDiscovery != nil {
 			stopDiscovery()
@@ -92,7 +91,8 @@ func (s *State) home(cx *core.Scope) core.Node {
 			}
 		}
 		pending := *base
-		pending.loading = refresh || len(base.models) == 0
+		pending.loading = len(base.models) == 0
+		pending.refreshing = refresh && !pending.loading
 		s.homeModels.Set(&pending)
 		// Discovery is bounded by the API. This context only ends with the view.
 		read, stop := context.WithCancel(ctx)
@@ -199,23 +199,15 @@ func (s *State) home(cx *core.Scope) core.Node {
 			host := target()
 			return core.Untracked(cx, func() core.Node {
 				open := core.NewSignal(cx, false)
-				cx.Effect(func() {
-					if open.Get() {
-						pick := s.homeModels.GetUntracked()
-						if pick == nil || pick.loading || !available.GetUntracked() {
-							return
-						}
-						if pick.err != "" {
-							discover(route.GetUntracked(), false)
-						} else if pick.workspace != "" {
-							s.draftModels.lookup(s.api, composerDestination{pick.source, pick.agent, pick.workspace})
-						}
-					}
-				})
 				return s.modelPicker(cx, host, busy, open, s.homeModels, func(id string) {
 					s.homeChoice = composerDestination{host: host, agent: id, path: route.GetUntracked().path}
 					s.changed()
-				}, func() {}, func() { discover(route.GetUntracked(), true) })
+				}, func() {}, func() {
+					// The initial lookup also resolves the workspace for cached previews.
+					if pick := s.homeModels.GetUntracked(); pick != nil && (pick.workspace != "" || pick.err != "") {
+						discover(route.GetUntracked(), true)
+					}
+				})
 			})
 		})
 	}, Else: func(cx *core.Scope) core.Node {
@@ -304,6 +296,32 @@ func (s *State) localDeviceName(cx *core.Scope) string {
 	return locales.For(cx).LocalDevice()
 }
 
+func (s *State) hasConnectionCode() bool {
+	s.read()
+	return str(s.host, "connectionId") != ""
+}
+
+// Registration runs before the host network is ready. Its retry loop reports
+// an error between attempts. A previously issued code stays usable offline.
+func (s *State) connectionCodePending(cx *core.Scope) core.Node {
+	l := locales.For(cx)
+	return core.Show{When: func() bool {
+		s.read()
+		return str(object(s.host["network"]), "state") == "error"
+	}, Then: func(cx *core.Scope) core.Node {
+		msg := label(cx, l.ConnectionCodeRetrying(), 13, true)
+		msg.TestID, msg.Role, msg.Style.TextAlign = "connection-code-retrying", core.RoleStatus, core.TextAlignCenter
+		return msg
+	}, Else: func(cx *core.Scope) core.Node {
+		title := l.ConnectionCodeLoading()
+		message := label(cx, title, 13, true)
+		message.Style.FlexShrink = core.Shrink(1)
+		line := row(s.loadingRing("connection-code-loading", title, 16), message).(core.View)
+		line.Style.JustifyContent = core.JustifyCenter
+		return line
+	}}
+}
+
 func (s *State) localDeviceCode(cx *core.Scope, id string, size core.Points) core.Text {
 	return core.Text{TestID: id, ContentFunc: func() string {
 		s.read()
@@ -311,16 +329,13 @@ func (s *State) localDeviceCode(cx *core.Scope, id string, size core.Points) cor
 		if len(v) == 6 {
 			return v[:3] + " " + v[3:]
 		}
-		if v != "" {
-			return v
-		}
-		return locales.For(cx).DeviceNotRegistered()
+		return v
 	}, Selectable: core.SelectableOn, Style: core.Style{FontSize: size, FontWeight: core.FontWeightSemibold, LetterSpacing: 2, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}}
 }
 
 func (s *State) localOverview(cx *core.Scope, prefix string) core.Node {
 	msgs := locales.For(cx)
-	hasID := func() bool { s.read(); return !s.localBlocked() && str(s.host, "connectionId") != "" }
+	hasID := func() bool { return !s.localBlocked() && s.hasConnectionCode() }
 	copyID := s.copyButton(cx, prefix+"copy-device-id", msgs.CopyDeviceID(), "outline", func() string { return str(s.host, "connectionId") }, func() bool { return !hasID() })
 	qr := button(cx, prefix+"show-qr", msgs.DeviceQRCode(), lucide.QrCode, "outline", func() { s.dialog.Set("qr") }).(core.View)
 	qr.Disabled = s.deviceQRUnavailable
@@ -329,17 +344,18 @@ func (s *State) localOverview(cx *core.Scope, prefix string) core.Node {
 			s.hostingHeader(cx, nil),
 			row(identityGlyph(cx, platformIconKey(platformClientInfo().Platform), 22), singleLine(cx, func() string { return s.localDeviceName(cx) }, 16, false), spacer(), dynamicText(cx, func() string {
 				s.read()
-				if s.localBlocked() {
+				if !hasID() {
 					return ""
 				}
 				return str(s.host, "status")
 			}, 12, true), core.Show{When: hasID, Then: func(cx *core.Scope) core.Node { return s.connectionIndicator(cx, func() string { return "" }, prefix) }}),
 			s.hostingControl(cx), core.Show{When: func() bool { return !s.localBlocked() }, Then: func(cx *core.Scope) core.Node {
-				return core.Group{label(cx, msgs.YourDeviceID(), 12, true),
-					s.localDeviceCode(cx, prefix+"device-code", 36)}
+				return core.Show{When: s.hasConnectionCode, Else: s.connectionCodePending, Then: func(cx *core.Scope) core.Node {
+					return core.Group{label(cx, msgs.YourDeviceID(), 12, true), s.localDeviceCode(cx, prefix+"device-code", 36)}
+				}}
 			}},
 			singleLine(cx, func() string { s.read(); return str(s.host, "serviceUrl") }, 12, true),
-			actionRow(core.Show{When: func() bool { return !s.localBlocked() }, Then: func(cx *core.Scope) core.Node { return core.Group{copyID, qr} }}, row(
+			actionRow(core.Show{When: hasID, Then: func(cx *core.Scope) core.Node { return core.Group{copyID, qr} }}, row(
 				labelledIconButton(cx, prefix+"configure-service", msgs.ConfigureService(), lucide.Settings2, func() { s.openSettings("connection") }),
 				labelledIconButton(cx, prefix+"manage-access", msgs.AccessManagement(), lucide.ShieldCheck, func() { s.dialogReturn = ""; s.dialog.Set("local-access") }))),
 		),

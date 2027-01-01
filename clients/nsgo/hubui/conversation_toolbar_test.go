@@ -112,6 +112,9 @@ func TestConversationToolbarDetailsPreserveWorkspace(t *testing.T) {
 	}
 	app.Press("id:conversation-more")
 	app.Find("id:downloads")
+	if app.Exists("id:copy-session-id") {
+		t.Fatal("compact desktop conversation menu exposed Copy session ID")
+	}
 	app.Screenshot("conversation-toolbar-local-compact")
 }
 

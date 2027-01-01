@@ -100,9 +100,6 @@ func zcodeScratchSession(ss Object) bool {
 }
 
 func (s *State) delegatedChildren() map[string]bool {
-	if strings.TrimSpace(s.sessionSearch) != "" || s.filters.count() != 0 {
-		return nil
-	}
 	// A link identifies the child even if the host page is stale or the
 	// original task stopped following its turn after additional input.
 	children := make(map[string]bool)

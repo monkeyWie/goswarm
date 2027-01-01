@@ -4,6 +4,15 @@ const schema = `
 PRAGMA auto_vacuum=INCREMENTAL;
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS token_sources(source TEXT PRIMARY KEY, checkpoint BLOB NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS token_events(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT UNIQUE NOT NULL, ts INTEGER NOT NULL,
+ agent TEXT NOT NULL, model TEXT NOT NULL, session TEXT NOT NULL,
+ input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS token_time ON token_events(ts);
+CREATE INDEX IF NOT EXISTS token_session_time ON token_events(agent,model,session,ts);
+CREATE TABLE IF NOT EXISTS token_origin(id INTEGER PRIMARY KEY CHECK(id=1), epoch TEXT NOT NULL);
+INSERT OR IGNORE INTO token_origin VALUES(1,lower(hex(randomblob(16))));
 CREATE TABLE IF NOT EXISTS agent_projects(provider TEXT,id TEXT,definition BLOB NOT NULL,PRIMARY KEY(provider,id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS host_sessions(scope TEXT NOT NULL,id TEXT NOT NULL,value BLOB NOT NULL,PRIMARY KEY(scope,id));
 CREATE TABLE IF NOT EXISTS directory_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,id TEXT NOT NULL,value BLOB,deleted INTEGER NOT NULL DEFAULT 0);
@@ -106,6 +115,9 @@ CREATE TRIGGER IF NOT EXISTS loaded_prompt_edit AFTER UPDATE OF value ON message
 END;
 CREATE TRIGGER IF NOT EXISTS loaded_prompt_remove AFTER DELETE ON loaded_prompt_docs BEGIN
  DELETE FROM loaded_prompt_fts WHERE rowid=old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS remove_observed_prompts AFTER INSERT ON removed_sessions BEGIN
+ DELETE FROM history_heads WHERE env='@observed' AND provider=new.provider AND session=new.session;
 END;
 PRAGMA user_version=1;
 COMMIT;`

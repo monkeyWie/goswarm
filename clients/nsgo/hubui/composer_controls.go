@@ -367,6 +367,7 @@ func (s *State) composerSettingsRow(cx *core.Scope) core.Node {
 					permission := str(control, "kind") == "permission" || id == "permission" || len(fullIDs) != 0 || fullSelected
 					if len(options) == 0 || !canEdit || !idleTurn && !s.composerControlDuringTurn(control) {
 						if permission {
+							icon := permissionIcon(selected, modes, fullSelected)
 							ink := func() core.Color {
 								if fullSelected {
 									return cx.Palette().Warning
@@ -374,9 +375,9 @@ func (s *State) composerSettingsRow(cx *core.Scope) core.Node {
 								return palette(cx).mutedText
 							}
 							if s.narrowLayout() {
-								pickers = append(pickers, core.View{Role: core.RoleImage, Label: title, Tooltip: tooltipCard(cx, label(cx, title, 12, false)), Style: compactPermissionStyle(), Children: []core.Node{permissionGlyph(20, ink)}})
+								pickers = append(pickers, core.View{Role: core.RoleImage, Label: title, Tooltip: tooltipCard(cx, label(cx, title, 12, false)), Style: compactPermissionStyle(), Children: []core.Node{permissionGlyph(icon, 20, ink)}})
 							} else {
-								pickers = append(pickers, row(permissionGlyph(16, ink), ui.Text(title, 12, ui.Regular, ink)))
+								pickers = append(pickers, row(permissionGlyph(icon, 16, ink), permissionText(title, 12, ui.Regular, ink)))
 							}
 							continue
 						}
@@ -436,6 +437,10 @@ func composerOptions(cx *core.Scope, control Object) (string, string, string, []
 		if selected == option.ID {
 			title = option.Label
 		}
+	}
+	// A display-only selection may have no matching choice.
+	if modes[selected] == "" {
+		modes[selected] = mode
 	}
 	fullSelected = fullSelected || fullIDs[selected]
 	if fullSelected {

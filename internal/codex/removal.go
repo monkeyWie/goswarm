@@ -56,5 +56,13 @@ func (p *Provider) RemoveSession(ctx context.Context, id string, opts provider.R
 	if errors.Is(err, provider.ErrUnavailable) {
 		return err
 	}
+	if err == nil && p.prompts != nil {
+		// Serialize erasure after already queued snapshots. Deleting the original
+		// does not detach its ID or permit replay of the provider mutation.
+		select {
+		case p.prompts <- observedPrompts{session: id, remove: true}:
+		case <-ctx.Done():
+		}
+	}
 	return serverWriteError("thread/delete", err)
 }

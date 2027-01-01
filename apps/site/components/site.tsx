@@ -32,9 +32,13 @@ export function SiteFooter() {
       <div className="footer-top">
         <div>
           <Link className="brand" href="/">
-            <BrandMark /> goswarm
+            <BrandMark /> Goswarm
           </Link>
-          <p>{t("你的 Agent 聚合工作台。")}</p>
+          <p>
+            {locale === "en"
+              ? "A lightweight Agent IDE, ready out of the box."
+              : "开箱即用的轻量级 Agent IDE。"}
+          </p>
           <SupportContact className="footer-contact" />
         </div>
         {[
@@ -45,6 +49,10 @@ export function SiteFooter() {
               [t("技术栈"), "/technology"],
               [t("价格"), "/pricing"],
               [t("下载"), "/download"],
+              [
+                locale === "en" ? "FAQ" : "常见问题",
+                localizeHref("/", locale) + "#faq",
+              ],
             ],
           ],
           [
@@ -53,16 +61,20 @@ export function SiteFooter() {
               [t("远程终端"), "/docs/guides/terminal"],
               [t("快速开始"), "/docs/quick-start"],
               [t("Agent 接入"), "/docs/agents"],
-              [t("自建服务"), "/docs/self-hosting"],
-              [t("常见问题"), "/docs/guides/troubleshooting"],
+              [t("自托管"), "/docs/self-hosting"],
+              [
+                locale === "en" ? "Troubleshooting" : "问题排查",
+                "/docs/guides/troubleshooting",
+              ],
             ],
           ],
           [
             t("开发者"),
             [
               ["GitHub", "https://github.com/monkeyWie/goswarm"],
-              ["Go", "/docs/self-hosting/go"],
-              ["Cloudflare", "/docs/self-hosting/cloudflare"],
+              ["Cloudflare Worker", "/docs/self-hosting/cloudflare"],
+              ["Docker", "/docs/self-hosting/docker"],
+              ["VPS", "/docs/self-hosting/go"],
               [t("贡献指南"), "/docs/contributing"],
               [t("连接协议"), "/docs/architecture/protocol"],
               [t("安全与隐私"), "/docs/privacy"],
@@ -81,7 +93,7 @@ export function SiteFooter() {
       </div>
       <div className="footer-bottom">
         <span>
-          © {new Date().getFullYear()}
+          © {new Date().getUTCFullYear()}{" "}
           {t("Goswarm · 核心源码采用 MITNC-1.0 许可")}
         </span>
         {legal ? (

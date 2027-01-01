@@ -270,8 +270,15 @@ func (w *sessionStream) finishSnapshot(started time.Time, epoch string, t Object
 	// A verified terminal snapshot can replace a live turn that the host
 	// imported under a different ID. Previews and older reads keep the tail.
 	summary := object(t["session"])
+	terminal := terminalTurn(summary)
+	if w.provider == "codex-app" && str(summary, "status") == "idle" {
+		// Codex records completion on the turn, not on the thread. Confirm
+		// both before discarding a cached live tail after reconnection.
+		turns := objects(t["turns"])
+		terminal = len(turns) > 0 && terminalTurn(turns[len(turns)-1])
+	}
 	settled := str(t, "streamEpoch") != "" && number(t, "streamCursor") >= w.snapshotFloor &&
-		terminalTurn(summary) && str(summary, "activeTurnId") == ""
+		terminal && str(summary, "activeTurnId") == ""
 	w.s.applyTranscript(t, true, !settled)
 	w.s.reconcileOutgoing(started)
 	w.s.rebuildMessages()

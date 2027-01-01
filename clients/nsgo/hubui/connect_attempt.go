@@ -17,7 +17,7 @@ import (
 type connectAttempt struct {
 	routes                                           routeAttempts
 	mode                                             *connectivity.RouteMode
-	stage, directory, availability                   string
+	stage, directory, availability, relayAccess      string
 	presenceAt                                       time.Time
 	signalObserved, signalAttempted, directAttempted bool
 	target                                           string
@@ -118,6 +118,13 @@ func (s *State) observeConnection(ctx context.Context, a *connectAttempt, curren
 				a.signalAttempted = true
 				if p.ID == "signal" && p.State == "success" {
 					a.signalObserved = true
+				}
+				if p.ID == "relay-access" {
+					a.relayAccess = p.Detail
+				}
+			case "handshake":
+				if p.State == "success" {
+					a.availability, a.presenceAt = "online", time.Now()
 				}
 			case "direct":
 				a.directAttempted = true
@@ -228,10 +235,12 @@ func (s *State) connectionPanel(cx *core.Scope, id string, fixed *connectAttempt
 			}
 			return b
 		}
-		viewPro := func() { s.replaceDialog("connection-plans") }
+		viewPro := func() {
+			s.replaceDialog(choose(initial, "pairing-plans", "connection-plans"))
+		}
 		// Keep the switch mounted as permissions change. The upgrade action is
 		// separate so a disabled control cannot change routes or open billing.
-		switchRow := core.Show{When: func() bool { return !notice.Get().offer && (ready() || !relay.Disabled()) }, Then: func(cx *core.Scope) core.Node {
+		switchRow := core.Show{When: func() bool { return relay.Checked() || !notice.Get().offer && (ready() || !relay.Disabled()) }, Then: func(cx *core.Scope) core.Node {
 			upgrade := core.Show{When: func() bool { return ready() && relay.Disabled() }, Then: func(cx *core.Scope) core.Node {
 				return s.compactProButton(cx, "force-relay-plans", viewPro)
 			}}
@@ -251,17 +260,24 @@ func (s *State) connectionPanel(cx *core.Scope, id string, fixed *connectAttempt
 				})
 			}
 			if initial {
-				return row(action(cx, "connect-edit", msgs.NetworkEdit(), "outline", func() {
+				editConnection := func() {
 					if a := attempt(); a != nil {
 						s.scanned = a.retryParams()
 					}
 					s.connectAttempt = nil
 					s.replaceDialog("connect")
-				}), action(cx, "connect-retry", msgs.NetworkRetry(), "primary", func() {
+				}
+				retry := action(cx, "connect-retry", msgs.NetworkRetry(), choose(notice.Get().offer, "outline", "primary"), func() {
 					if a := attempt(); a != nil {
 						s.connect(a.retryParams())
 					}
-				}))
+				})
+				if !notice.Get().offer {
+					return row(action(cx, "connect-edit", msgs.NetworkEdit(), "outline", editConnection), retry)
+				}
+				edit := contextualIconButton(cx, "connect-edit", msgs.NetworkEdit(), lucide.Pencil, editConnection)
+				edit.Style.Width, edit.Style.Height = core.Pt(44), core.Pt(44)
+				return row(edit, retry, s.compactProButton(cx, "relay-plans", viewPro))
 			}
 			if ready() {
 				title := msgs.NetworkReconnect()
@@ -310,6 +326,24 @@ func (a *connectAttempt) stop() {
 	if a.cancel != nil {
 		a.cancel()
 	}
+}
+
+func (s *State) connectionRelayPolicy(id string, a *connectAttempt) string {
+	s.read()
+	if id != "" && s.accountComputer(id) != nil {
+		return s.relayPolicy(id)
+	}
+	if a == nil || !a.signalObserved {
+		return ""
+	}
+	service := str(a.params, "service")
+	if id != "" {
+		service = str(s.networkDevice(id), "service")
+	}
+	if _, origin := s.accountEndpoint(); !isOfficialService(service) || !isOfficialService(origin) {
+		return ""
+	}
+	return a.relayAccess
 }
 
 // Only an account-owned target shares the controller's plan. A manually

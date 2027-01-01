@@ -1,19 +1,51 @@
 ---
-title: 部署到 Cloudflare
-description: 部署Worker，初始化 D1，连接自己的设备。
+title: Cloudflare Worker 一键部署
+description: 跟随 Cloudflare 向导创建自己的连接服务，用生成的 HTTPS 地址连接电脑和手机。
 ---
 
-## 一键部署
+准备好 Cloudflare 账号，并确保可以授权向导创建或连接 Git 仓库。使用默认的 `workers.dev` 地址即可，无需购买域名。Cloudflare 按账号计划计算资源用量和费用。
 
-打开仓库中的 [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm) 入口，授权你自己的 Cloudflare 账号，按向导创建服务。
+<Card title="一键部署到 Cloudflare ↗" href="https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm">
+  打开官方部署向导，使用 Goswarm 开源仓库。确认资源和权限后再开始部署。
+</Card>
 
-部署根仓库，**不要只选择 `apps/site` 子目录**，因为 Worker 依赖同一 pnpm workspace 中的连接核心。向导需要配置 Worker、一个 D1 数据库和 SQLite Durable Object。
+## 1. 创建服务
 
-按照向导授权 Worker、D1 和 Durable Objects 所需权限，完成后保存分配的服务地址与资源绑定。
+1. 登录 Cloudflare，选择用于运行服务的账号，按提示授权代码仓库。
+2. 保留仓库根目录作为构建目录。模板使用根目录的 `cloudflare.config.ts`，`apps/site` 是官网项目。
+3. 确认向导可以创建 Worker、D1 数据库和 Durable Objects。D1 保存设备身份和配对记录，Durable Objects 负责在线连接。
+4. 开始部署，等待构建和数据库初始化都完成。复制 Worker 的 HTTPS 地址，例如 `https://goswarm.example.workers.dev`。
 
-## 手动部署
+如果向导要求填写命令，构建使用 `pnpm build:web`，部署使用 `pnpm run deploy`。后者会在发布 Worker 后初始化空数据库。
 
-需要 Git、Go（版本见 `go.mod`）、Node.js 24、pnpm 10.34.5 和 Cloudflare 账号。在自己的目录克隆公共仓库：
+## 2. 验证部署
+
+打开生成的根地址。浏览器应跳转到 `/chat/`，显示 Goswarm 配对页面。还可以把下面的示例域名换成自己的，检查两个接口。
+
+```sh
+curl -fsS https://goswarm.example.workers.dev/healthz
+curl -fsS https://goswarm.example.workers.dev/p2p/v1/config
+```
+
+两条命令都应成功，第二条返回 JSON。Worker 在 443/TCP 上提供 HTTPS 和 WSS，处理配对、信令和加密中继。Cloudflare 管理端口，电脑和路由器无需开放 26330–26332。
+
+在运行 Agent 的电脑打开 **设置 → 连接 → 配置服务**，保存 Worker 的 HTTPS 根地址。打开 **远程访问**。另一台电脑或手机填相同地址，浏览器打开该地址下的 `/chat/`。输入配对码并在电脑上授权。[逐端配对和验证会话](/docs/self-hosting/connect)
+
+## 3. 保存部署信息
+
+记录 Worker 名称、域名和 `DB` 绑定对应的 D1 数据库 ID。后续部署复用该数据库。如果自行维护仓库，可以在 `cloudflare.config.ts` 中将绑定固定为 `DB: bindings.d1({ id: "DATABASE_UUID" })`，替换为实际 ID。
+
+需要自己的域名时，在 Worker 设置中添加自定义域名。等证书生效后，统一更新各客户端地址。网页、API 和 WebSocket 默认共用同一来源。额外网页来源通过 `ALLOWED_ORIGINS` 逐个填写完整来源，用逗号分隔。
+
+## 部署遇到问题
+
+- **构建找不到依赖**。检查构建目录是否包含 `pnpm-workspace.yaml` 和 `apps/self-hosted`。
+- **控制台能打开，配对失败**。检查部署日志中 D1 初始化是否完成，核对 `DB` 和 `ROOMS` 绑定。保留原数据库，避免丢失已有配对。
+- **需要额外的 TCP 或 UDP 线路**。Worker 已包含加密 WebSocket 中继。需要时再[添加独立节点](/docs/self-hosting/probe)。
+
+## 可选：用命令行部署
+
+已经用向导部署成功的用户可以跳过这一步。手动部署需要 Git、Go（版本见 `go.mod`）、Node.js 24 和 pnpm 10.34.5。先核对 Cloudflare 账号和已有同名 Worker。
 
 ```sh
 git clone https://github.com/monkeyWie/goswarm.git
@@ -25,38 +57,4 @@ pnpm build:web
 pnpm run deploy
 ```
 
-注意使用 `pnpm run deploy`，避免调用 pnpm 自身的 deploy 子命令。首次资源创建后，部署脚本初始化 D1；初始化完成前请求可能暂时不可用。
-
-## 保存资源绑定
-
-在 `cloudflare.config.ts` 中将分配的 D1 数据库 ID 写入 `DB: bindings.d1({ id: "DATABASE_UUID" })`。后续发布继续使用同一个数据库，避免重复创建后丢失设备目录和服务身份。
-
-部署后检查：
-
-```sh
-curl https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/healthz
-curl https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/p2p/v1/config
-```
-
-健康检查应返回成功；配置端点应包含这套服务的连接能力和签名身份。打开同源 `/chat` 页面，再把 Worker 根地址填入原生客户端。
-
-## 自定义域名与来源限制
-
-可以在 Cloudflare 中给 Worker 绑定自定义域名，等待 DNS 与证书生效后使用 HTTPS 地址。Web、API、信令和中继保持同源部署。
-
-需要允许额外 Web 来源时，用 `ALLOWED_ORIGINS` 配置精确的逗号分隔 origin。当前服务自身的 origin 默认允许。不要用宽泛通配符替代配对授权。
-
-## 仅部署控制台
-
-根地址统一跳转 `/chat/`。自部署包只包含 NSGo Web 控制台、连接 API 和加密中继，不构建或打包 TanStack Start、官网、文档与搜索索引。官网内容只通过独立的官方 CI 发布，无需配置 `SITE_URL` 等官网构建变量。
-
-## 本地验证
-
-```sh
-pnpm db:local
-pnpm dev:worker --port 8787
-```
-
-访问 `http://localhost:8787/chat`。本地资源与生产 D1 分开，开发时不要指向真实用户的设备状态目录。
-
-浏览器也可以使用自部署的 Go 中继。在 `EXTERNAL_RELAYS` Secret 的同一个节点条目里填写 WSS 地址、可选的原生地址和节点凭据。[添加中继节点](/docs/self-hosting/probe)
+仅在本机预览时，在 `pnpm build:web` 后运行 `pnpm db:local` 和 `pnpm dev:worker --port 8787`，访问 `http://localhost:8787/chat/`。本机预览无需运行发布命令。

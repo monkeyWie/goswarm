@@ -86,6 +86,26 @@ the inherited PATH and install directories remain available. An explicit Agent
 PATH takes precedence. Installing a CLI in a searched directory is picked up by
 the next availability check.
 
+On Windows, availability and launch use the same native executable lookup.
+A batch shim alone cannot start an Agent. A later `.exe` on PATH can still
+win. An explicit ACP command path or Agent PATH confines the search. With
+the default commands, [Windows discovery](../../internal/agents/install_windows.go)
+also checks the following locations after PATH and the user's bin directories.
+
+| Agent | Additional Windows locations |
+| --- | --- |
+| Kiro | Read `InstallPath` from `Software\Kiro\CLI` and require `kiro-cli.exe` in that directory. |
+| OpenCode | Check the `ai.opencode.desktop` and `OpenCode` uninstall entries and the default value of `Software\opencode\OpenCode`. Require `opencode-cli.exe` next to `opencode-desktop.exe` or `OpenCode.exe`. Only the CLI runs with `acp`. |
+| Antigravity | `%LOCALAPPDATA%\agy\bin\agy.exe` |
+| Grok Build | `%USERPROFILE%\.grok\bin\grok.exe` |
+
+Registry lookups query only known values, first in HKCU and then in the
+64-bit and 32-bit HKLM views. Ignore non-drive paths and incomplete packages.
+The host never runs uninstall commands or searches the disk for an IDE.
+Codex uses [separate discovery](../../internal/system/process.go) in order of
+configured CLI, App bundle, PATH and the standalone Windows installer directory
+`%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`.
+
 Integrations default enabled. `Status.enabled` reports the host's persisted local
 choice independently of installation and readiness; disabled Providers report
 `state: "disabled"` and reject new calls. Each installed/configured adapter
@@ -124,8 +144,9 @@ desktop package. macOS runs the bundled CLI through the app's background
 `ZCode Helper`, which keeps discovery, model queries and session executors out
 of the Dock. Windows keeps a CLI only when it starts directly: `zcode.cmd` and
 `zcode.bat` shims let `cmd.exe` re-quote arguments, so they count as absent. It
-reads `InstallLocation` from ZCode Desktop's uninstall entry (HKCU, then both
-HKLM views) with query-only access, accepts a drive-letter path only and
+reads `InstallLocation` from both the uninstall entry and the product key
+(`Software\<product GUID>`) with query-only access. Check both keys in HKCU
+before the 64-bit and 32-bit HKLM views. The preset accepts a drive-letter path only and
 requires `ZCode.exe`, `resources/glm/zcode.cjs` and
 `resources/config/provider/zcode-builtin.json` as regular files. No probe
 process runs and no disk is searched. The first complete location wins; without
@@ -292,9 +313,9 @@ The runtime asks its client before it can proceed:
 
 ### Account credentials
 
-The local Agents list offers authorization for an installed ZCode provider with an empty login. Activating the inline link calls `host.agent.authorize` and opens the HTTPS URL returned by `zcode login --no-browser`. One CLI process polls per provider, with a five-minute limit. The local provider status reports `authorizationState` while the CLI waits for browser consent and while the host saves the login. On failure it supplies a fixed category for retry. The Agents list clears the in-progress status after the CLI completes and the host obtains and stores the business token. The login URL lives only in memory. Polling the Agents list observes authorization without starting a login. On Z.AI sign-in the host exchanges the browser grant for a business token and persists it encrypted in the provider's private login directory, bound to that grant. A valid business token can obtain project credentials across process restarts and browser-grant expiry. The next model request reports `agentLoginExpired` when both credentials are unusable and the browser grant has expired. Imported history retains a failed assistant outcome even when the model produced no visible reply text.
+The local Agents list offers authorization when the ZCode login is missing, expired or rejected. Activating the inline link calls `host.agent.authorize` and opens the HTTPS URL returned by `zcode login --no-browser`. One CLI process polls per provider, with a five-minute limit. The local provider status reports `authorizationState` while the CLI waits for browser consent and the host checks the saved login. On failure it supplies a fixed category for retry. The login URL lives only in memory. Polling the Agents list observes authorization without starting a login.
 
-Each provider has a private credential file and managed cipher secret in the host data directory. The official CLI writes its browser grant using `ZCODE_CREDENTIALS_FILE` and `ZCODE_CREDENTIAL_SECRET_FILE`. Its personal model configuration also lives in this directory. The native app-server uses these credentials alongside the existing Desktop session directory and original session IDs. Model requests exchange the grant for a short-lived project token, cached in memory. Credential and token failures reach the controller as fixed error codes.
+Each provider has a private credential file and managed cipher secret in the host data directory. The official CLI uses `ZCODE_CREDENTIALS_FILE` and `ZCODE_CREDENTIAL_SECRET_FILE` and keeps personal model configuration in the same directory. On Z.AI sign-in it exchanges the browser grant, checks the plan and saves the resulting business token under `oauth:zai:access_token`. The host uses that credential directly for project lookup and caches short-lived project tokens in memory. A local expiry or a plan response with business code 401 reports `agentLoginExpired`. A rejection only affects the login that made the request. The native app-server keeps the existing Desktop session directory and original session IDs. Imported history retains a failed assistant outcome even when the model produced no visible reply text.
 
 ## Project identity across Agents
 
@@ -483,7 +504,7 @@ to forward encrypted frames without understanding Agent operations.
 
 ## Validation and scope
 
-Subprocess fixtures exercise actual ACP JSON-RPC and Pi JSONL framing, fragmented writes, Unicode text offsets, per-session model options, exact permission choices, cancellation, native history replay, process exit, lazy discovery and persistence. Tests also verify that ending a controller request does not end an Agent prompt. A ZCode Protocol fixture covers the account overlay, preference negotiation, permission and question routing, tool activity, unconfirmed submissions, repeated stops and the read-only decision; it reads its provider table, settings and key names from a temporary directory. Windows tests compose the desktop preset from an empty package in a temporary directory and injected uninstall locations, without the real registry or a running ZCode. A private CLI login fixture and a fake plan API cover the sign-in exchange and its recovery contract.
+Subprocess fixtures exercise actual ACP JSON-RPC and Pi JSONL framing, fragmented writes, Unicode text offsets, per-session model options, exact permission choices, cancellation, native history replay, process exit, lazy discovery and persistence. Tests also verify that ending a controller request does not end an Agent prompt. A ZCode Protocol fixture covers the account overlay, preference negotiation, permission and question routing, tool activity, unconfirmed submissions, repeated stops and the read-only decision; it reads its provider table, settings and key names from a temporary directory. Windows discovery tests use temporary package files and injected registry values to check user and machine precedence, missing files, script shims and the resolved launch command. A private CLI login fixture and a fake plan API cover the sign-in exchange and its recovery contract.
 
 Agent packages and authenticated model accounts are not installed by these tests. Each vendor's current authenticated executable still requires live integration testing in its target environment. Client-side ACP filesystem/terminal APIs, ACP v2 preview features, T3-specific checkpoints/worktrees/MCP delegation and vendor-specific SDK features are outside this implementation's advertised capabilities.
 

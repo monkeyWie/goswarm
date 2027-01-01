@@ -29,18 +29,13 @@ Goswarm uses local IPC when it can reach the window that owns a session. If IPC 
 
 <ArchitectureDiagram kind="codex" />
 
-## Ownership and quitting
+## Before leaving your computer
 
-Existing sessions execute through their current owner. Sessions created by Goswarm use its private Codex backend. With a Codex version that supports local sockets, running tasks continue after you quit Goswarm. Reopening Goswarm reconnects to the same backend. If that process has stopped, Goswarm starts a replacement and shows the saved history. Older, stdio-only Codex versions end their backend on quit. Closing the window keeps Goswarm in the tray.
+To continue on your phone, keep Goswarm running and the computer awake. You can reopen a closed window from the tray or menu bar. Check the task before quitting the app entirely. Whether it can continue in the background depends on the connection modes your Codex installation supports.
 
-## Connection and retry
+## Common issues
 
-After a connection interruption, Goswarm follows the current state again. If a send result is unknown, it is not automatically replayed: check the conversation first. Goswarm never takes over an active writer merely because its connection is unavailable.
-
-On Windows, an access-denied error may identify an SSH or VS Code environment holding the connection service. Follow the displayed guidance to close the corresponding instance in that environment, then reopen desktop Codex App and retry. Goswarm does not change permissions or terminate user processes.
-
-## Support boundaries
-
-Codex's local IPC interface can change with updates. Following sessions currently supports state versions 11 and 13; publishing Goswarm-owned state uses version 11. Unknown versions fail explicitly, while available saved history can still load through read-only APIs. The Codex executable remains required for history, model lists and new sessions, including when it is bundled with the desktop App.
-
-Isolated tests verify source preservation, routing, live state and failure recovery. Compatibility with each installed App, CLI and VS Code version still requires device verification.
+- **History loads but sending fails** — Check for a running task in the owning window. Let it finish before closing that conversation and retrying.
+- **Connection fails after an update** — Check that the Codex executable is available and look for updates to Goswarm and Codex. Synced history remains readable.
+- **Access denied on Windows** — If the error identifies an SSH or VS Code environment, check which instance holds the connection there. Close that instance when safe, then reopen the Codex desktop app.
+- **Disconnected during a send** — Check recent messages and files to avoid repeating a completed operation.

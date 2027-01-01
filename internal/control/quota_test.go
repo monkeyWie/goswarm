@@ -31,7 +31,7 @@ func (p *quotaProvider) Status(context.Context) provider.Status {
 	return provider.Status{State: "ready", ID: "fixture", Capabilities: provider.Capabilities{Usage: true, Send: true}}
 }
 func (p *quotaProvider) Transcript(ctx context.Context, id, cursor string) (provider.Transcript, error) {
-	if cursor != "" || provider.HistoryItems(ctx) != 1 || provider.RecentTurns(ctx) != 1 {
+	if cursor != "" || (provider.HistoryItems(ctx) != 1 && provider.HistoryItems(ctx) != 3) || provider.RecentTurns(ctx) != 1 {
 		return provider.Transcript{}, errors.New("expected a bounded latest turn check")
 	}
 	if p.history != nil {
@@ -41,8 +41,8 @@ func (p *quotaProvider) Transcript(ctx context.Context, id, cursor string) (prov
 }
 func (p *quotaProvider) Usage(ctx context.Context, r provider.UsageRequest) (provider.Usage, error) {
 	p.count.Add(1)
-	if !r.ForSend || r.Identify {
-		return provider.Usage{}, errors.New("expected an execution-time quota read")
+	if r.ForSend || !r.Identify || !r.VerifyAccount {
+		return provider.Usage{}, errors.New("expected only a current account check")
 	}
 	return p.usage(ctx)
 }
@@ -258,29 +258,146 @@ func TestQuotaListAndCancellationScope(t *testing.T) {
 	}
 }
 
-func TestQuotaRetryOnlyBeforeDispatch(t *testing.T) {
+func TestQuotaRetryDirectlyForTenMinutes(t *testing.T) {
 	d, db, p := newQuotaDispatcher(t)
 	p.usage = func(context.Context) (provider.Usage, error) {
-		if p.count.Load()%2 == 0 {
-			return provider.Usage{}, errors.New("temporarily unavailable")
-		}
 		return quotaUsage("a", 100), nil
+	}
+	p.submit = func(_ context.Context, _, text, _ string, _ []string) error {
+		if text != "private test message" {
+			t.Error("changed payload")
+		}
+		return &provider.Failure{Code: provider.UsageLimitExceeded, Cause: errors.New("refused")}
 	}
 	if r := d.HandleRequest(t.Context(), quotaRequest("recheck")); r.Error != "" {
 		t.Fatal(r.Error)
 	}
-	for attempt := 1; attempt <= 5; attempt++ {
-		start := time.Now().Unix()
+	start := time.Now().Unix()
+	if _, err := db.Exec("UPDATE quota_sends SET resets_at=?", start); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 1; attempt <= 10; attempt++ {
 		db.run(t, d, "waiting")
 		var next int64
 		var attempts int
-		if err := db.QueryRow("SELECT next_at, attempts FROM quota_sends").Scan(&next, &attempts); err != nil || attempts != attempt || next < start+60 || next > time.Now().Unix()+60 {
-			t.Fatal("retry not persisted at one minute", err)
+		if err := db.QueryRow("SELECT next_at, attempts FROM quota_sends").Scan(&next, &attempts); err != nil || attempts != attempt || next != start+int64(attempt)*60 {
+			t.Fatal("wrong retry slot", attempts, next-start, err)
 		}
 	}
 	db.run(t, d, "failed")
-	if p.sends.Load() != 0 || p.count.Load() != 6 {
-		t.Fatal("exhausted quota caused writes or incorrect retry count")
+	if p.sends.Load() != 11 || p.count.Load() != 11 {
+		t.Fatal("stale meter blocked a send or a receipt was reused", p.sends.Load())
+	}
+}
+
+func TestQuotaSkipsMissedMinutesAndExpires(t *testing.T) {
+	d, db, p := newQuotaDispatcher(t)
+	p.usage = func(context.Context) (provider.Usage, error) { return provider.Usage{}, provider.ErrUnavailable }
+	if r := d.HandleRequest(t.Context(), quotaRequest("late")); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	reset := time.Now().Unix() - 9*60 - 5
+	if _, err := db.Exec("UPDATE quota_sends SET resets_at=?", reset); err != nil {
+		t.Fatal(err)
+	}
+	db.run(t, d, "waiting")
+	due, err := db.UpcomingQuota(t.Context())
+	if err != nil || len(due) != 1 || due[0].Next != reset+600 {
+		t.Fatal("missed slots extended the window", due, err)
+	}
+	if _, err := db.Exec("UPDATE quota_sends SET resets_at=?", time.Now().Unix()-601); err != nil {
+		t.Fatal(err)
+	}
+	db.run(t, d, "failed")
+	if p.sends.Load() != 0 || p.count.Load() != 1 {
+		t.Fatal("expired reservation triggered an attempt")
+	}
+}
+
+func TestQuotaStopsOnSuccessEvenWithNoMeter(t *testing.T) {
+	d, db, p := newQuotaDispatcher(t)
+	p.usage = func(context.Context) (provider.Usage, error) {
+		return provider.UsageIdentity("fixture", "a", "", ""), nil
+	}
+	p.submit = func(context.Context, string, string, string, []string) error {
+		if p.sends.Load() == 1 {
+			return &provider.Failure{Code: provider.RateLimitExceeded, Cause: errors.New("slow down")}
+		}
+		return nil
+	}
+	r := quotaRequest("recover")
+	if result := d.HandleRequest(t.Context(), r); result.Error != "" {
+		t.Fatal(result.Error)
+	}
+	db.run(t, d, "waiting")
+	db.run(t, d, "")
+	if due, err := db.UpcomingQuota(t.Context()); err != nil || len(due) != 0 || p.sends.Load() != 2 {
+		t.Fatal("success did not retire the job", due, err)
+	}
+}
+
+func TestQuotaAsyncRefusalNeedsExactUnusedTurn(t *testing.T) {
+	for _, scenario := range []string{"turn", "client", "other-client", "other-turn", "progress", "tool", "partial", "billing", "success"} {
+		t.Run(scenario, func(t *testing.T) {
+			d, db, p := newQuotaDispatcher(t)
+			log := provider.NewEventLog()
+			p.submit = func(ctx context.Context, session, text, model string, files []string) error {
+				s := provider.ScheduledSubmissionFrom(ctx)
+				s.Begin(log)
+				if scenario == "client" || scenario == "other-client" {
+					s.ClientID = "client"
+				} else {
+					s.TurnID = "attempt"
+				}
+				event := provider.StreamEvent{Kind: "turn", SessionID: session, TurnID: "attempt", Status: "failed", FailureCode: provider.UsageLimitExceeded}
+				switch scenario {
+				case "progress":
+					log.Publish(provider.StreamEvent{Kind: "text", SessionID: session, TurnID: "attempt", Delta: "answer"})
+				case "success":
+					event.Status, event.FailureCode = "completed", ""
+				case "billing":
+					event.FailureCode = provider.BillingIssue
+				}
+				log.Publish(event)
+				return nil
+			}
+			p.history = func(ctx context.Context, id string) (provider.Transcript, error) {
+				h := provider.Transcript{Session: provider.Session{ID: id, Status: "idle"}}
+				if p.sends.Load() == 0 {
+					return h, nil
+				}
+				input := provider.Item{Type: "userMessage", Role: "user", ClientMessageID: "client"}
+				turn := provider.Turn{ID: "attempt", Status: "failed", FailureCode: provider.UsageLimitExceeded, Items: []provider.Item{input, {Role: "system", Type: "error"}}}
+				switch scenario {
+				case "other-client":
+					turn.Items[0].ClientMessageID = "someone-else"
+				case "other-turn":
+					turn.ID = "someone-else"
+				case "tool":
+					turn.Items = append(turn.Items, provider.Item{Role: "tool", Type: "commandExecution"})
+				case "partial":
+					h.PartialTurn = turn.ID
+				}
+				h.Turns = []provider.Turn{turn}
+				return h, nil
+			}
+			if r := d.HandleRequest(t.Context(), quotaRequest("async")); r.Error != "" {
+				t.Fatal(r.Error)
+			}
+			if scenario == "turn" || scenario == "client" {
+				db.run(t, d, "waiting")
+				p.submit = nil
+				db.run(t, d, "")
+				if p.sends.Load() != 2 {
+					t.Fatal("refusal did not create a new attempt")
+				}
+			} else {
+				db.run(t, d, "")
+			}
+			if jobs, err := db.UpcomingQuota(t.Context()); err != nil || len(jobs) != 0 {
+				t.Fatal("unexpected replay", jobs, err)
+			}
+		})
 	}
 }
 

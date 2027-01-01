@@ -1,9 +1,23 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { DockerCommand } from "./docker-command";
+import { SwarmIcon } from "./swarm-icon";
+import { useEffect, useState } from "react";
 import { useLocale } from "./locale";
+import { homeFaq } from "../lib/home-faq";
 import { localizeHref } from "../lib/i18n";
 import { SiteShell } from "./site";
-import { setupCinema } from "./cinema.mjs";
+import { Example, Showcase } from "./home-showcase";
+import { PlatformIcon, type PlatformIconName } from "./platform-icon";
+import {
+  ArrowRight,
+  ChevronDown,
+  Plus,
+  Download,
+  Hand,
+  Layers,
+  Maximize2,
+  Minimize2,
+} from "lucide-react";
 const agents = {
   "codex-app": "Codex",
   "claude-code": "Claude Code",
@@ -44,14 +58,6 @@ const features = [
     "Save a device, agent, model, reasoning level and role. Next time, type # and choose your Windows regression tester.",
   ],
   [
-    "usage",
-    "Gauge",
-    "集中看订阅用量",
-    "Track subscriptions together",
-    "把支持用量查询的 Agent 放在一处，看剩余额度和重置时间。一个工具快用完，就换另一个接着做。",
-    "Compare remaining quotas and reset times across agents that report usage. Switch before a limit interrupts your task.",
-  ],
-  [
     "switch",
     "RefreshCw",
     "换个 Agent，接着聊",
@@ -67,106 +73,195 @@ const features = [
     "在桌面端打开项目终端，自己跑一遍命令，核对 Agent 的结果。多标签可以同时查看不同进程。",
     "Open a desktop terminal in your project to verify the agent’s work. Separate tabs let you follow several processes at once.",
   ],
-];
+] as const;
+
+function Hero() {
+  const locale = useLocale();
+  const en = locale === "en";
+  const path = (url: string) => localizeHref(url, locale);
+  const [platform, setPlatform] = useState<PlatformIconName>();
+  useEffect(() => {
+    const ua = navigator.userAgent;
+    if (/Android/.test(ua)) setPlatform("android");
+    else if (
+      /iPhone|iPad|iPod/.test(ua) ||
+      (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+    )
+      setPlatform("ios");
+    else if (/Macintosh/.test(ua)) setPlatform("macos");
+    else if (/Windows/.test(ua)) setPlatform("windows");
+    else if (/Linux/.test(ua)) setPlatform("linux");
+  }, []);
+  const names = {
+    macos: "Mac",
+    windows: "Windows",
+    linux: "Linux",
+    ios: "iOS",
+    android: "Android",
+    web: "Web",
+  };
+  return (
+    <section className="studio-hero">
+      <div className="sky" aria-hidden="true"></div>
+      <div className="orbit" aria-hidden="true">
+        <div className="tile one">
+          <img src="/studio/codex-app.svg" alt="" />
+        </div>
+        <div className="tile two">
+          <img src="/studio/antigravity.svg" alt="" />
+        </div>
+        <div className="tile three">
+          <img src="/studio/claude-code.svg" alt="" />
+        </div>
+        <div className="tile four">
+          <img src="/studio/cursor.svg" alt="" />
+        </div>
+      </div>
+      <div className="pitch">
+        <a href="#agents" className="tag">
+          <span className="spark" />
+          {en
+            ? "A lightweight Agent IDE, ready out of the box"
+            : "开箱即用的轻量级 Agent IDE"}
+          <svg aria-hidden="true">
+            <use href="/studio/icons.svg#ChevronRight" />
+          </svg>
+        </a>
+        <h1>Go Swarm it.</h1>
+        <p>
+          {en
+            ? "Open a project. Start with Codex, Claude Code or Pi."
+            : "打开项目，直接用 Codex、Claude Code 或 Pi。"}
+          <br />
+          {en
+            ? "Bring in other agents or pick up on another device."
+            : "需要时，让 Agent 分工，换台设备也能接着做。"}
+        </p>
+        <div className="cta">
+          <a
+            href={path("/download") + (platform ? "#" + platform : "")}
+            className="btn primary"
+          >
+            {platform ? <PlatformIcon platform={platform} /> : <Download />}
+            {platform
+              ? platform === "ios"
+                ? en
+                  ? "Get iOS build"
+                  : "获取 iOS 版"
+                : en
+                  ? "Download for " + names[platform]
+                  : "下载 " + names[platform] + " 版"
+              : en
+                ? "Download Goswarm"
+                : "下载 Goswarm"}
+          </a>
+          <a className="btn ghost" href="/web">
+            {en ? "Open in web" : "打开网页版"}
+          </a>
+        </div>
+        <a className="all-downloads" href={path("/download")}>
+          {en ? "All platforms" : "所有平台下载"}
+          <ArrowRight aria-hidden="true" />
+        </a>
+      </div>
+      <Showcase />
+      <div className="metrics">
+        <dl>
+          <div>
+            <dt>{en ? "Mac download" : "Mac 安装包"}</dt>
+            <dd>
+              14.7 <small>MiB</small>
+            </dd>
+          </div>
+          <div>
+            <dt>{en ? "Idle memory" : "空闲内存"}</dt>
+            <dd>
+              49.5 <small>MiB</small>
+            </dd>
+          </div>
+          <div>
+            <dt>{en ? "Cold start" : "冷启动时间"}</dt>
+            <dd>
+              0.4 <small>s</small>
+            </dd>
+          </div>
+        </dl>
+        <a href={path("/docs/architecture/performance")}>
+          {en ? "Measured on a MacBook Pro with M5" : "MacBook Pro M5 实测"}
+        </a>
+      </div>
+    </section>
+  );
+}
+
+function Architecture() {
+  const en = useLocale() === "en";
+  const [zoom, setZoom] = useState(false);
+  const title = en ? "Architecture" : "技术架构";
+  return (
+    <section className="wrap architecture" id="architecture">
+      <div className="label">
+        <Layers />
+        {title}
+      </div>
+      <h2>
+        {en ? "Agents run on your computer." : "Agent 在你的电脑上运行。"}
+      </h2>
+      <div
+        className="architecture-canvas"
+        data-zoom={zoom}
+        tabIndex={zoom ? 0 : undefined}
+        role="group"
+        aria-label={title}
+      >
+        <img
+          loading="lazy"
+          width={1200}
+          height={492}
+          src={
+            en
+              ? "/studio/architecture.en.svg"
+              : "/studio/architecture.zh-CN.svg"
+          }
+          alt={
+            en
+              ? "The NSGo client connects locally or through encrypted Qent links. Goswarm Core coordinates agents with Agent Swarm and controls paired computers and transfers files with Device Link. A shared provider interface connects Codex, Claude Code, Pi and ACP. Each side uses SQLite."
+              : "NSGo 控制端通过本机调用或 Qent 加密连接访问 Goswarm Core。Agent Swarm 负责多 Agent 分工，Device Link 支持远程控制与文件传输。统一 Provider 接入 Codex、Claude Code、Pi 与 ACP，两端使用 SQLite。"
+          }
+        />
+      </div>
+      <button aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
+        {zoom ? <Minimize2 /> : <Maximize2 />}
+        {zoom
+          ? en
+            ? "Fit to width"
+            : "查看全图"
+          : en
+            ? "Zoom in"
+            : "放大查看"}
+      </button>
+    </section>
+  );
+}
 
 export function Landing() {
   const locale = useLocale(),
     en = locale === "en";
   const path = (url: string) => localizeHref(url, locale);
-  const container = useRef<HTMLDivElement>(null);
-  useEffect(() => setupCinema(container.current!, en, features), [en]);
+  const [tool, selectTool] = useState(0);
+  const [pairing, startPairing] = useState(0);
+  const [hosting, setHosting] = useState<"worker" | "docker" | "vps">("worker");
   return (
     <SiteShell>
-      <div className="cinema" ref={container}>
+      <div className="cinema">
         <main id="main">
-          <section className="studio-hero">
-            <div className="sky" aria-hidden="true"></div>
-            <div className="orbit" aria-hidden="true">
-              <div className="tile one">
-                <img src="/studio/codex-app.svg" alt="" />
-              </div>
-              <div className="tile two">
-                <img src="/studio/gemini.svg" alt="" />
-              </div>
-              <div className="tile three">
-                <img src="/studio/claude-code.svg" alt="" />
-              </div>
-              <div className="tile four">
-                <img src="/studio/cursor.svg" alt="" />
-              </div>
-            </div>
-            <div className="pitch">
-              <a href="#agents" className="tag">
-                <span className="spark"></span>
-                <span>
-                  {en ? (
-                    "12 built-in agents + custom ACP"
-                  ) : (
-                    <>已接入 12 款 Agent，支持自定义 ACP</>
-                  )}
-                </span>
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#ChevronRight" />
-                </svg>
-              </a>
-              <h1>
-                <span>{en ? "Your agents. " : <>让 Agent </>}</span>
-                <em>{en ? "Every device." : <>跨设备协同</>}</em>
-              </h1>
-              <p>
-                {en ? (
-                  "Let Codex code on your Mac and Claude Code review on Linux. Pick up the same chat and approve requests on your phone."
-                ) : (
-                  <>
-                    Mac 上的 Codex 写代码，Linux 上的 Claude&nbsp;Code 做审查。
-                    <br />
-                    电脑开工，手机同步进度、回复和审批。
-                  </>
-                )}
-              </p>
-              <div className="cta">
-                <a href={path("/download")} className="btn primary">
-                  <svg aria-hidden="true">
-                    <use href="/studio/icons.svg#Download" />
-                  </svg>
-                  <span>{en ? "Download goswarm" : <>下载 goswarm</>}</span>
-                </a>
-                <button className="btn ghost" data-sync="">
-                  <svg aria-hidden="true">
-                    <use href="/studio/icons.svg#Play" />
-                  </svg>
-                  <span>{en ? "Watch sync" : <>看双端同步</>}</span>
-                </button>
-              </div>
-            </div>
-            <div className="duet">
-              <video
-                id="sync"
-                muted
-                playsInline
-                loop
-                aria-hidden="true"
-              ></video>
-              <button
-                className="screens"
-                data-sync=""
-                aria-label={en ? "Enlarge demo" : "放大双端演示"}
-              >
-                <canvas width="1514" height="960"></canvas>
-                <canvas width="500" height="960"></canvas>
-              </button>
-              <div className="cue">
-                <button id="pause"></button>
-                <span></span>
-              </div>
-            </div>
-          </section>
+          <Hero />
           <section className="integrations wrap" id="agents">
             <h2>
               {en ? (
-                "Keep your tools and subscriptions"
+                "Bring your agents and subscriptions"
               ) : (
-                <>继续用你熟悉的工具和订阅</>
+                <>沿用你熟悉的 Agent 和订阅</>
               )}
             </h2>
             <div id="brands">
@@ -189,62 +284,37 @@ export function Landing() {
               </svg>
             </a>
           </section>
-          <section className="wrap feature" id="swarm">
+          <section className="wrap feature flip" id="swarm">
             <div className="words">
               <div className="label">
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#Workflow" />
-                </svg>
+                <SwarmIcon />
                 {en ? "Agent Swarm" : "Agent 协同"}
               </div>
               <h2>
                 {en ? (
-                  "Give your agents one brief."
+                  "Multiple agents. One workspace."
                 ) : (
                   <>
-                    一条指令，
+                    多个 Agent，
                     <br />
-                    多台电脑同时开工。
+                    一个工作台。
                   </>
                 )}
               </h2>
               <p>
-                {en ? (
-                  "Ask Codex on your Mac to fix a bug. Let Claude Code review the change while Gemini CLI runs tests on Linux. See who needs approval and get the results in the original chat."
-                ) : (
-                  <>
-                    让 Mac 上的 Codex 改代码，Claude Code 做审查，Linux 上的
-                    Gemini CLI
-                    同时跑测试。谁在等审批、哪步已完成，结果都回到发起任务的会话。
-                  </>
-                )}
+                {en
+                  ? "Have Codex plan the feature, Claude Code build it and Antigravity optimize performance."
+                  : "让 Codex 出方案，Claude Code 实现功能，Antigravity 优化性能。"}
               </p>
               <p>
-                {en ? (
-                  "Work on one computer or several. Run tasks in parallel or in order, with each agent using its own tools."
-                ) : (
-                  <>
-                    只有一台电脑也能用。不同 Agent
-                    可以并行开工，也可以等上一步完成再接手。
-                  </>
-                )}
+                {en
+                  ? "Whether your agents run on one computer or several, you can assign tasks, follow progress and review changes in one place."
+                  : "无论 Agent 运行在一台还是多台电脑上，你都能在一个工作台里分配任务、跟进进度、审查改动。"}
               </p>
-              <button className="text-link" data-demo="0">
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#Play" />
-                </svg>
-                <span>{en ? "Watch the handoff" : <>看任务如何交接</>}</span>
-              </button>
             </div>
-            <button
-              className="film"
-              data-film="swarm"
-              aria-label={en ? "Expand demo" : "放大演示"}
-            >
-              <video muted playsInline loop preload="none"></video>
-            </button>
+            <Example kind="swarm" title={en ? "Agent Swarm" : "Agent 协同"} />
           </section>
-          <section className="wrap feature flip" id="link">
+          <section className="wrap feature" id="link">
             <div className="words">
               <div className="label">
                 <svg aria-hidden="true">
@@ -254,109 +324,31 @@ export function Landing() {
               </div>
               <h2>
                 {en ? (
-                  "Send the build. Get the logs."
+                  "One agent. Many environments."
                 ) : (
                   <>
-                    远程运行命令，
+                    一个 Agent，
                     <br />
-                    把日志带回来。
+                    多套运行环境。
                   </>
                 )}
               </h2>
               <p>
-                {en ? (
-                  "Ask an agent to transfer a build, run a command on a paired machine and fetch the log. Check progress, file checksums and exit codes in the conversation."
-                ) : (
-                  <>
-                    告诉 Agent 把安装包发到已配对的 Linux
-                    测试机，运行版本检查，再取回日志。传输进度、文件校验和命令退出码，都在这段会话里。
-                  </>
-                )}
+                {en
+                  ? "Install your agent once. It can use the operating system and tools on every computer you authorize in Goswarm."
+                  : "Agent 只需安装在开发机上，就能直接使用其他已授权电脑的系统和工具。"}
               </p>
               <p>
-                {en ? (
-                  "Give each target computer separate permission for Device Link, independent of Agent Swarm."
-                ) : (
-                  <>设备互联按目标电脑单独授权，和 Agent 协同分开控制。</>
-                )}
+                {en
+                  ? "Develop on your Mac. In one chat, ask your agent to test the Windows and Linux builds on their target machines and report which tests passed."
+                  : "在 Mac 上开发，发布前只需一个会话，就能让 Agent 分别在 Windows 和 Linux 上跑验收测试，告诉你哪些测试通过了。"}
               </p>
-              <button className="text-link" data-demo="9">
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#Play" />
-                </svg>
-                <span>{en ? "See a transfer" : <>看一次跨设备传输</>}</span>
-              </button>
+              <a className="text-link" href={path("/docs/guides/device-link")}>
+                {en ? "Device Link guide" : "查看设备互联指南"}
+                <ArrowRight aria-hidden="true" />
+              </a>
             </div>
-            <button
-              className="film"
-              data-film="link"
-              aria-label={en ? "Expand demo" : "放大演示"}
-            >
-              <video muted playsInline loop preload="none"></video>
-            </button>
-          </section>
-          <section className="wrap feature" id="search">
-            <div className="words">
-              <div className="label">
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#ScanLine" />
-                </svg>
-                <span>{en ? "Session search" : <>跨设备会话搜索</>}</span>
-              </div>
-              <h2>
-                {en ? (
-                  "Find the chat from a few words."
-                ) : (
-                  <>
-                    只记得一句话，
-                    <br />
-                    也能找回那次会话。
-                  </>
-                )}
-              </h2>
-              <p>
-                {en ? (
-                  "Was it Codex on your Mac or Claude Code on Linux? Search for “double tap” across devices, projects and agents. Expand a result and jump straight to your original message."
-                ) : (
-                  <>
-                    上次说「重复下单」，是在 Mac 上问的 Codex，还是在 Linux
-                    上问的 Claude Code？搜这四个字就能跨设备、跨 Agent
-                    找到相关会话。展开匹配片段，点一下就回到原话。
-                  </>
-                )}
-              </p>
-              <p>
-                {en ? (
-                  "Search titles and your own loaded messages, including cached messages from offline devices. Narrow results by device, project or agent."
-                ) : (
-                  <>
-                    可搜会话标题和本端已加载的本人消息。设备离线时，本地缓存照样能搜。还能按设备、项目或
-                    Agent 筛选。
-                  </>
-                )}
-              </p>
-              <div className="steps">
-                <button data-step="results">
-                  {en ? "Search all" : <>搜索全部</>}
-                </button>
-                <button data-step="expanded">
-                  {en ? "Show matches" : <>展看片段</>}
-                </button>
-                <button data-step="located">
-                  {en ? "Jump to message" : <>定位原话</>}
-                </button>
-                <button data-step="filtered">
-                  {en ? "Linux only" : <>只看 Linux</>}
-                </button>
-              </div>
-            </div>
-            <button
-              className="film"
-              data-film="search"
-              aria-label={en ? "Expand demo" : "放大演示"}
-            >
-              <video muted playsInline loop preload="none"></video>
-            </button>
+            <Example kind="link" title={en ? "Device Link" : "设备互联"} />
           </section>
           <section className="wrap feature flip" id="remote">
             <div className="words">
@@ -364,300 +356,144 @@ export function Landing() {
                 <svg aria-hidden="true">
                   <use href="/studio/icons.svg#Laptop" />
                 </svg>
-                <span>{en ? "Remote access" : <>远程设备管理</>}</span>
+                <span>{en ? "Remote Access" : "远程访问"}</span>
               </div>
               <h2>
                 {en ? (
-                  "Leave your desk. Keep the session."
+                  "Like remote desktop for your agents."
                 ) : (
                   <>
-                    离开工位，
+                    连上你的 Agent，
                     <br />
-                    会话还在手里。
+                    像用远程桌面一样简单。
                   </>
                 )}
               </h2>
               <p>
-                {en ? (
-                  "Pair a computer by QR code or device ID. Browse projects, start a session, send files and approve requests from a phone or browser. The agent keeps running on its own machine."
-                ) : (
-                  <>
-                    用二维码或设备编号配对电脑。手机、浏览器都能按项目查找会话、新建任务、发送附件和处理审批。Agent
-                    继续在原来的电脑上运行。
-                  </>
-                )}
+                {en
+                  ? "Your agent keeps running on its original computer. Pick up the same chat on another device to check progress, reply or approve commands."
+                  : "Agent 留在原电脑上运行。换台设备也能打开同一段会话，看进度、回消息、审批命令。"}
               </p>
               <p>
-                {en ? (
-                  "Open a terminal on the project machine, manage trusted devices and revoke access when needed."
-                ) : (
-                  <>
-                    需要亲自排查时，直接打开项目所在电脑的终端。已授权的设备随时可以撤销。
-                  </>
-                )}
+                {en
+                  ? "Enter the pairing code on another computer or in a browser, or scan the QR code with your phone. Approve the connection on the host."
+                  : "在另一台电脑或浏览器里输入配对码，用手机也可以直接扫码。原电脑确认后即可连接。"}
               </p>
-              <a href={path("/docs/guides/devices")} className="text-link">
-                <span>
-                  {en ? "Pair your first device" : <>配对第一台设备</>}
-                </span>
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#ArrowUpRight" />
-                </svg>
-              </a>
-            </div>
-            <button
-              className="film"
-              data-film="remote"
-              aria-label={en ? "Expand demo" : "放大演示"}
-            >
-              <video muted playsInline loop preload="none"></video>
-            </button>
-          </section>
-          <section className="wrap feature" id="terminal">
-            <div className="words">
-              <div className="label">
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#SquareTerminal" />
-                </svg>
-                <span>{en ? "Remote terminal" : <>远程终端</>}</span>
-              </div>
-              <h2>
-                {en ? (
-                  "Run the tests yourself. From your phone."
-                ) : (
-                  <>
-                    手机上敲命令，
-                    <br />
-                    远端电脑跑测试。
-                  </>
-                )}
-              </h2>
-              <p>
-                {en ? (
-                  "Open More → Terminal in a mobile session. Start in the project directory on your paired computer, run the checkout tests and read the output alongside the chat."
-                ) : (
-                  <>
-                    想亲自验证 Agent 的修复？在手机会话里点「更多 →
-                    终端」，就能在已授权的远程电脑上打开项目目录。跑一次回归测试，输出就在对话下方。
-                  </>
-                )}
-              </p>
-              <p>
-                {en ? (
-                  "Keep logs open in one tab and run commands in another. Collapse the panel to chat, then reopen it to check progress."
-                ) : (
-                  <>
-                    一个标签追日志，另一个跑命令。收起终端回去聊天，进程继续运行，随时展开看结果。
-                  </>
-                )}
-              </p>
-              <button className="text-link" data-picture="terminal">
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#Maximize2" />
-                </svg>
-                <span>
-                  {en ? "See the mobile terminal" : <>查看手机端终端</>}
-                </span>
-              </button>
-            </div>
-            <button
-              className="film"
-              data-film="console"
-              aria-label={en ? "Expand demo" : "放大演示"}
-            >
-              <video muted playsInline loop preload="none"></video>
-            </button>
-          </section>
-          <section className="connect" id="connection">
-            <div className="wrap">
-              <div className="label">
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#ShieldCheck" />
-                </svg>
-                P2P
-              </div>
-              <h2>
-                {en ? (
-                  "A direct line between your devices."
-                ) : (
-                  <>设备之间，优先直连。</>
-                )}
-              </h2>
-              <p>
-                {en ? (
-                  "Native clients try QUIC and TCP in parallel. Browsers use WebRTC. If a network blocks direct connections, Pro switches to encrypted relay."
-                ) : (
-                  <>
-                    原生客户端并行尝试 QUIC 和 TCP，浏览器使用
-                    WebRTC。无法直连时，Pro 可自动切换到加密中继。
-                  </>
-                )}
-              </p>
-              <button
-                className="film"
-                data-film="connection"
-                aria-label={en ? "Expand demo" : "放大演示"}
-              >
-                <video muted playsInline loop preload="none"></video>
-              </button>
-              <div className="route">
-                <div>
-                  <svg aria-hidden="true">
-                    <use href="/studio/icons.svg#LockKeyhole" />
-                  </svg>
-                  <strong>
-                    {en ? "End-to-end encryption" : <>端到端加密</>}
-                  </strong>
-                  <p>
-                    {en ? (
-                      "Your devices hold the keys. Even the relay cannot read your conversations."
-                    ) : (
-                      <>
-                        密钥由设备持有。即使经过中继，服务器也读不到对话内容。
-                      </>
-                    )}
-                  </p>
-                </div>
-                <div>
-                  <svg aria-hidden="true">
-                    <use href="/studio/icons.svg#RefreshCw" />
-                  </svg>
-                  <strong>
-                    {en ? "Reconnect and resume" : <>断线后继续</>}
-                  </strong>
-                  <p>
-                    {en ? (
-                      "Read cached messages while offline. Reconnect to see how the task progressed."
-                    ) : (
-                      <>
-                        网络中断时先看本地缓存。重新连上，就能跟进任务的新进展。
-                      </>
-                    )}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </section>
-          <section className="wrap feature" id="hosting">
-            <div className="words">
-              <div className="label">
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#Server" />
-                </svg>
-                {en ? "Self-hosted" : "自部署"}
-              </div>
-              <h2>
-                {en ? "Run the service yourself." : <>服务也能自己掌管。</>}
-              </h2>
-              <p>
-                {en ? (
-                  "Run the open-source service on your server or Cloudflare. Enter one address on your devices. No goswarm account, subscription or commercial device limits."
-                ) : (
-                  <>
-                    把开源服务部署到自己的服务器或
-                    Cloudflare。客户端填入同一个服务地址就能配对。无需注册
-                    goswarm 账号，没有平台订阅和商业设备数限制。
-                  </>
-                )}
-              </p>
-              <a href={path("/docs/self-hosting")} className="text-link">
-                <span>{en ? "Read the setup guide" : <>查看部署指南</>}</span>
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#ArrowUpRight" />
-                </svg>
-              </a>
-            </div>
-            <div className="setup">
-              <div className="tabs">
-                <button data-deploy="docker" aria-pressed="true">
-                  <svg aria-hidden="true">
-                    <use href="/studio/icons.svg#SquareTerminal" />
-                  </svg>
-                  Docker
-                </button>
-                <button data-deploy="worker" aria-pressed="false">
-                  <svg aria-hidden="true">
-                    <use href="/studio/icons.svg#Cloud" />
-                  </svg>
-                  Cloudflare
-                </button>
-              </div>
-              <div id="docker">
+              <div className="pair-actions">
                 <button
-                  className="film"
-                  data-film="hosting"
-                  aria-label={en ? "Expand demo" : "放大演示"}
+                  type="button"
+                  className="sample-action"
+                  onClick={() => startPairing((n) => n + 1)}
                 >
-                  <video muted playsInline loop preload="none"></video>
+                  <Hand />
+                  {en ? "Try pairing" : "试试配对"}
                 </button>
-                <p>
-                  {en ? (
-                    "Run from the root of the open-source repository. The Go server includes SQLite, discovery, a relay and the web client."
-                  ) : (
-                    <>
-                      在开源仓库根目录运行。Go 服务内置
-                      SQLite、设备发现、中继和网页端。
-                    </>
-                  )}
-                </p>
-                <pre>
-                  <code>
-                    docker compose -f deploy/service/compose.yaml up -d --build
-                  </code>
-                </pre>
-                <button id="copy" className="text-link">
-                  <svg aria-hidden="true">
-                    <use href="/studio/icons.svg#Copy" />
-                  </svg>
-                  <span>{en ? "Copy command" : <>复制命令</>}</span>
-                </button>
-                <span role="status" id="copied"></span>
-              </div>
-              <div id="worker" hidden>
-                <p>
-                  {en ? (
-                    "Deploy the Worker with D1 and Durable Objects. Use the returned service URL on your devices. Cloudflare quotas and fees may apply."
-                  ) : (
-                    <>
-                      用 Workers、D1 和 Durable Objects
-                      运行服务，把部署得到的地址填到各台设备。用量与费用按
-                      Cloudflare 规则计算。
-                    </>
-                  )}
-                </p>
-                <a
-                  href="https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm"
-                  className="text-link"
-                >
-                  Deploy to Cloudflare{" "}
+                <a href={path("/docs/guides/devices")} className="text-link">
+                  <span>{en ? "How to connect" : "查看连接指南"}</span>
                   <svg aria-hidden="true">
                     <use href="/studio/icons.svg#ArrowUpRight" />
                   </svg>
                 </a>
               </div>
             </div>
+            <Example
+              key={pairing}
+              startManually={pairing > 0}
+              kind="remote"
+              title={en ? "Pair a computer" : "配对电脑"}
+            />
+          </section>
+          <section className="wrap feature" id="usage">
+            <div className="words">
+              <div className="label">
+                <svg aria-hidden="true">
+                  <use href="/studio/icons.svg#Gauge" />
+                </svg>
+                {en ? "Plans and usage" : "套餐与用量"}
+              </div>
+              <h2>
+                {en ? (
+                  "Multiple plans. One panel."
+                ) : (
+                  <>
+                    多个套餐，
+                    <br />
+                    一个面板。
+                  </>
+                )}
+              </h2>
+              <p>
+                {en
+                  ? "How much Codex quota is left? When does Claude Code reset? Check remaining limits and reset times for your agents side by side."
+                  : "Codex 还剩多少额度？Claude Code 什么时候重置？打开一个面板，就能看清各个 Agent 的套餐和剩余额度。"}
+              </p>
+              <p>
+                {en
+                  ? "Track token usage across your computers over the past 52 weeks. Pick a day to see which agents, models and sessions used the most."
+                  : "一张热力图汇总多台电脑近 52 周的 Token 用量。点开某一天，就能看出哪个 Agent、哪个模型、哪段会话用得最多。"}
+              </p>
+            </div>
+            <Example
+              kind="usage"
+              title={
+                en
+                  ? "Agent quotas and token usage"
+                  : "Agent 套餐额度与 Token 用量"
+              }
+            />
+          </section>
+          <section className="wrap feature flip" id="terminal">
+            <div className="words">
+              <div className="label">
+                <svg aria-hidden="true">
+                  <use href="/studio/icons.svg#SquareTerminal" />
+                </svg>
+                {en ? "Remote Terminal" : "远程终端"}
+              </div>
+              <h2>
+                {en ? (
+                  "Run the tests from wherever you are."
+                ) : (
+                  <>
+                    换台设备，
+                    <br />
+                    照样能跑测试。
+                  </>
+                )}
+              </h2>
+              <p>
+                {en
+                  ? "Want to check your agent’s fix? Open the terminal in the chat and run npm test in the project directory on your paired computer."
+                  : "想亲自验证 Agent 的修复？在会话里打开终端，输入 npm test，测试就在已配对电脑的项目目录里运行。"}
+              </p>
+              <p>
+                {en
+                  ? "Keep logs open in one tab and run commands in another. Collapse the terminal to chat without stopping the process."
+                  : "一个标签看日志，另一个跑命令。收起终端回去聊天，进程继续运行，随时展开看结果。"}
+              </p>
+              <a className="text-link" href={path("/docs/guides/terminal")}>
+                {en ? "Remote terminal guide" : "查看终端指南"}
+                <ArrowRight aria-hidden="true" />
+              </a>
+            </div>
+            <Example
+              kind="terminal"
+              phone
+              title={en ? "Remote terminal on Mac" : "Mac 远程终端"}
+            />
           </section>
           <section className="tools wrap" id="tools">
-            <div className="label">
-              <svg aria-hidden="true">
-                <use href="/studio/icons.svg#Layers" />
-              </svg>
-              <span>{en ? "Inside the workspace" : <>工作台细节</>}</span>
-            </div>
             <h2>
-              {en ? (
-                "Everything around the prompt."
-              ) : (
-                <>写完提示词，才刚刚开始。</>
-              )}
-            </h2>
+              {en ? "More tools, when you need them." : "更多工具，随用随开。"}
+            </h2>{" "}
             <div className="workbench">
               <div id="tool-list">
                 {features.map(
                   ([id, glyph, zh, name, detail, description], i) => (
                     <div key={id}>
                       <button
-                        aria-expanded={i === 0}
+                        aria-expanded={i === tool}
+                        onClick={() => selectTool(i)}
                         aria-controls={"tool-" + i}
                       >
                         <svg aria-hidden="true">
@@ -668,112 +504,301 @@ export function Landing() {
                           <use href="/studio/icons.svg#ChevronRight" />
                         </svg>
                       </button>
-                      <p id={"tool-" + i} hidden={i !== 0}>
+                      <p id={"tool-" + i} hidden={i !== tool}>
                         {en ? description : detail}
                       </p>
                     </div>
                   ),
                 )}
               </div>
-              <button
-                className="film"
-                data-film="ports"
-                aria-label={en ? "Expand demo" : "放大演示"}
-              >
-                <video muted playsInline loop preload="none"></video>
-              </button>
+              <Example
+                kind={features[tool][0]}
+                key={tool}
+                title={features[tool][en ? 3 : 2]}
+              />
             </div>
           </section>
-          <section className="metrics wrap">
-            <div className="label">
+          <details className="extra wrap" name="more-features">
+            <summary>
               <svg aria-hidden="true">
-                <use href="/studio/icons.svg#Gauge" />
+                <use href="/studio/icons.svg#ScanLine" />
               </svg>
-              <span>{en ? "Native UI" : <>原生界面</>}</span>
-            </div>
-            <h2>
-              {en ? (
-                "A small download. A fast start."
-              ) : (
-                <>轻装上阵，打开就用。</>
-              )}
-            </h2>
-            <p>
-              {en ? (
-                "Native views power the desktop and mobile workspace. WebViews are reserved for web content such as site previews."
-              ) : (
-                <>
-                  桌面和移动工作台使用原生视图，无需 WebView
-                  加载主界面。网页预览等 Web 内容才使用 WebView。
-                </>
-              )}
-            </p>
-            <dl>
-              <div>
-                <dt>
-                  10.42 <small>MiB</small>
-                </dt>
-                <dd>{en ? "macOS arm64 DMG" : <>macOS arm64 安装包</>}</dd>
-              </div>
-              <div>
-                <dt>
-                  54.3 <small>MiB</small>
-                </dt>
-                <dd>{en ? "Idle physical memory" : <>空闲物理内存</>}</dd>
-              </div>
-              <div>
-                <dt>
-                  774 <small>ms</small>
-                </dt>
-                <dd>
+              {en ? "Search across devices" : "跨设备搜索会话"}
+              <ChevronDown />
+            </summary>
+            <section className="wrap feature" id="search">
+              <div className="words">
+                <h2>
                   {en ? (
-                    "Median time to first window"
+                    "Find the chat from a few words."
                   ) : (
-                    <>新进程到窗口可见的中位数</>
+                    <>
+                      只记得一句话，
+                      <br />
+                      也能找回那次会话。
+                    </>
                   )}
-                </dd>
+                </h2>
+                <p>
+                  {en ? (
+                    "Was it Codex on your Mac or Claude Code on Windows? Search for “double tap” across devices, projects and agents. Expand a result and jump straight to your original message."
+                  ) : (
+                    <>
+                      上次说「重复下单」，是在 Mac 上问的 Codex，还是在 Windows
+                      上问的 Claude Code？搜这四个字就能跨设备、跨 Agent
+                      找到相关会话。展开匹配片段，点一下就回到原话。
+                    </>
+                  )}
+                </p>
+                <p>
+                  {en ? (
+                    "Search titles and your own loaded messages, including cached messages from offline devices. Narrow results by device, project or agent."
+                  ) : (
+                    <>
+                      可搜会话标题和本端已加载的本人消息。设备离线时，本地缓存照样能搜。还能按设备、项目或
+                      Agent 筛选。
+                    </>
+                  )}
+                </p>
               </div>
-            </dl>
-            <a
-              href={path("/docs/architecture/performance")}
-              className="footnote"
-            >
-              <span>
-                {en ? (
-                  "Apple M5 · macOS 26.6 · 1.0.0-dev.20261125.11 · Five launches of a demo workspace, excluding agent startup and network time."
-                ) : (
-                  <>
-                    Apple M5 · macOS 26.6 · 1.0.0-dev.20261125.11 ·
-                    隔离工作区启动五次，不含 Agent 启动和远程连接。
-                  </>
-                )}
-              </span>
+              <Example
+                kind="search"
+                title={en ? "Session search" : "会话搜索"}
+              />
+            </section>
+          </details>
+          <details className="extra wrap" name="more-features">
+            <summary>
               <svg aria-hidden="true">
-                <use href="/studio/icons.svg#ArrowUpRight" />
+                <use href="/studio/icons.svg#ShieldCheck" />
               </svg>
-            </a>
+              {en ? "Connections and encryption" : "设备连接与加密"}
+              <ChevronDown />
+            </summary>
+            <section className="connect" id="connection">
+              <div className="wrap">
+                <h2>
+                  {en ? (
+                    "A faster path between devices."
+                  ) : (
+                    <>局域网直连，跨网自动选路。</>
+                  )}
+                </h2>
+                <p>
+                  {en ? (
+                    "Goswarm uses a local connection when available. Across networks, it compares direct connections and available encrypted relays to find the faster path."
+                  ) : (
+                    <>
+                      同一局域网内优先直连。跨网时，Goswarm
+                      比较直连和可用加密中继的往返延迟，选择更快的线路。
+                    </>
+                  )}
+                </p>
+                <Example
+                  kind="connection"
+                  title={en ? "Connection routes" : "连接线路"}
+                />
+                <div className="route">
+                  <div>
+                    <svg aria-hidden="true">
+                      <use href="/studio/icons.svg#LockKeyhole" />
+                    </svg>
+                    <strong>
+                      {en ? "End-to-end encryption" : <>端到端加密</>}
+                    </strong>
+                    <p>
+                      {en ? (
+                        "Your devices hold the keys. Even the relay cannot read your conversations."
+                      ) : (
+                        <>
+                          密钥由设备持有。即使经过中继，服务器也读不到对话内容。
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <svg aria-hidden="true">
+                      <use href="/studio/icons.svg#RefreshCw" />
+                    </svg>
+                    <strong>
+                      {en ? "Reconnect and resume" : <>断线后继续</>}
+                    </strong>
+                    <p>
+                      {en ? (
+                        "Read cached messages while offline. Reconnect to see how the task progressed."
+                      ) : (
+                        <>
+                          网络中断时先看本地缓存。重新连上，就能跟进任务的新进展。
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </details>
+          <details className="extra wrap" name="more-features">
+            <summary>
+              <svg aria-hidden="true">
+                <use href="/studio/icons.svg#Server" />
+              </svg>
+              {en ? "Self-hosting" : "自托管"}
+              <ChevronDown />
+            </summary>
+            <section className="wrap feature" id="hosting">
+              <div className="words">
+                <h2>
+                  {en ? "Host your own connection service." : "自建连接服务。"}
+                </h2>
+                <p>
+                  {en
+                    ? "If you need to manage device pairing and encrypted relay on your own infrastructure, deploy to Cloudflare Workers or run Goswarm on your server. Enter the service URL on each device to pair them."
+                    : "需要自行管理设备配对和加密中继时，可以一键部署到 Cloudflare Workers，或在自己的服务器上运行。各台设备填入相同的服务地址即可配对。"}
+                </p>
+                <div className="setup-links">
+                  <a href={path("/docs/self-hosting")} className="text-link">
+                    {en ? "Setup guide" : "查看部署指南"}
+                  </a>
+                  <a
+                    href={path("/docs/self-hosting/connect")}
+                    className="text-link"
+                  >
+                    {en ? "Connect your devices" : "部署后接入 Goswarm"}
+                    <ArrowRight aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+              <Example
+                kind="hosting"
+                title={en ? "Connect to your own service" : "连接自托管服务"}
+              />
+              <div className="setup">
+                <div className="tabs">
+                  {(
+                    [
+                      ["worker", "Cloud", "Cloudflare"],
+                      ["docker", "SquareTerminal", "Docker"],
+                      ["vps", "Server", "VPS"],
+                    ] as const
+                  ).map(([id, icon, name]) => (
+                    <button
+                      type="button"
+                      key={id}
+                      aria-controls={id}
+                      onClick={() => setHosting(id)}
+                      aria-pressed={hosting === id}
+                    >
+                      <svg aria-hidden="true">
+                        <use href={"/studio/icons.svg#" + icon} />
+                      </svg>
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                <div id="worker" hidden={hosting !== "worker"}>
+                  <p>
+                    {en
+                      ? "Use the Cloudflare wizard to create a Worker with D1 and Durable Objects. Copy the HTTPS address to your devices. Cloudflare quotas and fees apply."
+                      : "按 Cloudflare 向导创建 Worker、D1 和 Durable Objects。把生成的 HTTPS 地址填到各台设备，用量和费用按 Cloudflare 规则计算。"}
+                  </p>
+                  <div className="setup-links">
+                    <a
+                      href="https://deploy.workers.cloudflare.com/?url=https://github.com/monkeyWie/goswarm"
+                      className="text-link"
+                    >
+                      {en ? "Deploy to Cloudflare" : "一键部署到 Cloudflare"}
+                      <svg aria-hidden="true">
+                        <use href="/studio/icons.svg#ArrowUpRight" />
+                      </svg>
+                    </a>
+                    <a
+                      className="text-link"
+                      href={path("/docs/self-hosting/cloudflare")}
+                    >
+                      {en ? "Worker setup guide" : "Worker 部署指南"}
+                    </a>
+                  </div>
+                </div>
+                <div id="docker" hidden={hosting !== "docker"}>
+                  <p>
+                    {en
+                      ? "Start the connection service and web console in one command on a trusted network. Docker selects your CPU architecture and stores pairings in a volume."
+                      : "在可信网络中一行命令启动连接服务和 Web 控制台。Docker 自动匹配 CPU 架构，设备和配对记录保存在数据卷中。"}
+                  </p>
+                  {hosting === "docker" && <DockerCommand lang={locale} />}
+                  <a
+                    className="text-link"
+                    href={path("/docs/self-hosting/docker")}
+                  >
+                    {en
+                      ? "Configure ports and connect Goswarm"
+                      : "配置端口并接入 Goswarm"}{" "}
+                    <ArrowRight />
+                  </a>
+                </div>
+                <div id="vps" hidden={hosting !== "vps"}>
+                  <p>
+                    {en
+                      ? "Download the server binary for your VPS, extract it and run it alongside config.json. Use HTTPS for public access."
+                      : "下载与 VPS 系统和 CPU 匹配的服务端压缩包，解压后在 config.json 所在目录运行。公网访问时请配置 HTTPS。"}
+                  </p>
+                  <div className="setup-links">
+                    <a className="text-link" href={path("/download#server")}>
+                      {en ? "Download server" : "下载服务端"}
+                    </a>
+                    <a
+                      className="text-link"
+                      href={path("/docs/self-hosting/go")}
+                    >
+                      {en ? "VPS setup guide" : "VPS 部署指南"}
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </details>{" "}
+          <Architecture />
+          <section
+            className="wrap home-faq"
+            id="faq"
+            aria-labelledby="faq-heading"
+          >
+            <div>
+              <h2 id="faq-heading">
+                {en ? "Frequently asked questions" : "常见问题"}
+              </h2>
+              <a
+                className="text-link"
+                href={path("/docs/guides/troubleshooting")}
+              >
+                {en ? "Troubleshooting guide" : "查看问题排查指南"}
+                <ArrowRight aria-hidden="true" />
+              </a>
+            </div>
+            <div>
+              {homeFaq(locale).map(([question, answer]) => (
+                <details key={question}>
+                  <summary>
+                    {question}
+                    <Plus aria-hidden="true" />
+                  </summary>
+                  <p>{answer}</p>
+                </details>
+              ))}
+            </div>
           </section>
           <section className="final">
             <img width="60" src="/studio/mark.svg" alt="" />
-            <h2>
-              {en ? (
-                "Put your agents to work together."
-              ) : (
-                <>让你的 Agent 一起工作。</>
-              )}
-            </h2>
+            <h2>Go Swarm it.</h2>
             <div className="cta">
               <a className="btn primary" href={path("/download")}>
                 <svg aria-hidden="true">
                   <use href="/studio/icons.svg#Download" />
                 </svg>
-                <span>{en ? "Download goswarm" : <>下载 goswarm</>}</span>
+                <span>{en ? "Download Goswarm" : <>下载 Goswarm</>}</span>
               </a>
               <a className="btn ghost" href={path("/web")}>
-                <span>{en ? "Open web app" : <>打开网页版</>}</span>
-                <svg aria-hidden="true">
-                  <use href="/studio/icons.svg#ArrowUpRight" />
-                </svg>
+                {en ? "Open in web" : "打开网页版"}
               </a>
             </div>
             <p>
@@ -782,31 +807,6 @@ export function Landing() {
             </p>
           </section>
         </main>
-        <div className="note">
-          {en ? (
-            "Demos use simulated data and edited client captures. Deployment output is illustrative."
-          ) : (
-            <>演示使用模拟数据与客户端画面剪辑，部署输出为示例。</>
-          )}
-        </div>
-        <dialog>
-          <div className="modal-head">
-            <span id="modal-title"></span>
-            <button
-              className="icon"
-              id="close"
-              aria-label={en ? "Close" : "关闭"}
-            >
-              <svg aria-hidden="true">
-                <use href="/studio/icons.svg#X" />
-              </svg>
-            </button>
-          </div>
-          <div id="screening"></div>
-          <div className="note">
-            {en ? "Simulated data · Edited playback" : <>模拟数据 · 剪辑回放</>}
-          </div>
-        </dialog>
       </div>
     </SiteShell>
   );

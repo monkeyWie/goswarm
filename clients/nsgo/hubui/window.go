@@ -1,6 +1,8 @@
 package hubui
 
 import (
+	_ "embed"
+
 	"github.com/monkeyWie/goswarm/clients/nsgo/hubui/locales"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
@@ -69,6 +71,17 @@ func (s *State) sidebarWidth() core.Points {
 
 func (s *State) sidebarCollapsed() bool { return !s.mobileClient && s.sidebarHidden.Get() }
 
+// Original paths from @openai/apps-sdk-ui 0.2.2, dist/es/components/Icon/svg.
+var (
+	//go:embed assets/apps-sdk-ui/Sidebar.svg
+	sidebarExpandedSVG []byte
+	//go:embed assets/apps-sdk-ui/SidebarFloatingLeft.svg
+	sidebarCollapsedSVG []byte
+
+	sidebarExpandedIcon  = core.MustParseSVG(sidebarExpandedSVG)
+	sidebarCollapsedIcon = core.MustParseSVG(sidebarCollapsedSVG)
+)
+
 func (s *State) sidebarToggle(cx *core.Scope) core.Node {
 	if s.mobileClient {
 		return nil
@@ -79,24 +92,21 @@ func (s *State) sidebarToggle(cx *core.Scope) core.Node {
 		}
 		return locales.For(cx).HideSidebar()
 	}
-	v := labelledIconButton(cx, "toggle-sidebar", "", lucide.PanelLeft, func() {
+	v := labelledIconButton(cx, "toggle-sidebar", "", nil, func() {
 		s.sidebarHidden.Set(!s.sidebarHidden.GetUntracked())
 		s.saveSidebarPreferences()
 	}).(core.View)
 	v.LabelFunc = title
 	v.Expanded = func() bool { return !s.sidebarCollapsed() }
+	v.Children = []core.Node{core.Icon{Style: buttonIconStyle(), SVGFunc: func() *core.SVG {
+		return choose(s.sidebarCollapsed(), sidebarCollapsedIcon, sidebarExpandedIcon)
+	}}}
 	v.Tooltip = tooltipCard(cx, dynamicText(cx, title, 12, false))
 	v.Desktop.WindowDrag = core.WindowDragOff
 	v.Style.Width, v.Style.Height, v.Style.MinHeight, v.Style.Padding = core.Pt(sidebarActionWidth), core.Pt(30), core.Pt(30), core.All(7)
 	if !cx.Env().Desktop() {
 		v.Style.Width, v.Style.Height, v.Style.MinHeight = core.Pt(44), core.Pt(44), core.Pt(44)
 	}
-	v.Children = []core.Node{core.Icon{SVGFunc: func() *core.SVG {
-		if s.sidebarCollapsed() {
-			return lucide.PanelLeftOpen()
-		}
-		return lucide.PanelLeftClose()
-	}, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}}}
 	return v
 }
 

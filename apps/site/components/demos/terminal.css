@@ -1,0 +1,508 @@
+.cinema .demo-terminal {
+  --t-fill: color-mix(in srgb, var(--fg) 7%, var(--surface));
+  --t-green: color-mix(in srgb, #42cb72 58%, var(--fg));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--fg);
+  font:
+    14px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Helvetica Neue",
+    "PingFang SC",
+    sans-serif;
+  text-align: left;
+}
+.cinema .demo-terminal * {
+  box-sizing: border-box;
+}
+.cinema .demo-terminal svg {
+  width: 16px;
+  height: 16px;
+}
+.cinema .demo-terminal button {
+  flex: none;
+  min-width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  gap: 6px;
+  color: inherit;
+  position: relative;
+  transition: background 0.12s;
+}
+.cinema .demo-terminal button:hover:enabled {
+  background: var(--hover);
+  color: var(--fg);
+}
+.cinema .demo-terminal button:active:enabled {
+  background: var(--border);
+}
+.cinema .demo-terminal button:disabled {
+  cursor: default;
+  opacity: 0.48;
+}
+.cinema .demo-terminal :focus-visible {
+  outline-offset: -2px;
+}
+.cinema .demo-terminal input {
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: inherit;
+  font: inherit;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+.cinema .demo-terminal input::placeholder {
+  color: var(--muted);
+}
+.cinema
+  .demo-terminal
+  :where(
+    .term-head,
+    .term-device,
+    .term-lights,
+    .term-bar,
+    .term-tab,
+    .term-tabs,
+    .term-keys,
+    .term-compose,
+    .term-popup > div
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cinema .demo-terminal .term-head {
+  flex: none;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.cinema .demo-terminal .term-lights {
+  gap: 8px;
+  margin: 0 14px 0 3px;
+}
+.cinema .demo-terminal .term-lights i {
+  background: #ff6059;
+  border-radius: 50%;
+  width: 13px;
+  height: 13px;
+}
+.cinema .demo-terminal .term-lights i:nth-child(2) {
+  background: #ffbd2e;
+}
+.cinema .demo-terminal .term-lights i:last-child {
+  background: #28c840;
+}
+.cinema .demo-terminal .term-title {
+  padding: 0 8px;
+  height: 30px;
+}
+.cinema .demo-terminal .term-title svg {
+  width: 14px;
+  height: 14px;
+}
+.cinema .demo-terminal .term-title svg:last-child {
+  width: 12px;
+}
+.cinema .demo-terminal .term-device {
+  margin-left: auto;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.cinema .demo-terminal .term-device i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--t-green);
+}
+.cinema .demo-terminal[data-phone="true"] .term-head {
+  margin: 9px 10px 0;
+  height: 52px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  padding: 0 4px 0 8px;
+}
+.cinema .demo-terminal[data-phone="true"] .term-head button:last-child {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+}
+.cinema .demo-terminal[data-phone="true"] .term-head button:last-child svg {
+  width: 20px;
+  height: 20px;
+}
+.cinema .demo-terminal sup {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  font-size: 10px;
+  line-height: 15px;
+  min-width: 15px;
+  border-radius: 8px;
+  background: var(--fg);
+  color: var(--bg);
+}
+.cinema .demo-terminal .term-popup {
+  position: absolute;
+  top: 38px;
+  right: 10px;
+  width: min(244px, 95%);
+  background: var(--surface);
+  padding: 8px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 28px #0003;
+  z-index: 4;
+  animation: goswarm-term-pop 0.18s ease-out;
+}
+.cinema .demo-terminal[data-phone="true"] > .term-popup {
+  top: 9px;
+  border-radius: 22px;
+}
+.cinema .demo-terminal .term-popup[data-project="true"] {
+  left: 12px;
+}
+.cinema .demo-terminal .term-popup > div {
+  justify-content: space-between;
+  padding-left: 14px;
+  font-size: 13px;
+}
+.cinema .demo-terminal .term-popup > button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0 14px;
+  height: 48px;
+  gap: 15px;
+  border-radius: 10px;
+}
+.cinema .demo-terminal .term-popup > button svg {
+  width: 19px;
+  height: 19px;
+}
+.cinema .demo-terminal .term-popup span {
+  margin-left: auto;
+}
+.cinema .demo-terminal .term-popup p {
+  padding: 12px 14px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.cinema .demo-terminal .term-chat {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px clamp(14px, 4cqi, 32px) 6px;
+  overflow-wrap: anywhere;
+}
+.cinema .demo-terminal :is(.term-chat, .term-grid, .term-tabs) {
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  scrollbar-color: transparent transparent;
+}
+.cinema .demo-terminal :is(.term-chat, .term-grid):hover {
+  scrollbar-color: var(--border) transparent;
+}
+.cinema .demo-terminal .term-message {
+  width: fit-content;
+  margin: 0 0 16px auto;
+  background: var(--t-fill);
+  padding: 9px 15px;
+  border-radius: 17px;
+  max-width: 88%;
+}
+.cinema .demo-terminal .term-chat button {
+  font-size: 13px;
+  color: var(--muted);
+  height: 26px;
+  margin-bottom: 6px;
+}
+.cinema .demo-terminal .term-chat button svg {
+  width: 13px;
+  height: 13px;
+}
+.cinema .demo-terminal .term-chat button[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.cinema .demo-terminal .term-chat code,
+.cinema .demo-terminal .term-files {
+  font:
+    13px/1.55 ui-monospace,
+    monospace;
+  background: var(--t-fill);
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+.cinema .demo-terminal .term-files {
+  padding: 7px 10px;
+  margin-bottom: 6px;
+}
+.cinema .demo-terminal .term-chat p {
+  margin-bottom: 0;
+}
+.cinema .demo-terminal .term-compose {
+  margin: 8px clamp(10px, 3cqi, 28px) 12px;
+  padding: 8px 10px 8px 16px;
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--fg) 22%, transparent);
+  border-radius: 18px;
+  box-shadow: 0 2px 6px #00000008;
+}
+.cinema .demo-terminal .term-compose:focus-within {
+  border-color: var(--muted);
+}
+.cinema .demo-terminal .term-compose button {
+  background: var(--fg);
+  color: var(--surface);
+  border-radius: 50%;
+}
+.cinema .demo-terminal .term-compose button:disabled {
+  background: var(--t-fill);
+  color: var(--muted);
+  opacity: 1;
+}
+.cinema .demo-terminal .term-compose input {
+  height: 32px;
+}
+.cinema .demo-terminal .term-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  max-height: calc(100% - 180px);
+  border-top: 1px solid var(--border);
+  animation: goswarm-term-open 0.36s ease-out;
+}
+.cinema .demo-terminal[data-manual] .term-pane {
+  animation: none;
+}
+.cinema .demo-terminal .term-divider {
+  position: absolute;
+  inset: -5px 0 auto;
+  height: 9px;
+  cursor: row-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.cinema .demo-terminal .term-divider:hover {
+  background: linear-gradient(
+    transparent 3px,
+    var(--muted) 3px 5px,
+    transparent 5px
+  );
+}
+.cinema .demo-terminal .term-bar {
+  padding: 4px 8px;
+  height: 40px;
+  flex: none;
+}
+.cinema .demo-terminal .term-bar > span {
+  flex: 1;
+}
+.cinema .demo-terminal .term-bar > button:last-child svg {
+  transform: rotate(180deg);
+  width: 12px;
+  height: 12px;
+}
+.cinema .demo-terminal .term-tabs {
+  min-width: 0;
+  position: relative;
+  overflow: auto;
+  scrollbar-width: none;
+  height: 32px;
+}
+.cinema .demo-terminal .term-tab {
+  font-size: 12px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  gap: 0;
+  flex: none;
+  height: 30px;
+  padding-right: 2px;
+}
+.cinema .demo-terminal .term-tab:hover {
+  border-color: var(--border);
+}
+.cinema .demo-terminal .term-tab[data-active="true"] {
+  background: var(--t-fill);
+  border-color: var(--border);
+}
+.cinema .demo-terminal .term-tab button:first-child {
+  height: 28px;
+  padding: 0 4px 0 8px;
+}
+.cinema .demo-terminal .term-tab button:first-child svg {
+  width: 14px;
+  height: 14px;
+}
+.cinema .demo-terminal .term-tab button:last-child {
+  height: 24px;
+  min-width: 24px;
+}
+.cinema .demo-terminal .term-tab button:last-child svg {
+  width: 12px;
+  height: 12px;
+}
+.cinema .demo-terminal .term-pane .term-popup {
+  width: 154px;
+  left: min(100px, 40%);
+  top: 36px;
+}
+.cinema .demo-terminal .term-pane .term-popup button {
+  height: 34px;
+  font-size: 13px;
+}
+.cinema .demo-terminal .term-grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 3px 12px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+  font:
+    13px/19px "SFMono-Regular",
+    Menlo,
+    Consolas,
+    monospace;
+  font-variant-ligatures: none;
+}
+.cinema .demo-terminal .term-prompt {
+  color: var(--accent);
+  font-weight: 600;
+  flex: none;
+}
+.cinema .demo-terminal .term-prompt b {
+  color: var(--muted);
+}
+.cinema .demo-terminal .term-line[data-pass="true"] {
+  color: var(--t-green);
+}
+.cinema .demo-terminal .term-input {
+  display: flex;
+  min-height: 19px;
+  position: relative;
+}
+.cinema .demo-terminal .term-input:not(:focus-within)::after {
+  content: "";
+  background: var(--fg);
+  width: 1ch;
+  height: 16px;
+  margin-top: 1px;
+  order: -1;
+  animation: goswarm-term-blink 1s steps(1) infinite;
+}
+.cinema .demo-terminal .term-input :is(.term-prompt, .term-typing) {
+  order: -2;
+}
+.cinema .demo-terminal .term-typing {
+  overflow: hidden;
+  white-space: pre;
+  flex: none;
+  animation: goswarm-term-type calc(var(--step-time) * 0.72) 0.12s both;
+}
+.cinema .demo-terminal .term-line[data-live="true"] {
+  overflow: hidden;
+  animation: goswarm-term-print 90ms
+    calc(var(--line) * min(190ms, var(--step-time) * 0.08)) backwards;
+}
+.cinema .demo-terminal .term-input[data-stream="true"] {
+  animation: goswarm-term-print 90ms calc(var(--step-time) * 0.68) backwards;
+  overflow: hidden;
+}
+.cinema .demo-terminal .term-keys {
+  background: var(--bg);
+  padding: 5px 6px;
+  flex: none;
+  border-top: 1px solid var(--border);
+}
+.cinema .demo-terminal .term-keys button {
+  flex: 1;
+  font-size: 13px;
+  height: 32px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.cinema .demo-terminal .term-keys button[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--surface);
+}
+@container (max-width:480px) {
+  .cinema .demo-terminal .term-lights {
+    display: none;
+  }
+  .cinema .demo-terminal .term-head {
+    padding-inline: 4px;
+    gap: 1px;
+  }
+  .cinema .demo-terminal .term-grid {
+    padding-inline: 8px;
+  }
+  .cinema .demo-terminal .term-bar {
+    gap: 1px;
+    padding-inline: 4px;
+  }
+  .cinema .demo-terminal .term-bar > button {
+    min-width: 28px;
+  }
+}
+@container (max-width:365px) {
+  .cinema .demo-terminal[data-phone="false"] .term-device {
+    font-size: 0;
+    gap: 0;
+  }
+  .cinema .demo-terminal[data-phone="true"] .term-title {
+    padding-inline: 3px;
+    gap: 3px;
+  }
+  .cinema .demo-terminal .term-tab button:first-child {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .cinema .demo-terminal .term-tabs {
+    gap: 1px;
+  }
+}
+@keyframes goswarm-term-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.97);
+  }
+}
+@keyframes goswarm-term-open {
+  from {
+    height: 148px;
+  }
+}
+@keyframes goswarm-term-type {
+  from {
+    width: 0;
+  }
+}
+@keyframes goswarm-term-print {
+  from {
+    opacity: 0;
+    max-height: 0;
+  }
+  to {
+    opacity: 1;
+    max-height: 5em;
+  }
+}
+@keyframes goswarm-term-blink {
+  50% {
+    opacity: 0;
+  }
+}

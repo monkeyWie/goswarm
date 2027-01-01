@@ -99,7 +99,11 @@ func privateRuntime(ctx context.Context, cli, path string, fresh bool, observe r
 // The official proxy speaks raw WebSocket bytes over stdio and performs
 // platform-specific socket resolution. Closing this pipe only closes the proxy.
 func dialPrivateRuntime(ctx context.Context, cli, path string, observe rpc.Observer) (*rpc.Client, error) {
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	return rpc.DialLocal(ctx, privateTransport(cli, path), observe)
+}
+
+func privateTransport(cli, path string) *http.Transport {
+	return &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -124,7 +128,6 @@ func dialPrivateRuntime(ctx context.Context, cli, path string, observe rpc.Obser
 		}()
 		return &privateProxyConn{Conn: in, process: cmd.Process}, nil
 	}}
-	return rpc.DialLocal(ctx, transport, observe)
 }
 
 type privateProxyConn struct {

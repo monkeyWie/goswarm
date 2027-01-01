@@ -1,45 +1,60 @@
 ---
-title: 升级与维护
-description: 保留服务身份、备份元数据，并知道如何检查发布结果。
+title: 备份与升级
+description: 更新连接服务时保留设备目录、配对记录和签名身份。
 ---
 
-## 升级流程
+先记下当前版本和服务地址，再安排短暂停机。备份包含设备信息和服务密钥，请加密保存并限制读取权限。项目、Agent 会话和控制端缓存需要在各自设备上单独备份。
 
-1. 阅读目标版本的发布说明，确认配置或数据库迁移变化。
-2. 备份当前 D1，保留 Worker 名称、D1 ID、域名及变量。
-3. 更新代码和依赖，运行检查、测试和 Web 构建。
-4. 使用原配置部署，再验证健康检查、配置端点、配对和会话读取。
+## Cloudflare Worker
 
-```sh
-git pull --ff-only
-pnpm install --frozen-lockfile
-pnpm check
-pnpm test
-pnpm build:web
-pnpm run deploy
-```
-
-## 数据备份
+在 Cloudflare 控制台确认当前 Worker 的 `DB` 绑定。将下面的 `DATABASE_NAME` 换成实际数据库名，在安全目录导出。确保输出文件名尚未使用。
 
 ```sh
 pnpm exec wrangler d1 export DATABASE_NAME --remote --output ./goswarm-backup.sql
 ```
 
-把备份放在私有位置，不要提交 Git。D1 虽不保存聊天明文，但包含设备元数据、凭据哈希、配对记录及服务签名身份。
+保存数据库 ID、域名和绑定配置。在原项目里重新部署，复用原 D1。手动部署时，更新代码后执行 `pnpm install --frozen-lockfile`、`pnpm build:web` 和 `pnpm run deploy`。需要回退时在 Cloudflare 控制台选择上一个可用版本，单独核对数据状态。
 
-重建数据库会改变服务身份、影响旧目录与短期租约。不要把“清空数据库”作为普通网络问题的修复步骤。浏览器／原生控制端的本地会话缓存不包含在 D1 备份中。
+## Docker 单容器
 
-## 检查部署状态
-
-在 Cloudflare 控制台查看版本和域名状态，也可以使用命令行：
+以下命令用于 [docker run 方式](/docs/self-hosting/docker)，在 POSIX Shell 中执行。
 
 ```sh
-pnpm exec cf workers deployments list --worker goswarm
-pnpm exec cf workers versions list --worker goswarm
+umask 077
+backup="$HOME/goswarm-backup-$(date +%Y%m%d-%H%M%S)"
+mkdir -m 700 "$backup" &&
+  docker stop goswarm-server &&
+  docker cp goswarm-server:/data "$backup/data" &&
+  docker cp goswarm-server:/config.json "$backup/config.json" &&
+  docker start goswarm-server
 ```
 
-部署后访问 `/healthz` 和 `/p2p/v1/config`，再通过 `/chat` 完成一次设备连接。升级异常时，可在 Cloudflare 控制台回滚到上一个可用版本。
+确认备份中的 `data/goswarm.db` 和 `config.json` 可读。若复制失败，先执行 `docker start goswarm-server` 恢复服务。升级时先拉取所需的 Docker Hub 版本，确认成功后停止并移除旧容器，使用原端口、配置和 `goswarm-data:/data` 卷重新运行。保留旧镜像和备份以便回退。
 
-## 监控与资源费用
+## Docker Compose
 
-检查 Worker／DO 请求、CPU、WebSocket 连接，D1 存储和读写，以及可选探测器的网络流量。中继承载业务数据，比单纯信令更需要关注连接规模。按自己的 Cloudflare 计划设置预算提醒。
+在原仓库根目录用 POSIX Shell 执行。下面的命令暂停服务，把整个数据目录和配置复制到用户主目录的新文件夹，再恢复运行。
+
+```sh
+umask 077
+backup="$HOME/goswarm-backup-$(date +%Y%m%d-%H%M%S)"
+mkdir -m 700 "$backup" &&
+  docker compose -f deploy/service/compose.yaml stop goswarm-server &&
+  docker compose -f deploy/service/compose.yaml cp goswarm-server:/data "$backup/data" &&
+  cp deploy/service/config.json "$backup/config.json" &&
+  docker compose -f deploy/service/compose.yaml start goswarm-server
+```
+
+确认备份里有 `data/goswarm.db` 和 `config.json`。复制失败时先检查磁盘空间和目录权限，用 `docker compose -f deploy/service/compose.yaml start goswarm-server` 恢复服务，备份完成后再升级。
+
+更新源码，保留配置和原 Compose 项目名。运行 `docker compose -f deploy/service/compose.yaml up -d --build`。避免删除 `device-data` 卷。
+
+## VPS 独立程序
+
+停止进程，备份配置文件和整个 SQLite 目录，包括存在的 `-wal`、`-shm` 文件。替换可执行文件，使用原配置启动。若使用 systemd，请核对服务文件中的 `--config` 路径和数据库写权限。
+
+## 升级后检查
+
+1. 访问 `/healthz` 和 `/p2p/v1/config`，确认可以获取服务配置。
+2. 打开 `/chat/`，用已配对设备检查原电脑和最近会话。
+3. 若设备列表为空，先检查服务地址、D1 绑定或数据卷。切回原数据库后再次检查，保留现有设备数据。
