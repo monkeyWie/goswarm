@@ -1,12 +1,9 @@
 <h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="apps/site/public/studio/mark.svg">
-    <img src="scripts/brand/mark.svg" width="42" height="42" align="absmiddle" alt="">
-  </picture>
+  <a href="https://goswarm.ai/zh-CN"><img src="apps/site/app/icon.png" width="56" height="56" align="absmiddle" alt="Goswarm"></a>
   Goswarm
 </h1>
 
-<p align="center">轻量级 Agent IDE，让不同电脑上的 Agent 在同一个会话里协作。</p>
+<p align="center"><strong>Go Swarm it.</strong><br>开箱即用的轻量级 Agent IDE</p>
 
 <p align="center">
   <a href="https://github.com/monkeyWie/goswarm/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/monkeyWie/goswarm/ci.yml?branch=main&amp;style=flat-square&amp;label=CI"></a>

@@ -1,12 +1,9 @@
 <h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="apps/site/public/studio/mark.svg">
-    <img src="scripts/brand/mark.svg" width="42" height="42" align="absmiddle" alt="">
-  </picture>
+  <a href="https://goswarm.ai/"><img src="apps/site/app/icon.png" width="56" height="56" align="absmiddle" alt="Goswarm"></a>
   Goswarm
 </h1>
 
-<p align="center">A lightweight Agent IDE that brings agents from multiple computers into one session.</p>
+<p align="center"><strong>Go Swarm it.</strong><br>A lightweight Agent IDE, ready out of the box</p>
 
 <p align="center">
   <a href="https://github.com/monkeyWie/goswarm/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/monkeyWie/goswarm/ci.yml?branch=main&amp;style=flat-square&amp;label=CI"></a>
