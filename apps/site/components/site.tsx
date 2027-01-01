@@ -96,6 +96,16 @@ export function SiteFooter() {
           © {new Date().getUTCFullYear()}{" "}
           {t("Goswarm · 核心源码采用 MITNC-1.0 许可")}
         </span>
+        {import.meta.env?.VITE_GA_MEASUREMENT_ID && (
+          <button
+            type="button"
+            onClick={() =>
+              window.dispatchEvent(new Event("goswarm:analytics-settings"))
+            }
+          >
+            {locale === "en" ? "Cookie settings" : "Cookie 设置"}
+          </button>
+        )}
         {legal ? (
           <nav className="footer-legal" aria-label={t("法律信息")}>
             <a href={legal.terms}>{t("服务条款")}</a>

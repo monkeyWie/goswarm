@@ -8,6 +8,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { defineConfig } from "vite";
 
+import { siteIntegrations } from "./lib/site-integrations";
+
 const docsUI = [
   "fumadocs-ui/components/card",
   "fumadocs-ui/components/dialog/search",
@@ -32,6 +34,7 @@ export function siteConfig(
   const site = import.meta.dirname;
   const srcDirectory = relative(process.cwd(), site) || ".";
   const publicSettings = {
+    ...siteIntegrations(process.env),
     SITE_URL: process.env.SITE_URL || options.origin,
     SUPPORT_EMAIL: options.supportEmail,
     TERMS_URL: options.legal ? "{localePrefix}/terms" : undefined,

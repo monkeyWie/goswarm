@@ -33,6 +33,9 @@ jobs:
       - run: pnpm build:site
         env:
           SITE_URL: https://goswarm.ai
+          GA_MEASUREMENT_ID: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.GA_MEASUREMENT_ID || '' }}
+          GOOGLE_SITE_VERIFICATION: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.GOOGLE_SITE_VERIFICATION || '' }}
+          BING_SITE_VERIFICATION: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.BING_SITE_VERIFICATION || '' }}
           GOSWARM_RELEASE_BUCKET: ${{ vars.GOSWARM_RELEASE_BUCKET }}
           GOSWARM_GOOGLE_LOGIN: ${{ github.event_name != 'pull_request' && vars.GOSWARM_GOOGLE_LOGIN == 'true' }}
           GOSWARM_GITHUB_LOGIN: ${{ github.event_name != 'pull_request' && vars.GOSWARM_GITHUB_LOGIN == 'true' }}

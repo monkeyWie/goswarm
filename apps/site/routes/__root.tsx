@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { LocaleProvider } from "../components/locale";
 import { NavigationProgress } from "../components/navigation-progress";
+import { Analytics } from "../components/analytics";
 import "../app/globals.css";
 
 export const Route = createRootRoute({
@@ -40,6 +41,9 @@ function Missing() {
   );
 }
 function Root() {
+  const path = useLocation({ select: (l) => l.pathname });
+  const google = import.meta.env.VITE_GOOGLE_SITE_VERIFICATION;
+  const bing = import.meta.env.VITE_BING_SITE_VERIFICATION;
   const docs = useLocation({
     select: (l) => /^\/(zh-CN\/)?docs(?:\/|$)/.test(l.pathname),
   });
@@ -51,9 +55,16 @@ function Root() {
     <html lang={lang} suppressHydrationWarning>
       <head>
         <HeadContent />
+        {path === "/" && google && (
+          <meta name="google-site-verification" content={google} />
+        )}
+        {path === "/" && bing && <meta name="msvalidate.01" content={bing} />}
       </head>
       <body>
         <NavigationProgress />
+        {import.meta.env.VITE_GA_MEASUREMENT_ID && (
+          <Analytics path={path} lang={lang} />
+        )}
         {/* Keep one theme provider mounted across document and marketing routes. */}
         <RootProvider
           search={{ enabled: false }}
