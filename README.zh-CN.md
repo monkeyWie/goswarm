@@ -22,7 +22,7 @@
   <a href="README.md">English</a>
 </p>
 
-[![Goswarm 桌面端和手机上的同一会话，Mac 与 Windows 的测试均已通过](docs/images/workspace-zh-CN.png)](https://goswarm.ai/zh-CN)
+[![三个 Agent 协同实现找回密码功能，Mac mini 和 Windows 11 验收通过，手机端正在输入远控指令](docs/images/workspace-zh-CN.png)](https://goswarm.ai/zh-CN)
 
 ## 特性
 

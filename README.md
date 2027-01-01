@@ -22,7 +22,7 @@
   <a href="README.zh-CN.md">中文</a>
 </p>
 
-[![The same Goswarm session on desktop and phone with tests passing on Mac and Windows](docs/images/workspace-en.png)](https://goswarm.ai/)
+[![Three agents build a password reset flow, tests pass on Mac mini and Windows 11, and a follow-up command is drafted on the phone](docs/images/workspace-en.png)](https://goswarm.ai/)
 
 ## Features
 
