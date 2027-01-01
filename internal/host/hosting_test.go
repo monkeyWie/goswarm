@@ -219,8 +219,8 @@ func TestDesktopSharesAccountWatchAndReconcilesOnInitialReady(t *testing.T) {
 
 func TestHostWatchReconnectUsesBackoffAndKeepsSingleDesktopWatch(t *testing.T) {
 	prevInitial, prevMax := watchRetryInitial, watchRetryMax
-	watchRetryInitial = 40 * time.Millisecond
-	watchRetryMax = 250 * time.Millisecond
+	watchRetryInitial = 60 * time.Millisecond
+	watchRetryMax = 300 * time.Millisecond
 	t.Cleanup(func() {
 		watchRetryInitial = prevInitial
 		watchRetryMax = prevMax
@@ -228,6 +228,7 @@ func TestHostWatchReconnectUsesBackoffAndKeepsSingleDesktopWatch(t *testing.T) {
 	var watches atomic.Int32
 	var mu sync.Mutex
 	var watchTimes []time.Time
+	var dropTimes [2]time.Time
 	dropFirst := make(chan struct{})
 	thirdReady := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -251,8 +252,14 @@ func TestHostWatchReconnectUsesBackoffAndKeepsSingleDesktopWatch(t *testing.T) {
 				case <-dropFirst:
 				case <-r.Context().Done():
 				}
+				mu.Lock()
+				dropTimes[0] = time.Now()
+				mu.Unlock()
 			case 2:
 				// Drop immediately before sending "ready" to trigger exponential backoff.
+				mu.Lock()
+				dropTimes[1] = time.Now()
+				mu.Unlock()
 				return
 			default:
 				_ = ws.Write(r.Context(), websocket.MessageText, []byte("ready"))
@@ -328,10 +335,10 @@ func TestHostWatchReconnectUsesBackoffAndKeepsSingleDesktopWatch(t *testing.T) {
 		t.Fatalf("expected exactly 3 host watch connections (0 UI duplicates), got %d", got)
 	}
 	mu.Lock()
-	gap12 := watchTimes[1].Sub(watchTimes[0])
-	gap23 := watchTimes[2].Sub(watchTimes[1])
+	gap12 := watchTimes[1].Sub(dropTimes[0])
+	gap23 := watchTimes[2].Sub(dropTimes[1])
 	mu.Unlock()
-	if gap12 < 25*time.Millisecond || gap23 < 55*time.Millisecond || gap23 <= gap12 {
+	if gap12 < 40*time.Millisecond || gap23 < 85*time.Millisecond || gap23 <= gap12 {
 		t.Fatalf("watch reconnect did not back off exponentially: gap12=%v gap23=%v", gap12, gap23)
 	}
 	stopUI()

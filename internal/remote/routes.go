@@ -17,7 +17,24 @@ import (
 	qroute "github.com/monkeyWie/qent/route"
 )
 
+func waitRouteDelay(ctx context.Context, since time.Time, delay time.Duration) bool {
+	if wait := delay - time.Since(since); wait > 0 {
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+	}
+	return ctx.Err() == nil
+}
+
 func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, cached relay.Routes, direct []packet.Endpoint) (*Client, error) {
+	return connectRoutes(ctx, p, opts, device, cached, direct, waitRouteDelay)
+}
+
+func connectRoutes(ctx context.Context, p Pairing, opts Options, device string, cached relay.Routes, direct []packet.Endpoint, waitDelay func(context.Context, time.Time, time.Duration) bool) (*Client, error) {
 	var directMu sync.Mutex
 	knownDirect := append([]packet.Endpoint(nil), direct...)
 	remember := opts.RememberAddresses
@@ -100,16 +117,7 @@ func ConnectRoutes(ctx context.Context, p Pairing, opts Options, device string, 
 			}
 			wg.Go(func() {
 				if delay > 0 {
-					if wait := delay - time.Since(raceStart); wait > 0 {
-						timer := time.NewTimer(wait)
-						select {
-						case <-race.Done():
-							timer.Stop()
-							return
-						case <-timer.C:
-						}
-					}
-					if race.Err() != nil {
+					if !waitDelay(race, raceStart, delay) {
 						return
 					}
 					// A settled LAN cancels this race. Otherwise compare direct

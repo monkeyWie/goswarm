@@ -68,64 +68,70 @@ func TestSingleOpenButSilentPathIsWithdrawnAfterTwoPeerChecks(t *testing.T) {
 }
 
 func TestPathPoolRanksLatencyAndRecoversFromTimeouts(t *testing.T) {
-	type peer struct {
-		name  string
-		delay time.Duration
-		fail  atomic.Bool
-	}
-	var generations atomic.Uint64
-	pool := NewPathPool(t.Context(), PathOps[*peer]{
-		Name: func(p *peer) string { return p.name },
-		Probe: func(ctx context.Context, p *peer) error {
-			if p.fail.Load() {
-				return context.DeadlineExceeded
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(p.delay):
+	synctest.Test(t, func(t *testing.T) {
+		type peer struct {
+			name  string
+			delay time.Duration
+			fail  atomic.Bool
+		}
+		var generations atomic.Uint64
+		pool := NewPathPool(t.Context(), PathOps[*peer]{
+			Name: func(p *peer) string { return p.name },
+			Probe: func(ctx context.Context, p *peer) error {
+				if p.fail.Load() {
+					return context.DeadlineExceeded
+				}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(p.delay):
+					return nil
+				}
+			},
+			Select: func(ctx context.Context, p *peer, g uint64) error {
+				if p.fail.Load() || g <= generations.Swap(g) {
+					return errors.New("selection rejected")
+				}
 				return nil
+			},
+			Close: func(*peer) {},
+		})
+		defer pool.Close()
+		slow := &peer{name: "Relay · WebSocket", delay: 80 * time.Millisecond}
+		node := &peer{name: "Relay · WSS", delay: 35 * time.Millisecond}
+		direct := &peer{name: "P2P · WebRTC", delay: 10 * time.Millisecond}
+		expect := func(want *peer) {
+			t.Helper()
+			for range 40 {
+				synctest.Wait()
+				if pool.Active() == want {
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
 			}
-		},
-		Select: func(ctx context.Context, p *peer, g uint64) error {
-			if p.fail.Load() || g <= generations.Swap(g) {
-				return errors.New("selection rejected")
-			}
-			return nil
-		},
-		Close: func(*peer) {},
-	})
-	defer pool.Close()
-	slow := &peer{name: "Relay · WebSocket", delay: 80 * time.Millisecond}
-	node := &peer{name: "Relay · WSS", delay: 35 * time.Millisecond}
-	direct := &peer{name: "P2P · WebRTC", delay: 10 * time.Millisecond}
-	expect := func(want *peer) {
-		t.Helper()
-		deadline := time.Now().Add(4 * time.Second)
-		for pool.Active() != want {
-			if time.Now().After(deadline) {
+			synctest.Wait()
+			if pool.Active() != want {
 				t.Fatalf("selected %p, want %p", pool.Active(), want)
 			}
-			time.Sleep(time.Millisecond)
 		}
-	}
-	pool.Add(t.Context(), slow, slow.delay)
-	expect(slow)
-	pool.Add(t.Context(), node, node.delay)
-	expect(node)
-	pool.Add(t.Context(), direct, direct.delay)
-	expect(direct)
-	direct.fail.Store(true)
-	pool.Check()
-	expect(node)
-	_, metrics := pool.Diagnostics()
-	paths := metrics["paths"].(map[string]any)
-	if paths[direct.name] != "unavailable" || paths[node.name] != "active" || paths[slow.name] != "standby" {
-		t.Fatal("unhealthy direct route", paths)
-	}
-	direct.fail.Store(false)
-	pool.Check()
-	expect(direct)
+		pool.Add(t.Context(), slow, slow.delay)
+		expect(slow)
+		pool.Add(t.Context(), node, node.delay)
+		expect(node)
+		pool.Add(t.Context(), direct, direct.delay)
+		expect(direct)
+		direct.fail.Store(true)
+		pool.Check()
+		expect(node)
+		_, metrics := pool.Diagnostics()
+		paths := metrics["paths"].(map[string]any)
+		if paths[direct.name] != "unavailable" || paths[node.name] != "active" || paths[slow.name] != "standby" {
+			t.Fatal("unhealthy direct route", paths)
+		}
+		direct.fail.Store(false)
+		pool.Check()
+		expect(direct)
+	})
 }
 
 func TestPathPoolComparesMeasuredDirectAndRelayLatency(t *testing.T) {
@@ -660,6 +666,40 @@ func TestLANStopsOtherDialsOnlyAfterSelectionAndRecovers(t *testing.T) {
 		synctest.Wait()
 		if pool.Active() != "Relay · QUIC" {
 			t.Fatalf("no recovery after losing LAN: %v", pool.Active())
+		}
+	})
+}
+
+func TestSealDoesNotBypassSinglePeerProbeRetryCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var probes atomic.Int32
+		pool := NewPathPool(t.Context(), PathOps[int]{
+			Name: func(int) string { return "Relay · WebSocket" },
+			Probe: func(ctx context.Context, _ int) error {
+				if probes.Add(1) == 1 {
+					<-ctx.Done()
+					return ctx.Err()
+				}
+				return nil
+			},
+			Select: func(context.Context, int, uint64) error { return nil },
+			Close:  func(int) {},
+		})
+		defer pool.Close()
+		pool.Add(t.Context(), 1, time.Millisecond)
+		synctest.Wait()
+		// Sealing while the first probe is already in flight must not queue a
+		// back-to-back forced probe that immediately hits the 2-failure threshold.
+		pool.Seal()
+		time.Sleep(ResumeTimeout + 200*time.Millisecond)
+		synctest.Wait()
+		if probes.Load() != 1 || pool.Active() != 1 {
+			t.Fatalf("seal forced an immediate second probe: probes=%d active=%d", probes.Load(), pool.Active())
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if probes.Load() != 2 || pool.Active() != 1 {
+			t.Fatalf("peer did not recover on the scheduled retry tick: probes=%d active=%d", probes.Load(), pool.Active())
 		}
 	})
 }

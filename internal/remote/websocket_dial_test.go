@@ -87,7 +87,7 @@ func TestTransportRetryIsBoundedByStageDeadline(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	_, _, err := dialWebSocket(ctx, server.URL, "secret", "relay")
 	if !errors.Is(err, context.DeadlineExceeded) || requests.Load() != 1 {
@@ -124,14 +124,14 @@ func TestStalledUpgradeGetsFreshSocketWithoutClosingSuccessfulConnection(t *test
 		defer ws.CloseNow()
 		// Send after the setup budget has expired to prove it does not become a
 		// lifetime deadline on the upgraded socket.
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond)
 		_ = ws.Write(r.Context(), websocket.MessageText, []byte("still-connected"))
 		_, _, _ = ws.Read(r.Context())
 	}))
 	defer server.Close()
 	ctx, stop := context.WithTimeout(context.Background(), 4*time.Second)
 	defer stop()
-	ws, _, err := dialWebSocketBudget(ctx, server.URL, "secret", "signal", 50*time.Millisecond)
+	ws, _, err := dialWebSocketBudget(ctx, server.URL, "secret", "signal", 150*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}

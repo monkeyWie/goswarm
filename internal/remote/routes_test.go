@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -162,9 +163,19 @@ func TestConnectRoutesSkipsServiceWhenCachedDirectSucceeds(t *testing.T) {
 	defer listener.Close()
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	direct := []packet.Endpoint{{Address: net.JoinHostPort("127.0.0.1", port), Pin: packet.Pin(key)}}
-	// A valid enrollment would otherwise start a TCP relay dial after 100ms.
+	// Hold both fallback timers until LAN selection cancels the race. Real TLS
+	// handshakes can take longer than the node head start under load.
+	canceled := make(chan time.Duration, 2)
+	waitDelay := func(race context.Context, _ time.Time, delay time.Duration) bool {
+		select {
+		case <-race.Done():
+			canceled <- delay
+		case <-ctx.Done():
+		}
+		return false
+	}
 	cached := relay.Routes{Node: &relay.Enrollment{Host: host, Device: device, Role: "client", Endpoint: packet.Endpoint{Pin: packet.Pin(key), TCPAddress: direct[0].Address}}}
-	c, err := ConnectRoutes(ctx, p, opts, device, cached, direct)
+	c, err := connectRoutes(ctx, p, opts, device, cached, direct, waitDelay)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,8 +183,19 @@ func TestConnectRoutesSkipsServiceWhenCachedDirectSucceeds(t *testing.T) {
 	if c.Path() != "P2P · TCP" {
 		t.Fatalf("got path %q, want P2P · TCP", c.Path())
 	}
-	// Wait past both stagger windows: LAN must cancel all competing dials.
-	time.Sleep(900 * time.Millisecond)
+	var gotDelays []time.Duration
+	for range 2 {
+		select {
+		case delay := <-canceled:
+			gotDelays = append(gotDelays, delay)
+		case <-ctx.Done():
+			t.Fatal("LAN selection did not cancel staggered dials")
+		}
+	}
+	slices.Sort(gotDelays)
+	if !slices.Equal(gotDelays, []time.Duration{100 * time.Millisecond, 800 * time.Millisecond}) {
+		t.Fatalf("unexpected stagger delays: %v", gotDelays)
+	}
 	if routes := c.Metrics()["routes"].([]map[string]any); len(routes) != 1 || routes[0]["via"] != "direct" {
 		t.Fatalf("extra dials after LAN selection: %v", routes)
 	}

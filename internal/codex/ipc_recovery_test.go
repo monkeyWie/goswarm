@@ -249,20 +249,33 @@ func TestIPCRefreshTimeoutBackoffAndRecovery(t *testing.T) {
 	p := New(config.Config{}, "", events.New())
 	var requests atomic.Int32
 	var recover atomic.Bool
+	followed := make(chan struct{}, 2)
 	var f *ipcFixture
 	f = attachIPCFixture(t, p, func(m codexipc.Message) (codexipc.Message, bool) {
 		requests.Add(1)
-		if m.Method == "thread-stream-following-changed" && recover.Load() {
-			go f.send(recoverySnapshot(13, 2, recoveryState("completed")))
+		if m.Method == "thread-stream-following-changed" {
+			if recover.Load() {
+				go f.send(recoverySnapshot(13, 2, recoveryState("completed")))
+			} else {
+				select {
+				case followed <- struct{}{}:
+				default:
+				}
+			}
 		}
 		return codexipc.Message{}, false
 	})
 	seedRecoveryFollower(f, 13)
 	invalidateRecoveryFollower(f.b)
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	if err := f.b.refreshFollower(ctx, "selected"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("silent owner did not respect read budget", err)
+	}
+	select {
+	case <-followed:
+	case <-time.After(time.Second):
+		t.Fatal("refresh did not send follow request before timeout")
 	}
 	count := requests.Load()
 	// A valid metadata patch cannot erase failed-refresh cooldown or make

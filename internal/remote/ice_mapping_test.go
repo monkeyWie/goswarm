@@ -38,7 +38,10 @@ func TestSelectedSTUNSource(t *testing.T) {
 		found := make(chan ice.Candidate, 1)
 		if err = a.OnCandidate(func(c ice.Candidate) {
 			if c != nil {
-				found <- c
+				select {
+				case found <- c:
+				default:
+				}
 			}
 		}); err != nil {
 			t.Fatal(err)

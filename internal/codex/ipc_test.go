@@ -108,6 +108,10 @@ func (f *ipcFixture) snapshot(id string, revision int64, text string, source ...
 	}
 	f.send(codexipc.Message{Type: "broadcast", Method: "thread-stream-state-changed", Source: "app-owner", Version: 11, Params: rawJSON(map[string]any{"hostId": "local", "conversationId": id, "change": map[string]any{"type": "snapshot", "revision": revision, "conversationState": state}})})
 }
+
+// A missing acknowledgement must not race cancellation with a successful reply.
+type dropBackendReply struct{}
+
 func backendFixture(t *testing.T, p *Provider, handle func(rpc.Message) (any, *rpc.Error)) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +134,9 @@ func backendFixture(t *testing.T, p *Provider, handle func(rpc.Message) (any, *r
 			var rpcErr *rpc.Error
 			if m.Method != "initialize" {
 				out, rpcErr = handle(m)
+				if _, drop := out.(dropBackendReply); drop {
+					continue
+				}
 			}
 			reply := map[string]any{"id": m.ID, "result": out}
 			if rpcErr != nil {

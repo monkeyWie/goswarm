@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -74,6 +75,10 @@ func readLoginPath(ctx context.Context, shell string) []string {
 	cmd.Dir, _ = os.UserHomeDir()
 	cmd.ExtraFiles = []*os.File{writer}
 	isolateProcess(cmd)
+	// Detach from any parent controlling terminal so an interactive shell does
+	// not stop on SIGTTIN/SIGTTOU; Setsid also creates a new process group so
+	// isolateProcess's negative-PID kill still terminates the whole shell tree.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		writer.Close()
 		return nil

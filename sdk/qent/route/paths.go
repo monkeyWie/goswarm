@@ -436,7 +436,25 @@ func (p *PathPool[T]) Diagnostics() (T, map[string]any) {
 
 // Seal records the completion of the initial dial race. A late candidate can
 // still rescue the connection until every outstanding setup has finished.
-func (p *PathPool[T]) Seal() { p.mu.Lock(); p.sealed = true; p.mu.Unlock(); p.Check() }
+func (p *PathPool[T]) Seal() {
+	p.mu.Lock()
+	p.sealed = true
+	needCheck := len(p.paths) == 0
+	if !needCheck {
+		hasHealthy := false
+		for _, s := range p.paths {
+			if !s.draining && pathClass(s.name) > 0 && s.failures < 2 {
+				hasHealthy = true
+				break
+			}
+		}
+		needCheck = !hasHealthy
+	}
+	p.mu.Unlock()
+	if needCheck {
+		p.Check()
+	}
+}
 func (p *PathPool[T]) Check() {
 	select {
 	case p.wake <- struct{}{}:
@@ -804,6 +822,12 @@ func (p *PathPool[T]) monitor() {
 		}
 		probes.Wait()
 		p.choose(p.ctx)
+		// Drop any tick that accumulated while probes were running so a slow or
+		// timed-out probe still observes the retry interval before probing again.
+		select {
+		case <-tick.C:
+		default:
+		}
 	}
 }
 func (p *PathPool[T]) Close() {

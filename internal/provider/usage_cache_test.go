@@ -247,17 +247,19 @@ func TestUsageCacheSimultaneousAndCanceled(t *testing.T) {
 }
 
 func TestUsageFailure(t *testing.T) {
-	for input, want := range map[string]time.Duration{
-		"429 Retry-After: 45":                                                         45 * time.Second,
-		`{"code":429,"retryAfterMs":63000}`:                                           63 * time.Second,
-		`{"status":"RESOURCE_EXHAUSTED","retryDelay":"90s"}`:                          90 * time.Second,
-		"429 Retry-After: " + time.Now().UTC().Add(time.Hour).Format(http.TimeFormat): time.Hour,
-	} {
-		var e *UsageError
-		if !errors.As(UsageFailure(input), &e) || e.Reason != UsageLimited || e.After > want || e.After < want-time.Second {
-			t.Errorf("failed retry instruction %q", input)
+	synctest.Test(t, func(t *testing.T) {
+		for input, want := range map[string]time.Duration{
+			"429 Retry-After: 45":                                                         45 * time.Second,
+			`{"code":429,"retryAfterMs":63000}`:                                           63 * time.Second,
+			`{"status":"RESOURCE_EXHAUSTED","retryDelay":"90s"}`:                          90 * time.Second,
+			"429 Retry-After: " + time.Now().UTC().Add(time.Hour).Format(http.TimeFormat): time.Hour,
+		} {
+			var e *UsageError
+			if !errors.As(UsageFailure(input), &e) || e.Reason != UsageLimited || e.After > want || e.After < want-time.Second {
+				t.Errorf("failed retry instruction %q", input)
+			}
 		}
-	}
+	})
 }
 
 func TestUsageCacheMutateAndPatch(t *testing.T) {

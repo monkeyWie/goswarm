@@ -136,6 +136,7 @@ func TestBundledComposerSettings(t *testing.T) {
 }
 
 func TestIPCComposerValidatesRestrictedChoicesAtOwner(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
 	p := New(config.Config{}, "", events.New())
 	backendFixture(t, p, func(m rpc.Message) (any, *rpc.Error) {
 		switch m.Method {
@@ -376,6 +377,7 @@ func TestProjectModelsReadsHostDefaultsWithoutAThread(t *testing.T) {
 }
 
 func TestConfigureComposerUpdatesCachedPermissionWithoutAsyncNotification(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
 	p := New(config.Config{DataDir: t.TempDir()}, "", events.New())
 	var updated map[string]any
 	backendFixture(t, p, func(m rpc.Message) (any, *rpc.Error) {

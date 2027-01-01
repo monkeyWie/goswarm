@@ -70,6 +70,7 @@ func TestHostRepairsReplyRelayWithoutDisconnectingPeers(t *testing.T) {
 			status.mu.Lock()
 			w := status.peers[c.wire.peer]
 			status.mu.Unlock()
+			waitFor(t, func() bool { return w.relaySocket() != nil })
 			old := w.relaySocket()
 			old.CloseNow()
 			waitFor(t, func() bool { socket := w.relaySocket(); return socket != nil && socket != old })

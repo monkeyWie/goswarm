@@ -23,6 +23,7 @@ type eventHub struct {
 	missingInput, lagging      atomic.Bool
 	reads, heartbeats, notices atomic.Int32
 	markedCreate, markedSend   atomic.Bool
+	watching                   chan struct{}
 }
 
 func (h *eventHub) Call(ctx context.Context, target string, r control.Request) (any, error) {
@@ -36,8 +37,10 @@ func (h *eventHub) Call(ctx context.Context, target string, r control.Request) (
 		if r.Probe {
 			return h.log.Probe(ctx, r.Session, r.Epoch, r.After)
 		}
-		if h.heartbeats.Add(1) <= 3 {
+		if n := h.heartbeats.Add(1); n <= 3 {
 			return provider.StreamBatch{Epoch: r.Epoch, Cursor: r.After, Heartbeat: true}, nil
+		} else if n == 4 && h.watching != nil {
+			close(h.watching)
 		}
 		return h.log.Watch(provider.WithLifecycle(ctx), r.Session, r.Epoch, r.After)
 	}
@@ -91,7 +94,7 @@ func eventServer(t *testing.T) (*Server, *eventHub, context.Context) {
 	t.Setenv(delegation.Environment, "")
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 	t.Cleanup(cancel)
-	h := &eventHub{log: provider.NewEventLog()}
+	h := &eventHub{log: provider.NewEventLog(), watching: make(chan struct{})}
 	s, err := Start(ctx, h, testDB(t))
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +139,11 @@ func TestWaitWakesOnApprovalAndCompletionWithoutHistoryPolling(t *testing.T) {
 	s, h, ctx := eventServer(t)
 	id := launch(t)
 	expectLink(t, ctx, s, "inProgress")
+	select {
+	case <-h.watching:
+	case <-ctx.Done():
+		t.Fatal("watcher did not enter blocking watch after heartbeats")
+	}
 	wait := func() <-chan response {
 		ch := make(chan response, 1)
 		go func() { ch <- execute([]string{"wait", id}, nil) }()

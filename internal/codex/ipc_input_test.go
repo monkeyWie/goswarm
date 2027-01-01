@@ -190,7 +190,7 @@ func TestPrivateSteerCompletionRace(t *testing.T) {
 					switch scenario {
 					case "steer unconfirmed":
 						cancel()
-						return nil, nil
+						return dropBackendReply{}, nil
 					case "unrelated rejection":
 						return nil, &rpc.Error{Code: -32600, Message: "invalid request"}
 					case "wrong code":
@@ -233,6 +233,7 @@ func TestPrivateSteerCompletionRace(t *testing.T) {
 					writes <- m
 					if scenario == "start unconfirmed" {
 						cancel()
+						return dropBackendReply{}, nil
 					}
 					if scenario == "start rejected" {
 						return nil, &rpc.Error{Code: -32600, Message: "cannot start"}
