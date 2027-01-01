@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { defineConfig } from "vite";
 
-import { siteIntegrations } from "./lib/site-integrations";
+import { siteIntegrations } from "./lib/site-integrations.ts";
 
 const docsUI = [
   "fumadocs-ui/components/card",
