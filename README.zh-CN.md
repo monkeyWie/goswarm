@@ -50,6 +50,12 @@
 
 [本地开发](https://goswarm.ai/zh-CN/docs/contributing/development) · [接入新 Agent](https://goswarm.ai/zh-CN/docs/contributing/providers) · [连接协议](docs/platform/protocol.md) · [贡献指南](CONTRIBUTING.md) · [提交问题](https://github.com/monkeyWie/goswarm/issues) · [报告漏洞](SECURITY.md)
 
+## 致谢
+
+Goswarm 的许多核心功能都离不开以下开源项目。感谢每一位为这些项目编写代码、完善文档和持续维护的贡献者。
+
+[NSGo](https://github.com/nsgo-dev/nsgo) · [Agent Client Protocol](https://agentclientprotocol.com/) · [ACP Go SDK](https://github.com/coder/acp-go-sdk) · [Pion WebRTC](https://github.com/pion/webrtc) · [quic-go](https://github.com/quic-go/quic-go) · [SQLite](https://sqlite.org/)
+
 ## 许可
 
 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 不向 Anthropic 及第 2 条列明的其他主体授权。独立用户仍可为自身与 Anthropic 无关的用途使用 Claude Code。

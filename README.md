@@ -50,6 +50,12 @@ To manage device connections yourself, deploy Goswarm’s connection service to 
 
 [Local development](https://goswarm.ai/docs/contributing/development) · [Add an agent](https://goswarm.ai/docs/contributing/providers) · [Protocol](docs/platform/protocol.md) · [Contributing](CONTRIBUTING.md) · [Issues](https://github.com/monkeyWie/goswarm/issues) · [Report a vulnerability](SECURITY.md)
 
+## Credits
+
+Many of Goswarm’s core features rely on the open source projects below. Thank you to everyone who builds, documents and maintains these projects.
+
+[NSGo](https://github.com/nsgo-dev/nsgo) · [Agent Client Protocol](https://agentclientprotocol.com/) · [ACP Go SDK](https://github.com/coder/acp-go-sdk) · [Pion WebRTC](https://github.com/pion/webrtc) · [quic-go](https://github.com/quic-go/quic-go) · [SQLite](https://sqlite.org/)
+
 ## License
 
 The [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) excludes Anthropic and the other parties defined in Section 2. Independent users may use Claude Code for their own non-Anthropic purposes.
