@@ -13,7 +13,7 @@ import (
 
 	"github.com/monkeyWie/qent/internal/binding"
 	"github.com/monkeyWie/qent/provider"
-	"github.com/pion/transport/v3"
+	"github.com/pion/transport/v5"
 	rtc "github.com/pion/webrtc/v4"
 )
 

@@ -23,8 +23,8 @@ import (
 	"github.com/monkeyWie/qent/provider"
 	"github.com/monkeyWie/qent/traversal"
 	"github.com/pion/ice/v4"
-	"github.com/pion/stun/v3"
-	"github.com/pion/transport/v3"
+	"github.com/pion/stun/v4"
+	"github.com/pion/transport/v5"
 	q "github.com/quic-go/quic-go"
 )
 

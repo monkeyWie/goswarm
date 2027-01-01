@@ -7,7 +7,7 @@ import (
 
 	"github.com/monkeyWie/qent/punch"
 	"github.com/monkeyWie/qent/server"
-	"github.com/pion/stun/v3"
+	"github.com/pion/stun/v4"
 )
 
 func TestBinding(t *testing.T) {

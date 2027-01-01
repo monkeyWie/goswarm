@@ -8,7 +8,7 @@ import (
 	"github.com/monkeyWie/qent/punch"
 	qroute "github.com/monkeyWie/qent/route"
 	"github.com/pion/ice/v4"
-	"github.com/pion/stun/v3"
+	"github.com/pion/stun/v4"
 )
 
 // Use two real STUN responders. Only the responder that supplied a selected
