@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Version metadata and an explicit, checked list of public release assets."""
 import argparse
+import base64
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import ssl
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -62,7 +64,7 @@ def github(path):
     return json.loads(subprocess.check_output(['gh', 'api', 'repos/{owner}/{repo}/' + path], timeout=30))
 
 
-def release_version(requested, base):
+def release_version(requested, base, *, preview=False):
     if os.environ.get('GITHUB_REF') != 'refs/heads/main':
         raise SystemExit('Prepare releases from main')
     requested = requested.strip()
@@ -84,6 +86,8 @@ def release_version(requested, base):
             v = f'{major}.{minor}.{patch + 1}'
         else:
             v = version(base)
+    if preview:
+        return v
     tag = 'v' + v
     if any(item['tag_name'] == tag for item in releases):
         raise SystemExit(f'{tag} already has a release or draft. Review it before preparing another build.')
@@ -101,15 +105,70 @@ def output(**values):
     print(lines, end='')
 
 
+def build_key(v):
+    # The certificate is public. Never export the PEM or hash the private key.
+    encoded = os.getenv('ANDROID_SIGNING_PEM_BASE64')
+    if not encoded:
+        return ''
+    pem = base64.b64decode(encoded, validate=True).decode()
+    cert = re.search(r'-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----', pem, re.S)
+    if not cert:
+        raise SystemExit('Missing Android signing certificate')
+    fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.group())).hexdigest()
+    settings = [v, fingerprint, os.getenv('GOSWARM_UPDATE_PUBLIC_KEY', ''),
+                os.getenv('GOSWARM_SERVER_URL', ''), os.getenv('GOSWARM_GOOGLE_LOGIN', ''),
+                os.getenv('GOSWARM_GITHUB_LOGIN', '')]
+    return hashlib.sha256(json.dumps(settings).encode()).hexdigest()
+
+
+def previous_build(key):
+    sha = os.environ['GITHUB_SHA']
+    path = f'actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha={sha}&per_page=10'
+    for run in github(path)['workflow_runs']:
+        if (run['path'] != '.github/workflows/ci.yml' or run['event'] != 'push'
+                or run['head_branch'] != 'main' or run['head_sha'] != sha
+                or run['status'] != 'completed' or run['conclusion'] != 'success'
+                or (run.get('head_repository') or {}).get('full_name') != os.environ['GITHUB_REPOSITORY']):
+            continue
+        run_id = int(run['id'])
+        artifacts = github(f'actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
+        available = {a['name'] for a in artifacts if not a['expired'] and a['size_in_bytes'] > 0
+                     and a.get('digest') and a['workflow_run']['id'] == run_id}
+        if {'release-bundle', 'docker-linux-' + key} <= available:
+            return run_id, int(run['run_number'])
+    return None
+
+
 def metadata(args):
     config = (ROOT / 'clients/nsgo/nsgo.yaml').read_text()
     base = re.search(r'^version:\s*([0-9.]+)\s*$', config, re.M).group(1)
-    run = os.environ.get('GITHUB_RUN_NUMBER', '1')
-    if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch':
+    run = int(os.environ.get('GITHUB_RUN_NUMBER', '1'))
+    event = os.getenv('GITHUB_EVENT_NAME')
+    key = ''
+    source = ''
+    if event == 'workflow_dispatch':
         v = release_version(os.environ.get('RELEASE_VERSION', ''), base)
+        if os.getenv('IGNORE_CACHE') != 'true':
+            key = build_key(v)
+            if key:
+                try:
+                    cached = previous_build(key)
+                except (subprocess.SubprocessError, json.JSONDecodeError):
+                    print('::warning::Could not query CI artifacts. Running a full build.')
+                    cached = None
+                if cached:
+                    source, run = cached
+        message = (f'Reusing verified main build #{run} (run {source}) for v{v}.' if source else
+                   f'Running all tests and builds for v{v}.')
+        if os.getenv('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                print(message, file=summary)
+    elif event == 'push' and os.getenv('GITHUB_REF') == 'refs/heads/main':
+        v = release_version('', base, preview=True)
+        key = build_key(v)
     else:
-        v = version(base + '-dev.' + run)
-    output(version=v, build_number=int(run))
+        v = version(f'{base}-dev.{run}')
+    output(version=v, build_number=run, build_key=key, reuse_run=source)
 
 
 def draft(args):

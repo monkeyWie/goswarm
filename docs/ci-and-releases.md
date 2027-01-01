@@ -4,11 +4,16 @@ GitHub Actions 工作流：[CI / Prepare Release](../.github/workflows/ci.yml)�
 
 ## Triggers and versions
 
-- Pushes to `main` and PRs targeting `main` run tests, builds and artifact checks with `<nsgo.yaml version>-dev.<run_number>`. Tag pushes have no release action.
+- PRs run all tests and packaging checks using `<nsgo.yaml version>-dev.<run_number>`, a temporary Android identity and no update feed. Their artifacts are ineligible for release.
+- Pushes to `main` run the full checks with the next stable version and the same public update configuration as manual preparation. Official main builds require the persistent Android signing certificate and update public key. Tag pushes have no release action.
 - A manual run on `main` prepares a GitHub draft at the exact dispatch commit. New pushes to `main` cannot cancel it. Only the draft job has `contents: write`.
 - Publishing the draft in GitHub starts [distribution](../.github/workflows/publish.yml). The official repository mirrors assets to R2 and publishes Docker images independently.
 
 [Version resolution](../scripts/ci/release.py) uses the highest published stable `vX.Y.Z` on GitHub, compared numerically. With **Version** blank, `v1.2.9` yields `v1.2.10`. Drafts and prereleases are excluded. Without a stable release the first version comes from [nsgo.yaml](../clients/nsgo/nsgo.yaml). Failed API requests stop preparation. Existing remote tags, drafts and releases block reuse. Local tags have no effect.
+
+Manual preparation defaults to reusing a successful `ci.yml` push on the same repository, `main` branch and exact commit. The release bundle and four Linux Docker inputs must still be available (14 days). The Docker artifact name includes a fingerprint of the version, Android certificate, update public key, server URL and sign-in flags. The draft job verifies the packages again, keeps a copy of the Docker inputs for publication, and generates fresh notes and update signatures. A checksum failure stops preparation.
+
+Select **Ignore cached artifacts and rerun all tests and builds** to force a clean run. A missing or incompatible build, including a different requested version, also starts a full run. The run summary identifies the source build when reused. The original build number stays with the packages and the signed manifest.
 
 The workflow passes one version to NSGo, the client About page, Inno Setup, Android repackaging, the embedded Web console, Go servers and the update signer. The server packager rejects mismatched Web versions. The `ci.yml` run number supplies the Apple build number and Android version code. Neither the version nor the signing configuration requires a source commit. Keep changes to protocol compatibility or feature behavior in the code under review.
 
@@ -50,7 +55,7 @@ Web job 构建 NSGo Web 和独立 Worker，执行部署预检，并使用完整�
 
 账号服务自行配置对应的 OAuth Client ID、Client Secret 和回调地址。不要向客户端构建传入 Client Secret。只打开客户端入口无法启用实际授权。自部署服务继续支持免账号配对。
 
-普通 PR 和 main 检查可在缺少签名 Secret 时完成。Android 包名会加 `-debug.apk`，使用本次临时生成的调试身份，无法覆盖安装另一签名的旧包。需要跨版本覆盖安装时，将已有 NSGo `.nsgo/android/debug.pem`（或同格式的专用发布身份）Base64 后保存到上述 Secret，之后持续使用同一身份。不要提交密钥文件；流水线不会把 `.nsgo` 或密钥上传为产物，PR 也不会恢复这个 Secret。这不是 Google Play 上传密钥 / JKS 配置。
+PR 和非官方仓库的推送检查可在缺少签名 Secret 时完成。Android 包名会加 `-debug.apk`，使用本次临时生成的调试身份，无法覆盖安装另一签名的旧包。需要跨版本覆盖安装时，将已有 NSGo `.nsgo/android/debug.pem`（或同格式的专用发布身份）Base64 后保存到上述 Secret，之后持续使用同一身份。不要提交密钥文件；流水线不会把 `.nsgo` 或密钥上传为产物，PR 也不会恢复这个 Secret。这不是 Google Play 上传密钥 / JKS 配置。
 
 macOS 目前是 ad hoc 签名、未公证；iOS 为未签名包。Apple Developer 证书、Provisioning、Notarization 和商店发布尚未接入，不能把 CI 构建成功视为可直接上架。
 
