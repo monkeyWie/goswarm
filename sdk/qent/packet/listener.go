@@ -18,6 +18,7 @@ import (
 type Listener struct {
 	tcp    net.Listener
 	udp    *quic.Listener
+	socket net.PacketConn
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	once   sync.Once
@@ -28,6 +29,7 @@ func (n *Listener) Close() {
 		n.cancel()
 		_ = n.tcp.Close()
 		_ = n.udp.Close()
+		_ = n.socket.Close()
 		n.wg.Wait()
 	})
 }
@@ -44,7 +46,7 @@ func Listen(parent context.Context, address string, key ed25519.PrivateKey, serv
 		return nil, err
 	}
 	var tcp net.Listener
-	var udp *quic.Listener
+	var socket net.PacketConn
 	var port string
 	lc := net.ListenConfig{KeepAlive: 15 * time.Second}
 	for attempt := 0; ; attempt++ {
@@ -53,7 +55,7 @@ func Listen(parent context.Context, address string, key ed25519.PrivateKey, serv
 			return nil, err
 		}
 		_, port, _ = net.SplitHostPort(tcp.Addr().String())
-		udp, err = quic.ListenAddr(net.JoinHostPort(host, port), cfg, QUICConfig())
+		socket, err = lc.ListenPacket(parent, "udp", net.JoinHostPort(host, port))
 		if err == nil {
 			break
 		}
@@ -63,8 +65,16 @@ func Listen(parent context.Context, address string, key ed25519.PrivateKey, serv
 			return nil, err
 		}
 	}
+	// Own the socket so Close releases the port synchronously. ListenAddr
+	// otherwise leaves socket teardown to the QUIC reader goroutine.
+	udp, err := quic.Listen(socket, cfg, QUICConfig())
+	if err != nil {
+		_ = socket.Close()
+		_ = tcp.Close()
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(parent)
-	n := &Listener{tcp: tcp, udp: udp, cancel: cancel}
+	n := &Listener{tcp: tcp, udp: udp, socket: socket, cancel: cancel}
 	slots := make(chan struct{}, 512)
 	start := func(serve func(), reject func()) {
 		select {

@@ -259,15 +259,16 @@ func (p ICEPackets) WriteTo(b []byte, _ net.Addr) (int, error) { return p.Write(
 
 // OpenLink establishes a mutually pinned TLS 1.3 QUIC connection over an
 // established *ice.Conn and opens the two Qent packet lanes (interactive + bulk).
-// The returned cleanup closes the QUIC transport when the link ends.
-func OpenLink(ctx context.Context, conn *ice.Conn, server bool, serverKey, clientKey ed25519.PrivateKey) (*packet.Link, func(), error) {
+// closeICE must be the same once-only closer used for setup cancellation.
+// Closing an ice.Conn also closes its Agent, so they share one owner.
+func OpenLink(ctx context.Context, conn *ice.Conn, closeICE func(), server bool, serverKey, clientKey ed25519.PrivateKey) (*packet.Link, func(), error) {
 	remote := conn.RemoteAddr()
 	if remote == nil {
 		return nil, nil, errors.New("qent: missing ICE remote address")
 	}
 	tr := &q.Transport{Conn: ICEPackets{Conn: conn, Remote: remote}}
 	// Close the ICE socket before waiting for QUIC's packet reader to exit.
-	cleanup := sync.OnceFunc(func() { _ = conn.Close(); _ = tr.Close() })
+	cleanup := sync.OnceFunc(func() { closeICE(); _ = tr.Close() })
 	clientCert, err := packet.ServerTLS(clientKey)
 	if err != nil {
 		cleanup()
@@ -340,11 +341,7 @@ func (p Provider) Connect(ctx context.Context, a provider.Attempt) (net.Conn, er
 			mapping.Close()
 		}
 	}()
-	stopSetup := context.AfterFunc(setup, func() {
-		if !established {
-			closeAgent()
-		}
-	})
+	stopSetup := context.AfterFunc(setup, closeAgent)
 	defer stopSetup()
 
 	var writeMu sync.Mutex
@@ -451,11 +448,11 @@ func (p Provider) Connect(ctx context.Context, a provider.Attempt) (net.Conn, er
 		}
 	}
 	if err != nil {
+		closeAgent()
 		_ = tr.Close()
 		return nil, err
 	}
 	cleanup := sync.OnceFunc(func() {
-		_ = iceConn.Close()
 		closeAgent()
 		_ = tr.Close()
 		mapping.Close()
@@ -465,8 +462,12 @@ func (p Provider) Connect(ctx context.Context, a provider.Attempt) (net.Conn, er
 		cleanup()
 		return nil, err
 	}
+	if !stopSetup() {
+		_ = st.Close()
+		cleanup()
+		return nil, setup.Err()
+	}
 	established = true
-	stopSetup()
 	mapping.FinishPair(selectedPair)
 	return binding.Bind(st, a.Peer, a.Token), nil
 }

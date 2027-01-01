@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"net/netip"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -164,12 +165,14 @@ func TestOpenLinkTwoLanes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.Close()
+	closeA := sync.OnceFunc(func() { _ = a.Close() })
+	defer closeA()
 	b, err := p.NewAgent()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer b.Close()
+	closeB := sync.OnceFunc(func() { _ = b.Close() })
+	defer closeB()
 	_ = a.OnCandidate(func(c ice.Candidate) {
 		if c != nil {
 			_ = b.AddRemoteCandidate(c)
@@ -202,14 +205,14 @@ func TestOpenLinkTwoLanes(t *testing.T) {
 			serverDone <- res{err: err}
 			return
 		}
-		link, cleanup, err := qquic.OpenLink(ctx, conn, true, serverKey, clientKey)
+		link, cleanup, err := qquic.OpenLink(ctx, conn, closeB, true, serverKey, clientKey)
 		serverDone <- res{link: link, cleanup: cleanup, err: err}
 	}()
 	clientConn, err := a.Dial(ctx, bu, bp)
 	if err != nil {
 		t.Fatal(err)
 	}
-	clientLink, clientCleanup, err := qquic.OpenLink(ctx, clientConn, false, serverKey, clientKey)
+	clientLink, clientCleanup, err := qquic.OpenLink(ctx, clientConn, closeA, false, serverKey, clientKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,4 +245,10 @@ func TestOpenLinkTwoLanes(t *testing.T) {
 	if !seen["0:ctrl"] || !seen["1:bulk"] {
 		t.Fatalf("unexpected lane payloads: %v", seen)
 	}
+	// Race controller cancellation against transport teardown on both peers.
+	var wg sync.WaitGroup
+	for _, close := range []func(){closeA, closeB, srv.cleanup, clientCleanup} {
+		wg.Go(close)
+	}
+	wg.Wait()
 }

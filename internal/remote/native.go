@@ -157,14 +157,11 @@ func (w *wire) runQUIC(provider qquic.Provider, a *ice.Agent, credentials <-chan
 	w.tcpMu.Unlock()
 	serverKey := packet.Key(seed[:], "direct-quic/host")
 	clientKey := packet.Key(seed[:], "direct-quic/controller")
-	l, cleanup, err := qquic.OpenLink(setup, conn, w.host, serverKey, clientKey)
+	l, cleanup, err := qquic.OpenLink(setup, conn, closeICE, w.host, serverKey, clientKey)
 	if err != nil {
 		return
 	}
-	defer func() {
-		closeICE()
-		cleanup()
-	}()
+	defer cleanup()
 	cancel()
 	mapping.FinishPair(selectedPair)
 	w.useNative(l, &w.native.direct, "P2P · QUIC")

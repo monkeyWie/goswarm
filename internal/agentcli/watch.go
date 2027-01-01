@@ -264,9 +264,13 @@ func (s *Server) expireTask(parent context.Context, id string, expiry time.Time)
 	ctx, stop := context.WithDeadline(parent, expiry)
 	context.AfterFunc(ctx, func() {
 		defer stop()
-		if ctx.Err() == context.DeadlineExceeded {
-			_, _ = s.db.ExecContext(s.life, "DELETE FROM delegation_tasks WHERE id=?", id)
+		// During shutdown siblings can still be scheduling. Removing one
+		// prerequisite at a time would persist a false dependency failure.
+		// Disabling delegation already clears the entire graph under s.mu.
+		if ctx.Err() != context.DeadlineExceeded || parent.Err() != nil {
+			return
 		}
+		_, _ = s.db.ExecContext(s.life, "DELETE FROM delegation_tasks WHERE id=?", id)
 		s.mu.Lock()
 		s.removeLocked(id)
 		s.mu.Unlock()

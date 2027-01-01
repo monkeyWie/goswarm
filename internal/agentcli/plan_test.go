@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/monkeyWie/goswarm/internal/control"
@@ -380,4 +381,24 @@ func TestFullSwarm(t *testing.T) {
 	if err != nil || len(restored.Links) != count+1 || h.sent.Load() != count+1 {
 		t.Fatalf("restored %d links, %d sends: %v", len(restored.Links), h.sent.Load(), err)
 	}
+}
+
+// Shutdown can cancel a completed prerequisite's monitor before the scheduler
+// for a queued sibling has noticed cancellation.
+func TestPlanShutdownKeepsPrerequisites(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		life, cancel := context.WithCancel(t.Context())
+		join := task{state: "queued", node: &nodeMeta{Workflow: "plan", Key: "join", DependsOn: []string{"test", "review"}}}
+		s := &Server{changed: make(chan struct{}), tasks: map[string]task{
+			"test":   {state: "completed", node: &nodeMeta{Workflow: "plan", Key: "test"}},
+			"review": {state: "inProgress", node: &nodeMeta{Workflow: "plan", Key: "review"}},
+			"join":   join,
+		}}
+		s.expireTask(life, "test", time.Now().Add(taskLifetime))
+		cancel()
+		synctest.Wait()
+		if _, wait, problem := s.dependencies(reservation{id: "join", task: join}); problem != "" || wait == nil {
+			t.Fatalf("shutdown invalidated queued join: %s", problem)
+		}
+	})
 }

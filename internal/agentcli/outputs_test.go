@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/monkeyWie/goswarm/internal/assets"
 	"github.com/monkeyWie/goswarm/internal/control"
@@ -74,7 +75,11 @@ func (h *outputHub) Call(ctx context.Context, target string, r control.Request) 
 func TestDelegationImages(t *testing.T) {
 	for _, mode := range []string{"image", "corrupt"} {
 		t.Run(mode, func(t *testing.T) {
-			old, events, ctx := eventServer(t)
+			old, events, _ := eventServer(t)
+			// Image encoding, transfer and parent rendering are separate from
+			// the event fixture's short watch deadline.
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
 			t.Setenv(delegation.Environment, delegation.Origin("claude-code", "parent"))
 			store := assets.New(t.TempDir())
 			var raw bytes.Buffer
@@ -154,6 +159,9 @@ func TestDelegationImages(t *testing.T) {
 			scope := assets.Scope("claude-code", "parent")
 			message := provider.Item{ID: "answer", Role: "assistant", Type: "agentMessage", Text: "Final result\n" + r.Result.(map[string]any)["markdown"].(string)}
 			parent.ExportMessageLinks(ctx, scope, t.TempDir(), "parent-turn", &message, nil)
+			if err := ctx.Err(); err != nil {
+				t.Fatal(err)
+			}
 			if len(message.Attachments) != 1 || message.Attachments[0].SHA256 != a.SHA256 || !message.Attachments[0].Inline || message.Attachments[0].Name != a.Name {
 				t.Fatal("selected result did not render as an ordinary parent image")
 			}
