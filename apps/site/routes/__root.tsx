@@ -62,9 +62,7 @@ function Root() {
       </head>
       <body>
         <NavigationProgress />
-        {import.meta.env.VITE_GA_MEASUREMENT_ID && (
-          <Analytics path={path} lang={lang} />
-        )}
+        {import.meta.env.VITE_GA_MEASUREMENT_ID && <Analytics path={path} />}
         {/* Keep one theme provider mounted across document and marketing routes. */}
         <RootProvider
           search={{ enabled: false }}

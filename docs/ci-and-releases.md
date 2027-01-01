@@ -46,7 +46,7 @@ Web job 构建 NSGo Web 和独立 Worker，执行部署预检，并使用完整�
 | `GOSWARM_SERVER_URL`        | Variable | 构建时写入原生客户端的默认服务地址，缺省为 `https://goswarm.ai`。Web 默认使用当前 origin |
 | `GOSWARM_GOOGLE_LOGIN` | Variable | 设为 `true` 后，非 PR 构建显示 Google 登录入口 |
 | `GOSWARM_GITHUB_LOGIN` | Variable | 设为 `true` 后，非 PR 构建显示 GitHub 登录入口 |
-| `GA_MEASUREMENT_ID` | Secret | Optional public GA4 web stream ID (G-…). Load the tag after opt-in on public pages only. |
+| `GA_MEASUREMENT_ID` | Secret | Optional public GA4 web stream ID (G-…). Load the tag on public pages only. |
 | `GOOGLE_SITE_VERIFICATION` | Secret | Optional Google Search Console HTML tag content. |
 | `BING_SITE_VERIFICATION` | Secret | Optional Bing Webmaster Tools HTML tag content. |
 | `ANDROID_SIGNING_PEM_BASE64` | Secret   | Persistent NSGo PEM identity (RSA private key + certificate), required for drafts     |

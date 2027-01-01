@@ -241,28 +241,25 @@ export default function Technology({ lang }: { lang: Locale }) {
           <div className="performance-grid">
             <div>
               <strong>
-                8.9 <span>MB</span>
+                21.8 <span>MiB</span>
               </strong>
-              <p>{t("macOS arm64 压缩下载体积")}</p>
+              <p>{t("macOS 安装包")}</p>
             </div>
             <div>
               <strong>
-                23.1 <span>MB</span>
+                49.5 <span>MiB</span>
               </strong>
-              <p>{t("macOS .app 文件总大小")}</p>
+              <p>{t("空闲内存")}</p>
             </div>
             <div>
               <strong>
-                39–48
-                <span>MiB</span>
+                0.4 <span>s</span>
               </strong>
-              <p>{t("演示面板／会话物理占用")}</p>
+              <p>{t("进程冷启动")}</p>
             </div>
           </div>
           <p className="measurement-note">
-            {t(
-              "Apple M5 · macOS 26.6 · arm64 预览构建 · 演示面板与会话场景，Goswarm 应用进程物理内存实测。",
-            )}
+            {t("原生 UI · Apple M5 实测")}
           </p>
           <Link
             className="site-text-link"

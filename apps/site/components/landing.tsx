@@ -65,14 +65,6 @@ const features = [
     "在当前项目切换 Agent，带上最近的文字对话开新会话，原会话仍然保留。无需从头复述需求。",
     "Start a new session in the same project with another agent and recent chat text for context. The original session stays available.",
   ],
-  [
-    "terminal",
-    "SquareTerminal",
-    "终端就在会话旁边",
-    "A terminal next to your chat",
-    "在桌面端打开项目终端，自己跑一遍命令，核对 Agent 的结果。多标签可以同时查看不同进程。",
-    "Open a desktop terminal in your project to verify the agent’s work. Separate tabs let you follow several processes at once.",
-  ],
 ] as const;
 
 function Hero() {
@@ -170,7 +162,7 @@ function Hero() {
           <div>
             <dt>{en ? "Mac download" : "Mac 安装包"}</dt>
             <dd>
-              14.7 <small>MiB</small>
+              21.8 <small>MiB</small>
             </dd>
           </div>
           <div>
