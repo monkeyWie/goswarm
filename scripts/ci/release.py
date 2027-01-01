@@ -140,7 +140,7 @@ def previous_build(key):
 
 
 def metadata(args):
-    config = (ROOT / 'clients/nsgo/nsgo.yaml').read_text()
+    config = (ROOT / 'clients/nsgo/nsgo.yaml').read_text(encoding='utf-8')
     base = re.search(r'^version:\s*([0-9.]+)\s*$', config, re.M).group(1)
     run = int(os.environ.get('GITHUB_RUN_NUMBER', '1'))
     event = os.getenv('GITHUB_EVENT_NAME')

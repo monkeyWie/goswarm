@@ -26,7 +26,7 @@ def public_key():
 def configure():
     # Only run in the disposable Actions checkout. Local and PR builds stay offline.
     config = CLIENT / 'nsgo.yaml'
-    if re.search(r'^updates:', config.read_text(), re.M):
+    if re.search(r'^updates:', config.read_text(encoding='utf-8'), re.M):
         raise SystemExit('Update configuration already present')
     settings = f"""
 updates:
@@ -86,7 +86,7 @@ def sign(version, build, output, notes):
             subprocess.run([*tool, 'feed', '-o', str(feed),
                             f'{raw}={RELEASES}/download/v{version}/{MANIFEST}'], cwd=CLIENT, check=True)
             key_id = hashlib.sha256(base64.b64decode(key)).hexdigest()[:16]
-            signatures = feed.read_text().partition('\nsignatures:\n')[2]
+            signatures = feed.read_text(encoding='utf-8').partition('\nsignatures:\n')[2]
             if not re.search(rf'^    key: "?{key_id}"?$', signatures, re.M):
                 raise SystemExit('Signing key does not match GOSWARM_UPDATE_PUBLIC_KEY')
             feed.rename(final)

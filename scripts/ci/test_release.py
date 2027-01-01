@@ -12,9 +12,28 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import release
+import updates
 
 
 class ReleaseContractTests(unittest.TestCase):
+    def test_windows_update_configuration_reads_utf8(self):
+        read = Path.read_text
+
+        def windows_read(path, encoding=None):
+            return read(path, encoding=encoding or 'cp1252')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / 'nsgo.yaml'
+            original = "name: Goswarm\r\n# 反馈\r\n".encode('utf-8')
+            config.write_bytes(original)
+            with patch.object(updates, 'CLIENT', config.parent), patch.object(Path, 'read_text', windows_read), \
+                    patch.dict(os.environ, GOSWARM_UPDATE_PUBLIC_KEY='A' * 43 + '='):
+                updates.configure()
+                with self.assertRaisesRegex(SystemExit, 'already present'):
+                    updates.configure()
+            self.assertTrue(config.read_bytes().startswith(original))
+            self.assertEqual(config.read_text(encoding='utf-8').count('updates:'), 1)
+
     def test_metadata(self):
         env = dict(GITHUB_REF='refs/heads/main', GITHUB_RUN_NUMBER='21', GITHUB_OUTPUT='',
                    ANDROID_SIGNING_PEM_BASE64='', GITHUB_STEP_SUMMARY='',
